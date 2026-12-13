@@ -378,8 +378,76 @@ def amb_halcyon(dur=24):
     y = mix((air, 1.0, 0), (pa, 1.0, 0), (crowd, 1.0, 0), (events(dur, 0.09, kiosk), 0.5, 0))
     return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
 
+def amb_starlite(dur=24):
+    """Starlite Motor Court: a 1958 desert motor court at dusk. Crickets, buzzing neon transformers, an original
+    doo-wop-ish chord loop drifting from the diner jukebox, bowling pins crashing in the lanes, a truck on the highway."""
+    n = int(dur * SR); t = np.arange(n) / SR
+    air = filt(rng.standard_normal((n, 2)), 'lowpass', 220) * 0.05
+    def cricket():
+        f = rng.uniform(4200, 4800); k = rng.integers(3, 7); parts = []
+        for j in range(k):
+            d = 0.035; tt = np.arange(int(d * SR)) / SR
+            parts.append((mono(np.sin(2 * np.pi * f * tt) * np.sin(np.pi * tt / d) ** 2), 0.5, j * 0.06))
+        return mix(*parts) * 0.5
+    buzz = hum(dur, 120, [(1, 0.4), (2, 0.25), (3, 0.2), (5, 0.08)], 0.02) * (0.7 + 0.3 * lfo(n, 0.13, 1.0)[:, None])
+    # jukebox: I-vi-IV-V in C, a slow shuffle of soft organ chords through a lowpass, like it's coming through the diner glass
+    chords = [[261.6, 329.6, 392.0], [220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [196.0, 246.9, 293.7]]
+    juke = np.zeros((n, 2)); bar = dur / 8
+    for b in range(8):
+        a, e = int(b * bar * SR), int((b + 1) * bar * SR)
+        seg = np.zeros(e - a); tt = np.arange(e - a) / SR
+        for f in chords[b % 4]:
+            seg += np.sin(2 * np.pi * f * tt) + 0.3 * np.sin(2 * np.pi * f * 2 * tt)
+        beat = 0.55 + 0.45 * (np.sin(np.pi * ((tt * 2.2) % 1.0)) ** 2)   # a lazy 12/8 pulse
+        juke[a:e] += mono(seg * beat * np.minimum(1, np.minimum(tt, (e - a) / SR - tt) * 20))
+    juke = verb(filt(juke / 6, 'lowpass', 1100), ROOM_L, 1.0) * 0.35
+    def pins():
+        d = 0.8; s_ = filt(noise(d), 'bandpass', [900, 5000]) * np.exp(-np.arange(int(d * SR)) / SR / 0.12)[:, None]
+        roll = filt(noise(1.2), 'lowpass', 300) * np.linspace(0.2, 1, int(1.2 * SR))[:, None]
+        return verb(mix((roll, 0.4, 0), (s_, 1.0, 1.2)), ROOM_L, 0.8) * 0.35
+    def truck():
+        d = rng.uniform(4, 6); tt = np.arange(int(d * SR)) / SR; env_ = np.sin(np.pi * tt / d) ** 2
+        s_ = filt(noise(d), 'lowpass', 500) * env_[:, None] + mono(np.sin(2 * np.pi * 48 * tt) * env_ * 0.3)
+        return s_ * 0.5
+    y = mix((air, 1.0, 0), (buzz, 1.0, 0), (juke, 1.0, 0), (events(dur, 1.6, cricket), 0.35, 0), (events(dur, 0.08, pins), 0.45, 0),
+            (events(dur, 0.05, truck), 0.5, 0))
+    return finish(loopify(filt(y, 'lowpass', 9000)), peak=0.5)
+
+def amb_coralline(dur=24):
+    """Coralline: a 1992 undersea resort. Soft bubbling, deep hull creaks, distant whale-like groans, a fountain trickling
+    into the pool, and a slow original harp-and-pad lounge tune from somewhere upstairs."""
+    n = int(dur * SR)
+    deep = filt(rng.standard_normal((n, 2)), 'lowpass', 160) * (0.7 + 0.3 * smooth_noise(n, 0.3)[:, None]) * 0.12
+    fountain = filt(rng.standard_normal((n, 2)), 'bandpass', [700, 3000]) * (0.75 + 0.25 * smooth_noise(n, 4)[:, None]) * 0.035
+    padl = verb(pad(dur, [130.8, 196.0, 246.9, 329.6], 700) * 0.45, ROOM_L, 2.5) * 0.5
+    def bubble():
+        parts = []
+        for j in range(rng.integers(2, 6)):
+            f = rng.uniform(500, 1300); d = 0.07; tt = np.arange(int(d * SR)) / SR
+            parts.append((mono(np.sin(2 * np.pi * f * (1 + 2.5 * tt / d) * tt) * np.exp(-tt / 0.025)), 0.4, j * rng.uniform(0.04, 0.12)))
+        return filt(mix(*parts), 'lowpass', 2500) * 0.5
+    def creak():
+        d = rng.uniform(1.2, 2.4); f = rng.uniform(70, 120)
+        s_ = sweep(f, f * rng.uniform(0.7, 1.3), d, 'saw') * np.sin(np.linspace(0, np.pi, int(d * SR))) ** 2
+        return verb(filt(mono(s_), 'bandpass', [80, 600]), ROOM_L, 1.0) * 0.4
+    def whale():
+        d = rng.uniform(3, 5); tt = np.arange(int(d * SR)) / SR; f0 = rng.uniform(160, 260)
+        f = f0 * (1 + 0.35 * np.sin(np.pi * tt / d) + 0.05 * np.sin(2 * np.pi * 3 * tt))
+        s_ = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * tt / d) ** 2
+        return verb(filt(mono(s_), 'lowpass', 900), ROOM_L, 3.0) * 0.25
+    def harp():
+        notes = [261.6, 329.6, 392.0, 493.9, 523.2, 659.3]; parts = []; start = rng.integers(0, 3)
+        for j in range(rng.integers(4, 7)):
+            f = notes[(start + j) % len(notes)]; d = 1.6; tt = np.arange(int(d * SR)) / SR
+            pl = (np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * 2 * tt) + 0.15 * np.sin(2 * np.pi * f * 3 * tt)) * np.exp(-tt / 0.6)
+            parts.append((mono(pl), 0.25, j * 0.18))
+        return verb(filt(mix(*parts), 'lowpass', 3000), ROOM_L, 2.4) * 0.3
+    y = mix((deep, 1.0, 0), (fountain, 1.0, 0), (padl, 1.0, 0), (events(dur, 0.5, bubble), 0.5, 0), (events(dur, 0.1, creak), 0.5, 0),
+            (events(dur, 0.04, whale), 0.6, 0), (events(dur, 0.07, harp), 0.5, 0))
+    return finish(loopify(filt(y, 'lowpass', 5000)), peak=0.5)
+
 AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
-            'amb_halcyon': amb_halcyon}
+            'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):

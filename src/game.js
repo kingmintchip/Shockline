@@ -128,7 +128,7 @@ function loadMap(name) {
   if (world) world.dispose();
   world = new World(scene, LEVELS[name], instance(`map_${name}`));
   const L = world.look;
-  hemi.intensity = L.hemi; sun.intensity = L.sun;
+  hemi.intensity = L.hemi; sun.intensity = L.sun; scene.environmentIntensity = L.env ?? 0.7; // sunset reflections
   hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); sun.color.setHex(L.sunColor); paintSky(sky, L);
   scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
   sfx.setMap(name);
@@ -2006,6 +2006,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
+  world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);
   if (G.focus && G.state !== 'menu' && G.state !== 'lobby' && vmRoot.visible) { renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
