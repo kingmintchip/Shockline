@@ -36,6 +36,7 @@ def materials():
         "Edge": m("M_BladeEdge", 0xFF6A1A, emissive=2.2),       # Ion Cleaver hard-light slab
         "Hot": m("M_BladeCore", 0xFFC48A, emissive=3.0),        # its white-hot cutting line
         "Flame": m("M_RocketFlame", 0x3FF6FF, emissive=3.5),    # Comet rocket tail glow
+        "Ice": m("M_IceGlow", 0x9FE8FF, emissive=2.2),          # Chill Ray coolant and emitter
     })
     return G
 
@@ -355,8 +356,100 @@ def rocket_round(G, coll):
     return g.build("Rocket_Projectile", coll)
 
 
+# ------------------------------------------------------------------ v0.13: Saucer Launcher, Chill Ray, Swarm Pod
+def saucer(G, coll):
+    C, C2, D, K, Or, Cy = (G[k] for k in ("C", "C2", "D", "K", "Or", "Cy"))
+    g = L.MeshBuilder()
+    g.rbox(0.09, 0.12, 0.42, 0.03, C, 0, 0.04, -0.1)                    # receiver
+    g.rbox(0.092, 0.022, 0.24, 0.008, Or, 0, 0.075, -0.08, seg=1)
+    g.rbox(0.24, 0.045, 0.13, 0.018, D, 0, 0.05, -0.36)                  # wide flat slot muzzle
+    g.box(0.2, 0.018, 0.02, G["Bore"], 0, 0.05, -0.425)
+    for s in (-1, 1):
+        g.rbox(0.03, 0.06, 0.13, 0.01, Or, s * 0.115, 0.05, -0.36, seg=1)  # muzzle cheeks
+    g.cylY(0.11, 0.11, 0.025, D, 0, 0.115, -0.1, n=28)                    # drum base
+    g.cylY(0.105, 0.105, 0.1, G["Glass"], 0, 0.175, -0.1, n=28)           # clear drum
+    for i in range(3):                                                    # stacked saucers inside
+        g.sph(0.085, Or if i % 2 == 0 else C, 0, 0.145 + i * 0.03, -0.1, 1, 0.22, 1, n=24, rings=8)
+    g.cylY(0.11, 0.11, 0.02, D, 0, 0.232, -0.1, n=28)                     # drum lid
+    g.sph(0.03, Cy, 0, 0.245, -0.1, 1, 0.6, 1, n=14, rings=6)
+    g.rbox(0.05, 0.13, 0.06, 0.015, D, 0, -0.07, 0.06, -0.25, seg=1)     # grip
+    g.torus(0.034, 0.005, D, 0, -0.03, 0.02, 0, PI / 2, PI, arc=PI, n=10, m=6)
+    g.rbox(0.07, 0.1, 0.2, 0.025, C2, 0, 0.03, 0.2)                       # stock
+    g.rbox(0.05, 0.11, 0.06, 0.015, D, 0, -0.04, -0.25, 0.1, seg=1)      # fore grip
+    return g.build("Saucer", coll)
+
+
+def saucer_round(G, coll):
+    g = L.MeshBuilder()
+    g.sph(0.09, G["C"], 0, 0, 0, 1, 0.22, 1, n=28, rings=10)
+    g.torus(0.088, 0.008, G["Or"], 0, 0, 0, PI / 2, n=28, m=6)
+    g.sph(0.035, G["Glass"], 0, 0.015, 0, 1, 0.8, 1, n=16, rings=8)
+    for a in range(6):
+        g.sph(0.008, G["Cy"], 0.07 * math.cos(a * PI / 3), -0.01, 0.07 * math.sin(a * PI / 3), n=8, rings=4)
+    return g.build("Saucer_Round", coll)
+
+
+def chill(G, coll):
+    C, D, K, Or, Ice = (G[k] for k in ("C", "D", "K", "Or", "Ice"))
+    g = L.MeshBuilder()
+    g.sph(0.075, C, 0, 0.05, 0.07, 1, 1, 1.35, n=22, rings=12)          # bulbous 50s body
+    g.cylY(0.022, 0.05, 0.3, C, 0, 0.05, -0.15, -PI / 2, n=20)           # tapered barrel
+    for i, r in enumerate((0.085, 0.072, 0.06, 0.048)):                   # stacked cooling fins
+        g.cylZ(r, 0.012, K, 0, 0.05, -0.06 - i * 0.06, n=28)
+    g.sph(0.03, Ice, 0, 0.05, -0.33, n=16, rings=10)                     # emitter bulb
+    g.torus(0.03, 0.006, K, 0, 0.05, -0.31, n=16, m=6)
+    for a in range(3):                                                    # emitter prongs
+        ang = a * 2 * PI / 3
+        g.rbox(0.008, 0.008, 0.07, 0.003, K, 0.035 * math.cos(ang), 0.05 + 0.035 * math.sin(ang), -0.33, seg=1)
+    g.cylZ(0.032, 0.16, G["Glass"], 0, 0.15, 0.02, n=18)                  # coolant canister
+    g.cylZ(0.022, 0.14, Ice, 0, 0.15, 0.02, n=14)
+    for z in (-0.06, 0.1):
+        g.cylZ(0.036, 0.02, D, 0, 0.15, z, n=18)
+    g.rbox(0.05, 0.14, 0.06, 0.02, Or, 0, -0.06, 0.08, -0.3)              # bakelite grip
+    g.torus(0.034, 0.005, D, 0, -0.01, 0.02, 0, PI / 2, PI, arc=PI, n=10, m=6)
+    g.sph(0.018, Ice, 0.075, 0.06, 0.07, n=12, rings=6)                    # charge lamp
+    return g.build("Chill", coll)
+
+
+def swarm(G, coll):
+    C, C2, D, K, Or, Cy = (G[k] for k in ("C", "C2", "D", "K", "Or", "Cy"))
+    g = L.MeshBuilder()
+    g.rbox(0.2, 0.19, 0.42, 0.04, C, 0, 0.11, -0.12)                     # pod body
+    g.rbox(0.202, 0.03, 0.3, 0.01, Or, 0, 0.17, -0.1, seg=1)
+    for x in (-0.05, 0.05):
+        for y in (0.065, 0.155):
+            g.cylZ(0.04, 0.06, D, x, y, -0.34, n=18)                       # 2x2 tube grid
+            g.disk(0.033, G["Bore"], x, y, -0.372)
+            g.sph(0.022, Or, x, y, -0.35, n=12, rings=6)                   # warheads inside
+    g.rbox(0.21, 0.2, 0.03, 0.01, D, 0, 0.11, 0.1, seg=1)                # back plate
+    g.cylY(0.008, 0.008, 0.08, K, 0.04, 0.24, -0.05, n=8)                 # radar mast
+    g.lathe([(0.0, 0.0), (0.035, 0.01), (0.065, 0.03), (0.07, 0.035)], C2,
+            L.trs(0.04, 0.29, -0.05, -0.9, 0, 0), n=24)                      # radar dish
+    g.cylY(0.004, 0.004, 0.05, K, 0.04, 0.3, -0.07, -0.9, n=6)
+    g.sph(0.008, Cy, 0.04, 0.32, -0.09, n=8, rings=4)
+    g.rbox(0.006, 0.07, 0.11, 0.004, Cy, -0.103, 0.13, -0.1, seg=1)       # lock-on screen
+    for i in range(4):
+        g.box(0.008, 0.01, 0.012, Or, -0.106, 0.105, -0.14 + i * 0.025)
+    g.rbox(0.05, 0.13, 0.06, 0.015, D, 0, -0.05, 0.0, -0.25, seg=1)       # grip
+    g.torus(0.034, 0.005, D, 0, -0.01, -0.04, 0, PI / 2, PI, arc=PI, n=10, m=6)
+    g.rbox(0.05, 0.12, 0.06, 0.015, D, 0, -0.04, -0.28, 0.1, seg=1)
+    return g.build("Swarm", coll)
+
+
+def swarm_round(G, coll):
+    g = L.MeshBuilder()
+    g.cylZ(0.022, 0.2, G["C"], 0, 0, 0.02, n=14)
+    g.lathe([(0.022, 0.0), (0.016, 0.03), (0.0, 0.06)], G["Or"], L.trs(0, 0, -0.08) @ L.trs(rx=-PI / 2), n=14)
+    for a in range(4):
+        ang = a * PI / 2
+        g.rbox(0.006, 0.035, 0.05, 0.002, G["Or"], 0.03 * math.cos(ang), 0.03 * math.sin(ang), 0.09, 0, 0, ang - PI / 2, seg=1)
+    g.disk(0.016, G["Cy"], 0, 0, 0.122)
+    return g.build("Swarm_Round", coll)
+
+
 BUILDERS = {"pistol": pistol, "arc": arc, "marksman": marksman, "scatter": scatter, "rail": rail, "orb": orb,
             "blade": blade, "rocket": rocket, "rocket_round": rocket_round,
+            "saucer": saucer, "saucer_round": saucer_round, "chill": chill, "swarm": swarm, "swarm_round": swarm_round,
             "grenade_pulse": pulse_grenade, "grenade_frag": frag_grenade}
 
 

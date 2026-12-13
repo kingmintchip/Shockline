@@ -312,6 +312,25 @@ export class Sfx {
         this.noise(0.9, 'bandpass', 900, 0.8 * v, { to: 2600, q: 0.8, attack: 0.03, verb: 0.6 });
         this.noise(0.6, 'lowpass', 500, 0.5 * v, { to: 150, delay: 0.05 });
         break;
+      case 'saucer': // a spring-loaded "thwip" and a rising whirr as the disc spins up and away
+        this.noise(0.05, 'bandpass', 2400, 0.5 * v, { q: 2, dist: !far });
+        this.tone('triangle', 300, 1400, 0.18, 0.25 * v, { verb: 0.3 });
+        this.tone('square', 900, 1800, 0.12, 0.05 * v, { delay: 0.03 });
+        this.tone('sine', 120, 60, 0.15, 0.5 * v);
+        break;
+      case 'ricochet': this.tone('sine', 2600, 1200, 0.18, 0.12 * v, { verb: 0.3 }); this.noise(0.05, 'highpass', 4000, 0.25 * v); break;
+      case 'discHit': this.noise(0.08, 'bandpass', 1600, 0.6 * v, { q: 2, dist: true }); this.tone('square', 700, 300, 0.08, 0.15 * v); this.tone('sine', 110, 50, 0.15, 0.6 * v); break;
+      case 'chill': // a cold hiss with a glassy shimmer, quiet: it fires ten times a second
+        this.noise(0.12, 'highpass', 5500, 0.12 * v, { verb: 0.2 });
+        this.tone('sine', 1900 + Math.random() * 500, 2400, 0.08, 0.025 * v);
+        break;
+      case 'swarm': // four quick motor coughs
+        for (let i = 0; i < 4; i++) {
+          this.noise(0.25, 'bandpass', 1100, 0.45 * v, { to: 2600, q: 0.9, delay: i * 0.06, attack: 0.02 });
+          this.tone('sine', 110, 50, 0.15, 0.4 * v, { delay: i * 0.06 });
+        }
+        break;
+      case 'lock': this.tone('square', 1500, 1500, 0.06, 0.07 * v); this.tone('square', 2000, 2000, 0.09, 0.07 * v, { delay: 0.08 }); break;
       case 'orbBounce': this.tone('sine', 520, 300, 0.12, 0.2 * v); this.tone('triangle', 900, 700, 0.08, 0.06 * v); break;
       // ---- melee
       case 'whoosh': this.noise(0.18, 'bandpass', 500, 0.35 * v, { to: 1800, q: 1.5, attack: 0.05 }); break;

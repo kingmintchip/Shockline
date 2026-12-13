@@ -187,3 +187,10 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 - Confetti: Sky and Lemon Steps now hold the Coil Marksman (Pink and Mint keep the Arc); the stages resupply grenades.
 - Halcyon Expo and Starlite: the base pads resupply grenades. Coralline: health beside each base grotto.
 - A pad that takes turns waits as long as its slowest weapon (60 s for the Scatter/Cleaver pads, up from 45 s). GUESS: tune with play and the QA bots' pickup counts.
+
+## v0.13: Saucer Launcher, Chill Ray and Swarm Pod
+- **Saucer Launcher** (field weapon). A ceramic launcher with a clear drum of stacked saucers on top and a flat slot muzzle. It fires little flying-saucer discs that ricochet off walls twice, so you can bank shots round corners. Three hits drop a full-shield player. A disc that has bounced can hit you too.
+- **Chill Ray** (field weapon). A 1950s bulb-and-fins ray gun with a coolant canister. A short (15 m) icy beam with light damage, but every hit chills: the target slows by up to 55% while you hold it on them and thaws a moment after. Frost creeps in round the edges of a chilled player's screen. Party clients get their chill from the host.
+- **Swarm Pod** (power weapon). A boxy 4-tube pod with a radar dish. Hold the crosshair on an enemy and the ring closes in, then turns red with a lock tone (0.7 s). The next volley of four mini-rockets curves after them at a fixed turn rate, so hard strafing or ducking into cover beats it. Without a lock the rockets fly straight. Bots wait for their lock.
+- **Pickups:** field pads now take turns too: the Chill Ray alternates with the Arc and the Saucer Launcher with the Marksman, starting with the new gun. The Swarm Pod joins the Rail pads (Relay: the Solar pit with the Scatter; Spindle: the atrium with the Orb and Comet). All three are in the Grab Bag pool. Layouts are `PADS` in `src/world.js`.
+- Testing shortcut: `?give=saucer,swarm` or `?give=chill,pistol`. Models are in `art/blender/scripts/build_weapons.py`.
