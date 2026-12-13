@@ -77,6 +77,14 @@ const PICKUP = {
   Rail: ['weapon', 'rail', 60], Scatter: ['weapon', 'scatter', 45], Orb: ['weapon', 'orb', 60], Marksman: ['weapon', 'marksman', 40],
   Arc: ['weapon', 'arc', 30], Carbine: ['weapon', 'carbine', 25], Health: ['health', null, 30], Grenades: ['grenade', null, 20],
 };
+// Power weapon pads take turns: each respawn brings the next weapon in the pad's list, so a map keeps
+// the same number of power weapons while the Ion Cleaver and Comet Launcher join the sandbox. A map
+// with two pads of one kind starts them at different points in the list. GUESS: tune per map.
+const ROTATION = {
+  default: { Scatter: ['blade', 'scatter'], Orb: ['rocket', 'orb'] },
+  relay: { Scatter: ['blade', 'scatter'], Rail: ['rail', 'rocket'] },   // no Orb pad on Relay
+  spindle: { Orb: ['rocket', 'blade', 'orb'] },                          // Spindle's only power pad
+};
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
 // Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents,
 // Confetti a cheerful Memphis fun-plex, Halcyon Expo a bright Y2K launch pavilion, Starlite a Googie motor court at dusk,
@@ -124,7 +132,11 @@ export class World {
       if (m.kind === 'Spawn') this.spawns.push({ pos, yaw: Math.atan2(m.x, m.z), team: m.sub });
       else if (m.kind === 'Pickup' && PICKUP[m.sub]) {
         const [kind, weapon, respawn] = PICKUP[m.sub];
-        this.pickupSpots.push({ kind, weapon, pos, respawn });
+        const rotation = (ROTATION[level.name] || ROTATION.default)[m.sub];
+        if (rotation) {
+          const nth = this.pickupSpots.filter((p) => p.sub === m.sub).length;
+          this.pickupSpots.push({ kind, weapon: rotation[nth % rotation.length], pos, respawn, rotation, rot: nth, sub: m.sub });
+        } else this.pickupSpots.push({ kind, weapon, pos, respawn });
       } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push });
     }
     for (const [x, z, col] of this.look.lamps) {

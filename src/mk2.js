@@ -155,7 +155,7 @@ export function spacemanModel(opts = {}) {
 
 // ---------------------------------------------------------------- weapons
 // Guns point down -z with the grip at the origin, like the prototype models.
-const GUN_FILE = { carbine: 'carbine', pistol: 'pistol', arc: 'arc', marksman: 'marksman', scatter: 'scatter', rail: 'rail', orb: 'orb' };
+const GUN_FILE = { carbine: 'carbine', pistol: 'pistol', arc: 'arc', marksman: 'marksman', scatter: 'scatter', rail: 'rail', orb: 'orb', blade: 'blade', rocket: 'rocket' };
 export function gunModel(id) {
   const g = new THREE.Group();
   const inner = instance(GUN_FILE[id] || 'carbine');
