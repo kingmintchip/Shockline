@@ -345,8 +345,28 @@ function moveEntity(e, dt) {
       e.viewOffset += p.y - top; p.y = top; e.vel.y = 0; e.onGround = true;
     }
   }
+  bodyBlock(e);
   e.viewOffset = clamp(e.viewOffset * Math.exp(-14 * dt), -1, 1);
   if (p.y < -20 && !G.cosmetic) killEntity(e, null, 'fell');
+}
+
+// Players are solid to each other, like the console shooters: you can't run through someone, you bump them.
+// Each body only moves itself out, so whoever walks into a standing player is the one that stops. Clients predict
+// this against where they see everyone else, and the host corrects any small difference.
+const BODY = T.radius * 1.8;
+function bodyBlock(e) {
+  const p = e.pos;
+  for (const o of G.entities) {
+    if (o === e || !o.alive) continue;
+    if (o.pos.y >= p.y + e.height - 0.1 || p.y >= o.pos.y + o.height - 0.1) continue; // above or below them
+    const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz);
+    if (d >= BODY) continue;
+    const nx = d > 1e-4 ? dx / d : Math.cos(e.id || 0), nz = d > 1e-4 ? dz / d : Math.sin(e.id || 0), k = BODY - d;
+    const ox = p.x, oz = p.z; p.x += nx * k; p.z += nz * k;
+    if (world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + e.height, p.z + R).length) { p.x = ox; p.z = oz; continue; } // pinned against a wall: let it be
+    const vn = e.vel.x * nx + e.vel.z * nz;
+    if (vn < 0) { e.vel.x -= vn * nx; e.vel.z -= vn * nz; } // stop pushing into them
+  }
 }
 
 function moveTowards(cur, target, maxDelta) {

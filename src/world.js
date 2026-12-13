@@ -1,5 +1,6 @@
 // Arena geometry, collision (axis-aligned boxes) and bot navigation graph.
 import * as THREE from '../vendor/three.module.js';
+import { T } from './config.js';
 
 const TEX = 2; // metres per texture tile
 
@@ -441,6 +442,25 @@ export class World {
     return Math.abs(y - b.y) < 0.25;
   }
 
+  // Can you hop from node a up onto node b (rise 0.5 to 1.5 m), or step off a ledge from a down to b (up to 4.5 m)?
+  // The walk test can't answer these: right at the foot of a ledge the body already overlaps it, so it reads as
+  // blocked. Instead check that the ground between the two never drops into a hole, that nothing taller than the
+  // higher node stands in the way, and (going up) that there is room overhead to jump.
+  hoppable(a, b) {
+    const rise = b.y - a.y, dist = Math.hypot(b.x - a.x, b.z - a.z), hi = Math.max(a.y, b.y), lo = Math.min(a.y, b.y);
+    if (rise > 1.5 || rise < -4.5 || Math.abs(rise) < 0.5 || dist > 3) return false;
+    if (rise > 0 && this.query(a.x - 0.3, a.y + 1.8, a.z - 0.3, a.x + 0.3, b.y + 1.9, a.z + 0.3).length) return false; // low ceiling
+    const n = Math.ceil(dist / 0.25);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, x = a.x + (b.x - a.x) * t + 0.013, z = a.z + (b.z - a.z) * t + 0.017;
+      let g = -Infinity;
+      for (const box of this.boxes) if (x > box.min.x && x < box.max.x && z > box.min.z && z < box.max.z && box.max.y <= hi + 0.05 && box.max.y > g) g = box.max.y;
+      if (g < lo - 0.3) return false;                                                       // a gap: not a simple hop
+      if (this.query(x - 0.05, hi + 0.05, z - 0.05, x + 0.05, hi + 1.75, z + 0.05).length) return false; // a wall
+    }
+    return true;
+  }
+
   buildNav() {
     const cell = 2, nodes = [], grid = new Map();
     const key = (i, j) => i * 1000 + j;
@@ -455,23 +475,85 @@ export class World {
         for (const h of tops) {
           if (h > 6.6 || this.occupied(x, h, z, 0.42)) continue;
           const node = { id: nodes.length, x, y: h, z, i, j, links: [] };
+          node.water = this.inWater(node); // slow going: routes avoid wading when there's a dry way round
           nodes.push(node);
           const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(node);
         }
       }
     }
+    const wade = 1 / Math.max(0.3, this.waterSpeed);
     for (const a of nodes) {
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue;
         const list = grid.get(key(a.i + di, a.j + dj)); if (!list) continue;
         for (const b of list) {
-          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * (a.water || b.water ? wade : 1);
           if (this.walkable(a, b, 0.6)) a.links.push({ to: b.id, cost: d });
-          else if (b.y - a.y > 0.6 && b.y - a.y < 1.5 && this.walkable(a, b, 1.5)) a.links.push({ to: b.id, cost: d + 2, jump: true });
+          else if (this.hoppable(a, b)) a.links.push(b.y > a.y ? { to: b.id, cost: d + 1.5, jump: true } : { to: b.id, cost: d + 0.5, drop: true });
         }
       }
     }
     this.nodes = nodes;
+    this.addPadLinks();
+  }
+
+  // Lifts and jump pads: give each one its own node right on the pad, then fly a test body off it (steering a few
+  // ways, as a bot would) and link the pad to wherever it lands. Bots then route over pads like over any step.
+  addPadLinks() {
+    const nodes = this.nodes;
+    for (const pad of this.pads) {
+      const pn = { id: nodes.length, x: pad.pos.x, y: pad.pos.y, z: pad.pos.z, links: [], pad };
+      // walk on from the ground around it (both ways, so the pad is also somewhere you can step off)
+      for (const n of nodes) {
+        if (Math.hypot(n.x - pn.x, n.z - pn.z) > 2.9 || Math.abs(n.y - pn.y) > 0.7) continue;
+        if (this.walkable(n, pn, 0.6)) n.links.push({ to: pn.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+        if (this.walkable(pn, n, 0.6)) pn.links.push({ to: n.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+      }
+      if (!nodes.some((n) => n.links.some((l) => l.to === pn.id))) continue; // nobody can walk onto it
+      nodes.push(pn);
+      const seen = new Set();
+      for (let k = -1; k < 16; k++) {
+        const steer = k < 0 ? null : [Math.sin((k / 16) * Math.PI * 2), Math.cos((k / 16) * Math.PI * 2)];
+        const land = this.flyFrom(pad, steer);
+        if (!land) continue;
+        const n = this.nearestNode(land.pos);
+        if (!n || n === pn || n.pad || seen.has(n.id) || Math.hypot(n.x - land.pos.x, n.z - land.pos.z) > 1.5 || Math.abs(n.y - land.pos.y) > 0.3) continue;
+        if (n.y < pad.pos.y + 0.6 && Math.hypot(n.x - pn.x, n.z - pn.z) < 4) continue; // fell back down next to it: no use
+        seen.add(n.id);
+        pn.links.push({ to: n.id, cost: land.t * T.walkSpeed + 1, pad: true, steer });
+      }
+    }
+  }
+
+  // A rough copy of the game's movement for a body launched off a pad, steering (or not) with air control.
+  // Returns where and when it lands, or null if it never does.
+  flyFrom(pad, steer) {
+    const R = T.radius, H = T.height, dt = 1 / 60, p = pad.pos.clone(), v = new THREE.Vector3(0, pad.kind === 'Lift' ? 12.2 : 11.2, 0);
+    let push = pad.push ? pad.pos.y + 3.0 : null;
+    for (let i = 0; i < 360; i++) {
+      if (push !== null && p.y > push) { v.x = pad.push[0] * 3.6; v.z = pad.push[1] * 3.6; push = null; }
+      if (steer && i > 3) {
+        const tx = steer[0] * T.walkSpeed, tz = steer[1] * T.walkSpeed, dx = tx - v.x, dz = tz - v.z, dl = Math.hypot(dx, dz), step = T.airAccel * dt;
+        if (dl > step) { v.x += (dx / dl) * step; v.z += (dz / dl) * step; } else { v.x = tx; v.z = tz; }
+      }
+      for (const axis of ['x', 'z']) {
+        const old = p[axis]; p[axis] += v[axis] * dt;
+        const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R);
+        if (!hits.length) continue;
+        let top = -Infinity; for (const b of hits) top = Math.max(top, b.max.y);
+        if (v.y <= 0 && top - p.y <= 0.3) { p.y = top; continue; }
+        p[axis] = old; v[axis] = 0;
+      }
+      v.y -= T.gravity * this.gravityScale(p) * dt;
+      p.y += v.y * dt;
+      const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R);
+      if (hits.length) {
+        if (v.y <= 0) { let top = -Infinity; for (const b of hits) top = Math.max(top, b.max.y); p.y = top; return i > 5 ? { pos: p, t: i * dt } : null; }
+        let bot = Infinity; for (const b of hits) bot = Math.min(bot, b.min.y); p.y = bot - H - 0.002; v.y = 0;
+      }
+      if (p.y < pad.pos.y - 20) return null;
+    }
+    return null;
   }
 
   nearestNode(p) {
