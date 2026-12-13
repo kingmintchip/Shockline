@@ -83,7 +83,7 @@ window.__qaRun = function qaRun(opts) {
       stats: {
         simSeconds: +G.time.toFixed(1), ended, endState: G.state, deaths, spawnDeaths,
         tickMs: { p50: pct(0.5), p95: pct(0.95), p99: pct(0.99), max: +worst.ms.toFixed(2), maxAt: +worst.t.toFixed(1) },
-        score: G.mode === 'team' ? G.teamScore.join('-') : Math.max(...G.entities.map((e) => e.kills)),
+        score: G.mode === 'team' ? G.teamScore.map(Math.floor).join('-') : Math.max(...G.entities.map((e) => (G.game && G.game !== 'slayer' ? Math.floor(e.score) : e.kills))),
       },
     };
 

@@ -109,6 +109,19 @@ export const GRAB_BAG = {
   mapWeapons: false,  // weapon pickups on the map stay out; health and grenade pickups stay in
 };
 
+// Objective modes. Each one has a free-for-all and a team version. Points tick up once a second.
+// GUESS: all numbers, tune by feel.
+export const MODES = {
+  slayer: { name: 'Slayer' },
+  // Hill Hop: stand in the zone alone (or with only teammates) to score. The zone hops to a new spot every so often.
+  hill: { name: 'Hill Hop', radius: 3.6, height: 3.2, moveEvery: 60, minHop: 14, ffaLimit: 60, teamLimit: 100, color: 0x3ff6ff },
+  // Live Wire: grab the charged core and hold it to score. The carrier can't shoot or throw grenades; fire swings the
+  // core instead (a hard hit). Dropped on death; goes back home if nobody touches it for returnAfter seconds.
+  wire: { name: 'Live Wire', ffaLimit: 60, teamLimit: 100, returnAfter: 15, reach: 1.4, swingDamage: 120, swingCooldown: 0.75, color: 0xfff04a },
+};
+// Low Orbit: a gravity rule that works with every mode. Lower gravity, slightly softer jump, so jumps go higher and hang.
+export const LOW_ORBIT = { name: 'Low Orbit', gravity: 0.45, jump: 0.85 };
+
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
 // they see the world a beat late, re-react when you change direction, and aim with a springy
 // "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.

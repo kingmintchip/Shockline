@@ -10,7 +10,11 @@
 // Add ?botdebug to the URL to see a dot where each bot thinks its target is, and hit-rate stats in
 // window.__botStats.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_PROFILES, DEFAULT_PROFILE } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_PROFILES, DEFAULT_PROFILE, MODES } from './config.js';
+import { objectiveGoal, atObjective, carrying, O as OBJ } from './modes.js';
+
+// Holding the Live Wire, a bot fights like it has a club: close in and swing (game.js turns fire into a swing).
+const CORE_DEF = { id: 'core', name: 'Live Wire', botRange: [0, 2.5], mode: 'semi', auto: true, zoom: 0, cooldown: MODES.wire.swingCooldown, priority: 0, mag: 1 };
 
 const V3 = THREE.Vector3;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -223,7 +227,7 @@ const isPrecise = (def) => !!def.scope || def.id === 'marksman';
 
 // ---------------------------------------------------------------- fighting
 function fight(b, t, D, m, P, eye, dt) {
-  const g = G(), inp = b.input, w = b.weapon, def = w.def;
+  const g = G(), inp = b.input, w = b.weapon, def = carrying(b) ? CORE_DEF : w.def;
   const h = perceive(t, D.perceive, _p, _v);
 
   // Surprise: when the target reverses, stops, starts or jumps, keep aiming along the old line
@@ -278,6 +282,14 @@ function fight(b, t, D, m, P, eye, dt) {
     fz = -1; fx = side > 0 ? -1 : 1; break;
   }
   if (m.plan === 'strafe' && b.onGround && Math.hypot(b.vel.x, b.vel.z) < 0.5 && g.time - m.planStart > 0.25) m.planDir *= -1; // ran into a wall
+  // Hill Hop / a loose Live Wire: keep fighting, but work your way onto the objective while you do
+  if (((OBJ.kind === 'hill' && !atObjective(b)) || (OBJ.kind === 'wire' && !OBJ.carrier)) && P.aggression > 0.2) {
+    const dx = OBJ.pos.x - b.pos.x, dz = OBJ.pos.z - b.pos.z, d = Math.hypot(dx, dz);
+    if (d < 22 && d > 0.1) {
+      const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw), ux = dx / d, uz = dz / d;
+      fx = clamp(fx * 0.4 + (cy * ux - sy * uz), -1, 1); fz = clamp(fz * 0.4 + (-sy * ux - cy * uz), -1, 1);
+    }
+  }
   inp.fx = fx; inp.fz = fz;
   const standing = fx === 0 && fz === 0;
   if (def.zoom >= 3 && dist > 15 && standing) inp.zoom = true;
@@ -330,6 +342,12 @@ function roam(b, D, m, P, eye, dt) {
     wantYaw = m.lookBase + Math.sin(k * 1.3) * (g.time < m.holdUntil ? 0.7 : 1.4);
     wantPitch = Math.sin(k * 0.7) * 0.06;
     if (g.time < m.holdUntil && def.zoom >= 3) inp.zoom = true;
+  } else if (finalApproach(b, m, g)) {
+    // the nav graph ends near the objective, not on it: walk (or hop) the last few metres straight in
+    const t = m.objPoint, rel = wrapAngle(yawTo(b.pos, t.x, t.z) - b.yaw);
+    wantYaw = yawTo(b.pos, t.x, t.z);
+    inp.fz = Math.cos(rel); inp.fx = -Math.sin(rel);
+    if (t.y > b.pos.y + 0.6 && Math.hypot(t.x - b.pos.x, t.z - b.pos.z) < 3) inp.jump = true;
   } else {
     if (!b.path || b.pathIdx >= b.path.length || g.time > b.goalUntil) {
       if (b.path && b.pathIdx >= b.path.length) arrived(b, m, P, def);
@@ -387,11 +405,24 @@ function arrived(b, m, P, def) {
   b.path = null;
 }
 
+function finalApproach(b, m, g) {
+  if (m.goalKind !== 'obj' || !m.objPoint || !b.path || b.pathIdx < b.path.length || g.time > b.goalUntil) return false;
+  if (OBJ.kind === 'wire') { const live = objectiveGoal(b); if (!live) return false; m.objPoint.copy(live); }
+  const d = Math.hypot(m.objPoint.x - b.pos.x, m.objPoint.z - b.pos.z);
+  return d > 0.5 && d < 9 && !atObjective(b);
+}
+
 function pickGoal(b, D, m, P) {
   const g = G(), world = ctx.world();
   let goal = null;
   m.goalKind = 'wander';
-  if (g.time - b.lastSeenTime < D.memory * (0.6 + P.aggression)) {
+  const obj = objectiveGoal(b);
+  if (obj && Math.random() < (OBJ.kind === 'hill' ? 0.6 + P.aggression * 0.3 : 0.85)) {
+    // play the objective: head for the hill (a random spot inside it once there), the core, or the carrier
+    const r = OBJ.kind === 'hill' ? MODES.hill.radius * 0.6 : 0;
+    goal = _c.set(obj.x + rand(-r, r), obj.y, obj.z + rand(-r, r)); m.goalKind = 'obj';
+    (m.objPoint || (m.objPoint = new V3())).copy(goal);
+  } else if (g.time - b.lastSeenTime < D.memory * (0.6 + P.aggression)) {
     // chase a guess of where they went, not their true position
     _d.set(m.seenVel.x, 0, m.seenVel.z).multiplyScalar(0.8);
     if (_d.length() > 6) _d.setLength(6);
@@ -418,7 +449,7 @@ function pickGoal(b, D, m, P) {
   }
   if (!goal) { const n = world.nodes[Math.floor(Math.random() * world.nodes.length)]; goal = new V3(n.x, n.y, n.z); }
   b.path = world.findPath(world.nearestNode(b.pos), world.nearestNode(goal));
-  b.pathIdx = 0; b.goalUntil = g.time + 14;
+  b.pathIdx = 0; b.goalUntil = g.time + (m.goalKind === 'obj' ? (OBJ.kind === 'wire' ? 2.5 : 6) : 14); // moving targets: re-plan often
 }
 
 // ---------------------------------------------------------------- ?botdebug

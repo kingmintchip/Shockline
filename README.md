@@ -59,7 +59,17 @@ The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and v
 - Current tubes are jump pads from the pit to the tower top; spiral ramps are the slow way up.
 - `build_map.py` now finds the plan's edge from the floor rect instead of a fixed x of 860, so bigger plans don't pick up the legend.
 
-## v0.12: Grab Bag (random weapons)
+## v0.12: new modes (Hill Hop, Live Wire, Low Orbit, Grab Bag)
+Pick them in the menu (solo) or the party lobby (host). Every mode has a free-for-all and a team version (**Teams**: Ember vs Tide), and solo now has team games with bots too.
+- **Slayer**: most kills, as before. With Teams on it's Team Slayer.
+- **Hill Hop**: a glowing zone sits on the map and hops somewhere new every 60 s. Stand in it with no enemies inside to score a point a second. First to 60 (teams: 100). A waypoint and the radar diamond show where it is; it flashes when contested.
+- **Live Wire**: grab the charged core and hold it to score a point a second. The carrier can't shoot or throw grenades; fire swings the core (a one-hit kill up close). Drop it by dying; a dropped core goes home after 15 s. First to 60 (teams: 100).
+- **Low Orbit** (Gravity option): works with any mode. Gravity is 45% and jumps go roughly three times as high. Lifts and jump pads still land you in the same places.
+- Bots play the objectives: they head for the hill or the core, fight their way onto the hill, escort a teammate carrying the core and hunt an enemy one.
+- Tuning: `MODES` and `LOW_ORBIT` in `src/config.js`; the rules live in `src/modes.js`.
+- QA mode strings: `ffa` or `team` plus rules joined with `+`, for example `team+hill`, `ffa+wire`, `ffa+grabbag+low`. Test links: `?game=hill|wire&mode=team&gravity=low&weapons=grabbag`.
+
+### Grab Bag (random weapons)
 - A weapons rule on top of Free-for-all or Team Slayer. Pick **Weapons: Grab Bag** in the menu (solo) or the party lobby (host).
 - Every spawn hands you two different random guns and 1-3 frags. Power weapons (Longshot Rail, Bounce Orb) come up about half as often. Spare ammo is 1.5x (2x for the Orb).
 - There are no guns lying on the map, only health and grenades, so you fight with what you're dealt or grab what people drop.

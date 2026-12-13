@@ -42,6 +42,11 @@
   #prompt-key .fill { fill: none; stroke: var(--cyan); stroke-linecap: round; stroke-dasharray: 94.25; stroke-dashoffset: 94.25; filter: drop-shadow(0 0 4px var(--cyan)); }
   #prompt-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; }
   #prompt.holding #prompt-btn { color: var(--cyan); }
+  #obj-marker { position: absolute; display: none; transform: translate(-50%, -100%); text-align: center; font-size: 12px; letter-spacing: .12em; pointer-events: none; text-shadow: 0 0 8px currentColor; white-space: nowrap; }
+  #obj-marker b { display: block; font-size: 14px; border: 2px solid; border-color: inherit; padding: 1px 6px; margin-bottom: 2px; }
+  #obj-marker span { display: block; opacity: .85; }
+  #obj-marker i { display: block; font-style: normal; opacity: .8; }
+  #obj-status { position: absolute; top: 22%; width: 100%; text-align: center; font-size: 18px; letter-spacing: .1em; color: #fff04a; text-shadow: 0 0 10px rgba(255,240,74,.7); }
   #respawn { position: absolute; top: 42%; width: 100%; text-align: center; font-size: 30px; color: var(--pink); text-shadow: 0 0 14px rgba(255,63,180,.8); }
   #sensor { position: absolute; left: 22px; bottom: 22px; }
   #vitals { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); width: 360px; }
@@ -71,7 +76,7 @@
   td { padding: 5px 8px; border-top: 1px solid rgba(242,230,204,.15); }
   tr.you td { color: var(--cyan); }
   .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px; }
-  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto;
     background: linear-gradient(180deg, rgba(22,12,36,.55), rgba(22,12,36,.88)); text-transform: uppercase; letter-spacing: .08em; }
   .title { font-size: 72px; letter-spacing: .3em; margin: 0; background: linear-gradient(180deg, #fff3d6 0%, #ffb35a 48%, #ff3fb4 52%, #7a3cff 100%);
     -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(255,63,180,.55)); font-style: italic; }
@@ -125,6 +130,8 @@
   <div id="center-msg"></div>
   <div id="prompt"><span id="prompt-key"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15"/><circle class="fill" id="prompt-arc" cx="18" cy="18" r="15"/></svg><b id="prompt-btn">E</b></span><span id="prompt-text"></span></div>
   <div id="respawn"></div>
+  <div id="obj-marker"></div>
+  <div id="obj-status"></div>
   <canvas id="sensor" width="170" height="170"></canvas>
   <div id="vitals"><div id="shield-bar"><div id="shield-fill"></div></div><div id="health-bar"><div id="health-fill"></div></div></div>
   <div id="weapon-info"><div id="w-name"></div><div><span id="w-mag"></span><span id="w-res"></span></div><div id="w-alt"></div><div id="nades"></div></div>
@@ -141,8 +148,14 @@
     <div id="solo-opts" style="display:contents">
     <label for="opt-diff">Bot skill (solo)</label>
     <select id="opt-diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select><span></span>
+    <label for="opt-game">Mode (solo)</label>
+    <select id="opt-game"><option value="slayer">Slayer (most kills)</option><option value="hill">Hill Hop (hold the zone)</option><option value="wire">Live Wire (hold the core)</option></select><span></span>
+    <label for="opt-mode">Teams (solo)</label>
+    <select id="opt-mode"><option value="ffa">Free-for-all</option><option value="team">Teams (Ember vs Tide)</option></select><span></span>
     <label for="opt-weapons">Weapons (solo)</label>
     <select id="opt-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns each spawn)</option></select><span></span>
+    <label for="opt-gravity">Gravity (solo)</label>
+    <select id="opt-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select><span></span>
     <label for="opt-bots">Bots (solo)</label><input id="opt-bots" type="range" min="1" max="7" step="1"><span id="opt-bots-val"></span>
     </div>
     <label for="opt-sens">Look sensitivity</label><input id="opt-sens" type="range" min="0.2" max="3" step="0.05"><span id="opt-sens-val"></span>
@@ -173,8 +186,10 @@
     <div id="lb-players"></div>
     <div id="lb-host" class="panel">
       <label for="lb-map">Map</label><select id="lb-map"><option value="relay">Relay</option><option value="spindle">Spindle</option><option value="cistern">Cistern</option><option value="confetti">Confetti</option><option value="halcyon">Halcyon Expo</option><option value="starlite">Starlite Motor Court</option><option value="coralline">Coralline</option></select>
-      <label for="lb-mode">Mode</label><select id="lb-mode"><option value="ffa">Free-for-all</option><option value="team">Team Slayer</option></select>
+      <label for="lb-game">Mode</label><select id="lb-game"><option value="slayer">Slayer (most kills)</option><option value="hill">Hill Hop (hold the zone)</option><option value="wire">Live Wire (hold the core)</option></select>
+      <label for="lb-mode">Teams</label><select id="lb-mode"><option value="ffa">Free-for-all</option><option value="team">Teams (Ember vs Tide)</option></select>
       <label for="lb-weapons">Weapons</label><select id="lb-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns)</option></select>
+      <label for="lb-gravity">Gravity</label><select id="lb-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select>
       <label for="lb-fill">Fill to 8 with bots</label><input id="lb-fill" type="checkbox">
       <label for="lb-diff">Bot skill</label><select id="lb-diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
     </div>
@@ -188,12 +203,13 @@
   "./src/assets_data.js": "./src/assets_data.js?v=efd6c229",
   "./src/audio.js": "./src/audio.js?v=0a4851a2",
   "./src/audio_data.js": "./src/audio_data.js?v=612474a7",
-  "./src/bots.js": "./src/bots.js?v=07e19a75",
-  "./src/config.js": "./src/config.js?v=7130fa9a",
-  "./src/game.js": "./src/game.js?v=e5554e16",
+  "./src/bots.js": "./src/bots.js?v=b8c66c55",
+  "./src/config.js": "./src/config.js?v=eb9793b0",
+  "./src/game.js": "./src/game.js?v=0897d501",
   "./src/glb.js": "./src/glb.js?v=c9b98b4e",
   "./src/mk2.js": "./src/mk2.js?v=30095773",
   "./src/models.js": "./src/models.js?v=377fcca6",
+  "./src/modes.js": "./src/modes.js?v=13ac97de",
   "./src/net.js": "./src/net.js?v=1774d46c",
   "./src/ragdoll.js": "./src/ragdoll.js?v=546b06b2",
   "./src/world.js": "./src/world.js?v=a88ae89c",
