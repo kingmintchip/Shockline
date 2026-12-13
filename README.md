@@ -1,4 +1,4 @@
-# SHOCKLINE (working title): arena feel test v0.3
+# SHOCKLINE (working title): arena feel test v0.4
 
 A quick browser feel test for an original, retro-future sci-fi arena shooter. You play free-for-all against local bots.
 The plan is to rebuild it properly in Godot 4 once the feel is right.
@@ -23,6 +23,21 @@ click the right stick to zoom, click the left stick to crouch, Start pauses. A c
 - A small symmetric map with two raised bases, crate climbs, a central tower holding the rail and side lanes
 - A proximity sensor that shows enemies who are moving or firing. Crouch-walking hides you from it
 - 1 to 7 bots on Easy, Normal or Hard. First to 15 kills or 10 minutes wins
+
+## v0.4: play with friends (peer-to-peer test)
+Milestone 1 from the [multiplayer plan](https://claude.ai/artifact/KiXpeSUDEaTq61khGNqS9T). No server to pay for: the host's browser runs the match.
+
+- **Host:** open the game from a web address (GitHub Pages, any static host, or `node server.js` on your network), type a name, press **Host a party**, and send the link.
+- **Join:** open the link, type a name, press **Join**. Up to 8 people per party.
+- The host picks **Free-for-all** or **Team Slayer** (first to 30) and whether bots fill the empty slots, then presses **Start match**. Click a player in the lobby to switch their team.
+- After each match everyone goes back to the same lobby. People can also drop into a match already running; they replace a bot.
+- `dist/shockline.html` is still the v0.3 offline solo build.
+
+How it works: [PeerJS](https://peerjs.com)'s free public server introduces the browsers, then game traffic goes straight between them over WebRTC (PeerJS falls back to its free relay when a router blocks direct connections). The host simulates everything at its frame rate and sends 30 snapshots a second. Your own movement is predicted on your screen and corrected from the host; other players are drawn 100 ms in the past and blended smoothly. The host checks your shots against where you saw people (rewinding up to 200 ms). The host has zero lag, which is fine among friends. Code: `src/net.js` (connections) and the multiplayer sections of `src/game.js`.
+
+Testing switches in the URL:
+- `?lag=120` adds 120 ms each way, `?loss=5` drops 5% of position updates. Put them on a joining player's link to feel a bad connection.
+- `?peerhost=127.0.0.1:9000` uses your own PeerJS server (`npx peer --port 9000`) instead of the public one.
 
 ## v0.2: weapon and melee feel
 Each gun now has its own layered synth sound (crack, sub-bass body, arena reverb tail, mechanical signature), camera kick that springs back, view-model recoil, FOV punch, muzzle flash and tracer style. Signatures: the pistol slide, the carbine burst rattle, the arc spin-up whine and lightning, the scatter pump rack, and the rail thunder beam with recharge whine. Melee has a wind-up, a bash, a freeze-frame on hit and a heavier hit from behind. Feel numbers are in each weapon's `feel` block in `src/config.js`.
