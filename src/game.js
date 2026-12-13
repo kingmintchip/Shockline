@@ -16,7 +16,14 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrapAngle = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const params = new URLSearchParams(location.search);
-const DEMO = params.has('demo');
+// ?qa: headless QA runs (tools/qa). The sim only advances through window.__step, nothing renders unless asked,
+// and ?seed=N makes every random choice repeatable so a bug the bots find can be replayed exactly.
+const QA = params.has('qa');
+const DEMO = params.has('demo') || QA;
+if (params.has('seed')) {
+  let s = (Number(params.get('seed')) >>> 0) || 1; // mulberry32
+  Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
 // Team colours are the decided design: Ember orange vs Tide blue. Team 0 uses the maps' Ember spawns, team 1 the Tide spawns.
@@ -143,6 +150,7 @@ function warmGpu() {
   try { renderer.compile(scene, camera); renderer.compile(vmScene, vmCamera); } catch (err) { console.warn('shader warm-up skipped', err); }
 }
 if (params.get('map')) settings.map = params.get('map');
+if (DEMO && params.get('bots')) settings.bots = Number(params.get('bots'));
 loadMap(settings.map);
 const sfx = new Sfx();
 sfx.setVolume(settings.volume);
@@ -829,6 +837,7 @@ function updatePickups(dt) {
 }
 
 function consume(p) {
+  p.taken = (p.taken || 0) + 1; // QA bots count how often each pickup gets used
   if (p.dropped) p.available = false;
   else { p.available = false; p.mesh.visible = false; p.respawnAt = G.time + p.respawn; }
 }
@@ -966,7 +975,7 @@ function pickSpawn(e) {
 function spawnEntity(e) {
   const s = pickSpawn(e);
   e.pos.copy(s.pos); e.vel.set(0, 0, 0); e.yaw = s.yaw; e.pitch = 0;
-  e.alive = true; e.shield = T.maxShield; e.health = T.maxHealth; e.charging = false;
+  e.alive = true; e.spawnTime = G.time; e.spawnPos = s.pos; e.shield = T.maxShield; e.health = T.maxHealth; e.charging = false;
   e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.cur = 0; e.grenades = T.grenadeStart;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
@@ -1421,13 +1430,17 @@ function beginPlay() {
 
 function startMatch() { // solo against bots
   loadMap(settings.map);
-  clearMatch(); G.mode = 'ffa';
-  const player = new Entity('You', PLAYER_COLOR, DEMO);
+  clearMatch(); G.mode = DEMO && params.get('mode') === 'team' ? 'team' : 'ffa'; // ?demo&mode=team: bot-only Team Slayer
+  const team = G.mode === 'team';
+  const player = new Entity('You', team ? TEAM_COLORS[0] : PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
   G.entities.push(player);
   const n = clamp(settings.bots | 0, 1, 7);
   const helms = Object.keys(HELMETS).filter((h) => h !== 'slot');
-  for (let i = 0; i < n; i++) { const b = new Entity(BOT_NAMES[i], BOT_COLORS[i], true, helms[i % helms.length]); b.id = 100 + i; G.entities.push(b); }
+  for (let i = 0; i < n; i++) {
+    const tm = team ? (i + 1) % 2 : 0;
+    const b = new Entity(BOT_NAMES[i], team ? TEAM_COLORS[tm] : BOT_COLORS[i], true, helms[i % helms.length]); b.id = 100 + i; b.team = tm; G.entities.push(b);
+  }
   for (const s of world.pickupSpots) spawnPickup(s);
   for (const e of G.entities) spawnEntity(e);
   beginPlay();
@@ -1967,6 +1980,7 @@ function update(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  if (QA) return; // tools/qa steps the sim itself and renders only for screenshots (window.__qaView)
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   const live = G.state === 'playing' || (G.net && G.state === 'paused'); // a party match keeps running behind the menu
   if (G.hitStop > 0) G.hitStop -= dt;
@@ -1985,5 +1999,14 @@ function frame(now) {
   if (G.focus && G.state !== 'menu' && G.state !== 'lobby' && vmRoot.visible) { renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
 }
 requestAnimationFrame(frame);
-if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) update(1 / 60); }; }
+// QA screenshot: draw the world from (x, y, z) looking at (tx, ty, tz) and return it as a JPEG data URL.
+if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
+  const seeded = Math.random; Math.random = () => 0.5; // drawing must not use up the seeded numbers, or replays drift
+  if (G.focus?.alive) G.focus.mesh.visible = true;
+  updateMeshes(1 / 60); camera.position.set(x, y, z); camera.lookAt(tx, ty, tz);
+  Math.random = seeded;
+  renderer.clear(); renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/jpeg', 0.8);
+};
+if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
 window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G }; // console and test helpers
