@@ -407,6 +407,16 @@ function spreadDir(dir, spread, out) {
 }
 
 // ---------------------------------------------------------------- damage
+// Damage multiplier at distance d from a [[metres, mult], ...] curve (linear between points).
+function falloffMult(curve, d) {
+  if (d <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [b, mb] = curve[i];
+    if (d < b) { const [a, ma] = curve[i - 1]; return ma + (mb - ma) * (d - a) / (b - a); }
+  }
+  return curve[curve.length - 1][1];
+}
+
 function applyDamage(target, amount, o) {
   if (!target.alive) return;
   if (o.attacker && o.attacker !== target && !foes(o.attacker, target)) return; // no friendly fire
@@ -414,7 +424,7 @@ function applyDamage(target, amount, o) {
   target.lastDamage = G.time; target.lastAttacker = o.attacker; target.charging = false;
   let dmg = amount;
   if (target.shield > 0 && !o.instakill) {
-    const sm = o.shieldMult || 1, sd = dmg * sm;
+    const sm = (o.shieldMult || 1) * (o.head && o.headMult ? T.headShieldMult : 1), sd = dmg * sm;
     if (sd >= target.shield) {
       const over = (sd - target.shield) / sm;
       target.shield = 0; target.shieldFlash = 1.5;
@@ -510,7 +520,7 @@ function fireShot(e) {
       c = hit.ent.shield > 0 ? 1 : 2;
       if (!G.cosmetic) {
         let dmg = def.damage;
-        if (def.falloff) { const [a, b] = def.falloff; dmg *= hit.t <= a ? 1 : hit.t >= b ? 0.25 : 1 - 0.75 * (hit.t - a) / (b - a); }
+        if (def.falloff) dmg *= falloffMult(def.falloff, hit.t);
         const inst = def.headInstakill && hit.head;
         applyDamage(hit.ent, dmg, { attacker: e, head: hit.head, headMult: def.headMult, shieldMult: def.shieldMult, healthMult: def.healthMult, bleed: def.bleed, instakill: inst, weapon: def.name });
       }
