@@ -50,6 +50,8 @@ const loader = `<script>
 </script>`;
 
 let html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+// undo tools/stamp.js's cache-busting block: the bundle inlines every script, so it needs none
+html = html.replace(/<!-- stamped by tools\/stamp\.js[\s\S]*?<!-- end stamp -->/, '<script src="vendor/peerjs.min.js"></script>\n<script type="module" src="src/game.js"></script>');
 // classic scripts (PeerJS for party play) are inlined as they are
 html = html.replace(/<script src="(vendor\/[^"]+)"><\/script>/g, (m, f) => `<script>${fs.readFileSync(path.join(web, f), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
 html = html.replace(/<script type="module" src="src\/game.js"><\/script>/, () => `${blocks}${loader}`);

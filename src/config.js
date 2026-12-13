@@ -34,6 +34,9 @@ export const T = {
   grenadeDamage: 125,
   grenadeSpeed: 17,
 
+  swapHold: 0.35,       // seconds to hold use (E / X) to swap for a weapon on the floor
+  pickupReach: 1.25,    // m, how close you have to stand to a pickup
+
   respawnTime: 3.5,
   scoreLimit: 15,
   timeLimit: 600,

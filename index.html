@@ -34,7 +34,14 @@
   #hitmarker::after { top: 13px; left: 0; height: 2px; width: 28px; }
   #hitmarker.head::before, #hitmarker.head::after { background: var(--orange); }
   #center-msg { position: absolute; top: 30%; width: 100%; text-align: center; font-size: 26px; color: var(--orange); text-shadow: 0 0 12px rgba(255,138,42,.7); opacity: 0; transition: opacity .3s; }
-  #prompt { position: absolute; top: 62%; width: 100%; text-align: center; font-size: 17px; opacity: 0; text-shadow: 0 0 6px #000; }
+  #prompt { position: absolute; top: 62%; width: 100%; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 17px; opacity: 0; text-shadow: 0 0 6px #000; pointer-events: none; }
+  #prompt-key { position: relative; width: 38px; height: 38px; flex: none; }
+  #prompt-key svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+  #prompt-key circle { fill: rgba(22,12,36,.55); stroke-width: 3; }
+  #prompt-key .track { stroke: rgba(255,255,255,.25); }
+  #prompt-key .fill { fill: none; stroke: var(--cyan); stroke-linecap: round; stroke-dasharray: 94.25; stroke-dashoffset: 94.25; filter: drop-shadow(0 0 4px var(--cyan)); }
+  #prompt-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; }
+  #prompt.holding #prompt-btn { color: var(--cyan); }
   #respawn { position: absolute; top: 42%; width: 100%; text-align: center; font-size: 30px; color: var(--pink); text-shadow: 0 0 14px rgba(255,63,180,.8); }
   #sensor { position: absolute; left: 22px; bottom: 22px; }
   #vitals { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); width: 360px; }
@@ -116,7 +123,7 @@
   <div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
   <div id="hitmarker"></div>
   <div id="center-msg"></div>
-  <div id="prompt"></div>
+  <div id="prompt"><span id="prompt-key"><svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15"/><circle class="fill" id="prompt-arc" cx="18" cy="18" r="15"/></svg><b id="prompt-btn">E</b></span><span id="prompt-text"></span></div>
   <div id="respawn"></div>
   <canvas id="sensor" width="170" height="170"></canvas>
   <div id="vitals"><div id="shield-bar"><div id="shield-fill"></div></div><div id="health-bar"><div id="health-fill"></div></div></div>
@@ -149,7 +156,7 @@
   </div>
   <div id="menu-msg"></div>
   <div class="controls">
-    <b>Move</b> WASD · <b>Jump</b> Space · <b>Crouch</b> Ctrl/C · <b>Fire</b> Left mouse · <b>Zoom</b> Right mouse · <b>Melee</b> F · <b>Grenade</b> G ·
+    <b>Move</b> WASD · <b>Jump</b> Space · <b>Crouch</b> C / Shift · <b>Fire</b> Left mouse · <b>Zoom</b> Right mouse · <b>Melee</b> F · <b>Grenade</b> G ·
     <b>Reload</b> R · <b>Swap weapon</b> Q / wheel · <b>Pick up</b> hold E · <b>Scores</b> Tab · <b>Pause</b> Esc<br>
     <b>Controller:</b> sticks move/aim · A jump · RT fire · LT grenade · B melee · X reload / hold to pick up · Y swap · click right stick zoom · click left stick crouch · Start pause
   </div>
@@ -177,8 +184,8 @@
  "imports": {
   "./src/assets_data.js": "./src/assets_data.js?v=661ba9d1",
   "./src/audio.js": "./src/audio.js?v=a72a3fcf",
-  "./src/config.js": "./src/config.js?v=b844a43e",
-  "./src/game.js": "./src/game.js?v=619ac363",
+  "./src/config.js": "./src/config.js?v=41ffe393",
+  "./src/game.js": "./src/game.js?v=3519b267",
   "./src/glb.js": "./src/glb.js?v=144aa4f6",
   "./src/mk2.js": "./src/mk2.js?v=30095773",
   "./src/models.js": "./src/models.js?v=377fcca6",
