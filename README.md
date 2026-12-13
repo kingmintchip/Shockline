@@ -59,6 +59,12 @@ The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and v
 - Current tubes are jump pads from the pit to the tower top; spiral ramps are the slow way up.
 - `build_map.py` now finds the plan's edge from the floor rect instead of a fixed x of 860, so bigger plans don't pick up the legend.
 
+## v0.12: Grab Bag (random weapons)
+- A weapons rule on top of Free-for-all or Team Slayer. Pick **Weapons: Grab Bag** in the menu (solo) or the party lobby (host).
+- Every spawn hands you two different random guns and 1-3 frags. Power weapons (Longshot Rail, Bounce Orb) come up about half as often. Spare ammo is 1.5x (2x for the Orb).
+- There are no guns lying on the map, only health and grenades, so you fight with what you're dealt or grab what people drop.
+- Tuning: `GRAB_BAG` in `src/config.js`. QA: `node tools/qa/run.mjs --modes ffa+grabbag,team+grabbag` (the nightly run includes `ffa+grabbag`). Test link: `?weapons=grabbag`.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 

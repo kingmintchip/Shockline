@@ -90,6 +90,25 @@ export const WEAPONS = {
   },
 };
 
+// Grab Bag: a weapons rule that works on top of Free-for-all or Team Slayer.
+// Everyone spawns with two different random guns and there are no guns on the map, so you
+// fight with what you're dealt or scavenge what others drop. weight = how often a gun comes up
+// (power weapons rarer); reserve multiplies its spare ammo. GUESS: all numbers, tune by feel.
+export const GRAB_BAG = {
+  name: 'Grab Bag',
+  pool: {
+    carbine:  { weight: 1.0, reserve: 1.5 },
+    pistol:   { weight: 0.8, reserve: 1.5 },
+    arc:      { weight: 1.0, reserve: 1.5 },
+    marksman: { weight: 1.0, reserve: 1.5 },
+    scatter:  { weight: 0.7, reserve: 1.5 },
+    rail:     { weight: 0.45, reserve: 1.5 },
+    orb:      { weight: 0.45, reserve: 2 },
+  },
+  grenades: [1, 3],   // random frag count on spawn (inclusive)
+  mapWeapons: false,  // weapon pickups on the map stay out; health and grenade pickups stay in
+};
+
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
 // they see the world a beat late, re-react when you change direction, and aim with a springy
 // "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.

@@ -1,6 +1,6 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
@@ -24,6 +24,7 @@ if (params.has('seed')) {
   let s = (Number(params.get('seed')) >>> 0) || 1; // mulberry32
   Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+const WEAPONS_RULE = params.get('weapons'); // ?weapons=grabbag forces Grab Bag (QA and testing)
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
 // Team colours are the decided design: Ember orange vs Tide blue. Team 0 uses the maps' Ember spawns, team 1 the Tide spawns.
@@ -34,7 +35,7 @@ const INTERP = 0.1;        // clients draw other players this many seconds in th
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', fill: true, map: 'relay' };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', weapons: 'standard', fill: true, map: 'relay' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -973,11 +974,30 @@ function pickSpawn(e) {
   s.usedAt = G.time;
   return s;
 }
+// Grab Bag: two different guns drawn by weight, extra spare ammo, a random handful of frags.
+function grabBagLoadout(e) {
+  const pool = Object.entries(GRAB_BAG.pool).filter(([id]) => WEAPONS[id]);
+  const draw = () => {
+    let r = Math.random() * pool.reduce((t, [, o]) => t + o.weight, 0);
+    const i = pool.findIndex(([, o]) => (r -= o.weight) < 0);
+    return pool.splice(i < 0 ? pool.length - 1 : i, 1)[0];
+  };
+  e.weapons = [draw(), draw()].map(([id, o]) => { const w = makeWeapon(id); w.reserve = Math.round(w.reserve * o.reserve); return w; });
+  const [lo, hi] = GRAB_BAG.grenades;
+  e.grenades = lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+// Map pickups for this match: Grab Bag leaves the map's guns out.
+function spawnMapPickups() {
+  for (const s of world.pickupSpots) if (!(G.grabBag && !GRAB_BAG.mapWeapons && s.kind === 'weapon')) spawnPickup(s);
+}
+const modeName = (mode, gb) => (gb ? `${GRAB_BAG.name} ` : '') + (mode === 'team' ? 'Team Slayer' : 'Free-for-all');
 function spawnEntity(e) {
   const s = pickSpawn(e);
   e.pos.copy(s.pos); e.vel.set(0, 0, 0); e.yaw = s.yaw; e.pitch = 0;
   e.alive = true; e.spawnTime = G.time; e.spawnPos = s.pos; e.shield = T.maxShield; e.health = T.maxHealth; e.charging = false;
-  e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.cur = 0; e.grenades = T.grenadeStart;
+  if (G.grabBag) grabBagLoadout(e);
+  else { e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.grenades = T.grenadeStart; }
+  e.cur = 0;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
   e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.fireCooldown = 0.3;
@@ -1239,9 +1259,9 @@ function renderScoreboard() {
   const tr = (e) => `<tr class="${e === G.player ? 'you' : ''}"><td><span class="swatch" style="background:#${e.color.toString(16).padStart(6, '0')}"></span>${esc(e.name)}</td><td>${e.kills}</td><td>${e.deaths}</td></tr>`;
   const head = '<tr><th>Player</th><th>Kills</th><th>Deaths</th></tr>';
   if (G.mode === 'team') {
-    $('scoreboard').innerHTML = `<h2>Team Slayer · first to ${TEAM_LIMIT}</h2>` + [0, 1].map((t) =>
+    $('scoreboard').innerHTML = `<h2>${modeName('team', G.grabBag)} · first to ${TEAM_LIMIT}</h2>` + [0, 1].map((t) =>
       `<h3 style="color:#${TEAM_COLORS[t].toString(16)}">${TEAM_NAMES[t]} · ${G.teamScore[t]}</h3><table>${head}${rows.filter((e) => e.team === t).map(tr).join('')}</table>`).join('');
-  } else $('scoreboard').innerHTML = `<h2>Free-for-all · first to ${T.scoreLimit}</h2><table>${head}${rows.map(tr).join('')}</table>`;
+  } else $('scoreboard').innerHTML = `<h2>${modeName('ffa', G.grabBag)} · first to ${T.scoreLimit}</h2><table>${head}${rows.map(tr).join('')}</table>`;
 }
 
 const sensorCtx = $('sensor').getContext('2d');
@@ -1433,6 +1453,7 @@ function beginPlay() {
 function startMatch() { // solo against bots
   loadMap(settings.map);
   clearMatch(); G.mode = DEMO && params.get('mode') === 'team' ? 'team' : 'ffa'; // ?demo&mode=team: bot-only Team Slayer
+  G.grabBag = (WEAPONS_RULE || settings.weapons) === 'grabbag';
   const team = G.mode === 'team';
   const player = new Entity('You', team ? TEAM_COLORS[0] : PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
@@ -1443,7 +1464,7 @@ function startMatch() { // solo against bots
     const tm = team ? (i + 1) % 2 : 0;
     const b = new Entity(BOT_NAMES[i], team ? TEAM_COLORS[tm] : BOT_COLORS[i], true, helms[i % helms.length]); b.id = 100 + i; b.team = tm; G.entities.push(b);
   }
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
   for (const e of G.entities) spawnEntity(e);
   beginPlay();
 }
@@ -1468,7 +1489,7 @@ function resultRows() {
 function endMatch() {
   if (G.state !== 'playing' && G.state !== 'paused') return;
   G.state = 'over';
-  const r = { mode: G.mode, ts: G.teamScore, rows: resultRows() };
+  const r = { mode: G.mode, gb: G.grabBag ? 1 : 0, ts: G.teamScore, rows: resultRows() };
   if (isHost()) G.net.net.broadcast('r', { ty: 'over', ...r });
   showResults(r);
 }
@@ -1478,7 +1499,7 @@ function showResults(r) {
   if (r.mode === 'team') title = r.ts[0] === r.ts[1] ? 'Tie game' : `${TEAM_NAMES[r.ts[0] > r.ts[1] ? 0 : 1]} team wins`;
   else title = r.rows[0].id === meId ? 'You win' : `${esc(r.rows[0].n)} wins`;
   const sw = (c) => `<span class="swatch" style="background:#${c.toString(16).padStart(6, '0')}"></span>`;
-  const score = r.mode === 'team' ? `<div class="subtitle">${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}</div>` : '';
+  const score = `<div class="subtitle">${modeName(r.mode, r.gb)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
   let actions = '<button id="again">Play again</button>';
   if (isHost()) actions = '<button id="again">Back to lobby</button>';
   else if (isClient()) actions = '<div class="subtitle">Waiting for the host to start the next match</div><button id="leave2" class="secondary">Leave party</button>';
@@ -1530,7 +1551,7 @@ function renderLobby() {
       ${team ? `<span class="swatch" style="background:#${TEAM_COLORS[p.team].toString(16)}"></span>` : ''}${esc(p.name)}${p.id === 0 ? ' <i>host</i>' : ''}
       <span class="ping">${p.id === 0 ? '' : p.ping ? `${p.ping} ms` : ''}</span></div>`;
   const mapName = LEVELS[host ? settings.map : L.map]?.title || 'Relay';
-  $('lb-players').innerHTML = `<h3>${team ? 'Team Slayer' : 'Free-for-all'} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
+  $('lb-players').innerHTML = `<h3>${modeName(team ? 'team' : 'ffa', (host ? settings.weapons : L.weapons) === 'grabbag')} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
     + (bots ? `<div class="lb-row bots">+ ${bots} bot${bots > 1 ? 's' : ''} to fill</div>` : '')
     + (host && team ? '<div class="lb-hint">Click a player to switch teams</div>' : '');
   if (host && team) for (const el of $('lb-players').querySelectorAll('.lb-row[data-id]')) {
@@ -1540,7 +1561,7 @@ function renderLobby() {
 const myId = () => (isHost() ? 0 : G.net?.myId);
 function broadcastLobby() {
   if (!isHost()) return;
-  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
+  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, weapons: settings.weapons, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
 }
 function smallerTeam(list) { const n = [0, 0]; for (const p of list) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
 function uniqueName(name) {
@@ -1586,7 +1607,7 @@ function hostOnJoin(link) {
     }
     const spec = { id: p.id, n: p.name, tm: p.team, h: helmetFor(G.entities.length), b: 0, c: colorFor(p.team, G.entities.length) };
     const e = makeEntity(spec); e.remote = true; G.entities.push(e); spawnEntity(e);
-    link.send('r', { ty: 'start', you: p.id, mode: G.mode, map: world.name, roster: roster() });
+    link.send('r', { ty: 'start', you: p.id, mode: G.mode, gb: G.grabBag ? 1 : 0, map: world.name, roster: roster() });
     G.net.net.broadcast('r', { ty: 'roster', roster: roster() });
   }
 }
@@ -1616,7 +1637,7 @@ const roster = () => G.entities.map((e) => ({ id: e.id, n: e.name, c: e.color, t
 
 function hostStartMatch() {
   loadMap(settings.map);
-  clearMatch(); G.mode = settings.mode;
+  clearMatch(); G.mode = settings.mode; G.grabBag = settings.weapons === 'grabbag';
   const humans = L.players.map((p) => ({ ...p, team: G.mode === 'team' ? p.team : 0 }));
   const specs = humans.map((p) => ({ id: p.id, n: p.name, tm: p.team, b: 0 }));
   if (settings.fill) {
@@ -1632,10 +1653,10 @@ function hostStartMatch() {
     if (sp.id === 0) { G.player = e; G.focus = e; } else if (!sp.b) e.remote = true;
     G.entities.push(e);
   }
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
   for (const e of G.entities) spawnEntity(e);
   const r = roster();
-  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, mode: G.mode, map: world.name, roster: r });
+  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, mode: G.mode, gb: G.grabBag ? 1 : 0, map: world.name, roster: r });
   beginPlay();
   lockPointer();
 }
@@ -1714,7 +1735,7 @@ function joinParty(code) {
 }
 function clientOnMessage(msg) {
   switch (msg.ty) {
-    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
+    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, weapons: msg.weapons, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
     case 'full': leaveParty('That party is full (8 players).'); break;
     case 'start': clientStart(msg); break;
     case 'roster': syncRoster(msg.roster); break;
@@ -1726,10 +1747,10 @@ function clientOnMessage(msg) {
 }
 function clientStart(msg) {
   loadMap(msg.map || 'relay'); // the host's arena, so pickups and spawns line up
-  clearMatch(); G.mode = msg.mode;
+  clearMatch(); G.mode = msg.mode; G.grabBag = !!msg.gb;
   const n = G.net; n.myId = msg.you; n.pending = []; n.snaps = []; n.off = null; n.latest = -1;
   syncRoster(msg.roster);
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
   beginPlay();
   centerMsg('Click to play');
 }
@@ -1934,12 +1955,16 @@ bindSetting('opt-vol', 'volume', parseFloat, (v) => `${Math.round(v * 100)}%`);
 bindSetting('opt-name', 'name', (v) => v);
 bindSetting('lb-mode', 'mode', (v) => v);
 bindSetting('lb-fill', 'fill');
+bindSetting('opt-weapons', 'weapons', (v) => v);
+bindSetting('lb-weapons', 'weapons', (v) => v);
+$('opt-weapons').addEventListener('input', () => { $('lb-weapons').value = settings.weapons; });
+$('lb-weapons').addEventListener('input', () => { $('opt-weapons').value = settings.weapons; });
 bindSetting('lb-diff', 'difficulty', (v) => v);
 bindSetting('opt-map', 'map', (v) => v);
 bindSetting('lb-map', 'map', (v) => v);
 $('opt-map').addEventListener('input', () => { $('lb-map').value = settings.map; if (G.state === 'paused' && !G.net) { G.state = 'menu'; $('play').textContent = 'Play solo'; } });
 $('lb-map').addEventListener('input', () => { $('opt-map').value = settings.map; });
-for (const id of ['lb-mode', 'lb-fill', 'lb-map']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
+for (const id of ['lb-mode', 'lb-weapons', 'lb-fill', 'lb-map']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
 $('play').onclick = () => {
   sfx.init();
   if (G.state === 'paused') resume();
