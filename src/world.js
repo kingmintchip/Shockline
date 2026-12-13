@@ -191,11 +191,11 @@ const LOOK = {
   // Every 90 s the test engine fills the trench with smoke (see smokeAt). GUESS: greybox values, the dressing pass tunes them.
   kosmograd: { hemi: 1.0, sun: 1.5, sky: 0xb8c8e8, ground: 0x3a3c48, sunColor: 0xffc8a0, fog: [0x56607a, 45, 150],
     skyGrad: [0x141c34, 0x4a5a82, 0xe0a07a], sunDisc: 1, lamps: [[-26, 0, 0xff963c], [26, 0, 0xff963c], [0, 0, 0xff963c]],
-    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] } },
+    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] }, snow: 1400, env: 0.45 },
   // Gunmetal (Metalheart): no sky, a cold white key light down the shaft, yellow under the platform, team status lights.
   // Speed lanes (see laneAt): 20 s on, 20 s off, each pushes along dir. min/max are the lane's box (x, y, z).
   gunmetal: { hemi: 0.7, sun: 1.8, sky: 0xdfe6ee, ground: 0x15181c, sunColor: 0xf4f8ff, fog: [0x0e1013, 30, 90],
-    skyGrad: [0x050607, 0x0e1013, 0x2a3038], sunDisc: 0, lamps: [[0, 0, 0xffc21a], [-14, 0, 0xffa020], [14, 0, 0x3d8bff]],
+    skyGrad: [0x050607, 0x0e1013, 0x2a3038], sunDisc: 0, lamps: [[0, 0, 0xffc21a], [-14, 0, 0xffa020], [14, 0, 0x3d8bff]], env: 0.3,
     lanes: { on: 20, off: 20, list: [
       { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
@@ -234,6 +234,7 @@ export class World {
     this.clock = 0;   // match time (G.time), set by the game every tick so the smoke runs the same for everyone
     if (this.look.smoke) this.addSmoke(this.look.smoke);
     if (this.look.lanes) this.addLanes(this.look.lanes);
+    if (this.look.snow) this.addSnow(this.look.snow);
     this.buildNav();
   }
 
@@ -331,6 +332,22 @@ export class World {
       for (let i = 0; i < n; i++) {
         const p = tubes[(i / per) | 0].pos, [o, a, r] = seed[i], f = (o + t * (0.55 + 0.4 * r)) % 1;
         P[i * 3] = p.x + Math.cos(a + t * 2 * r) * r * 0.8; P[i * 3 + 1] = p.y + f * h; P[i * 3 + 2] = p.z + Math.sin(a + t * 2 * r) * r * 0.8;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+
+  // Kosmograd: light snow drifting down over the whole campus (looks only; loops in a box over the map).
+  addSnow(n) {
+    const [w, d] = this.size, h = 16, P = new Float32Array(n * 3);
+    const seed = Array.from({ length: n }, () => [Math.random() * w - w / 2, Math.random() * h, Math.random() * d - d / 2, Math.random() * 6.28, 0.6 + Math.random() * 0.6]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xf4f7fa, size: 0.07, transparent: true, opacity: 0.85, depthWrite: false }));
+    pts.frustumCulled = false; this.root.add(pts);
+    this.fx.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const [x, y, z, a, v] = seed[i];
+        P[i * 3] = x + Math.sin(a + t * 0.5) * 0.6; P[i * 3 + 1] = ((y - t * v) % h + h) % h - 1; P[i * 3 + 2] = z + Math.cos(a * 1.3 + t * 0.4) * 0.6;
       }
       g.attributes.position.needsUpdate = true;
     });
