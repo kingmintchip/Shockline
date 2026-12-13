@@ -1,8 +1,20 @@
-// Synthesized, layered sound effects (no audio files, so nothing to license).
-// Each weapon = transient + body (sub-bass, some distortion) + reverb tail + a mechanical signature.
+// Game audio. Guns, melee and explosions play layered samples built from real CC0 firearm recordings
+// (tools/audio/build_sfx.py -> src/audio_data.js; credits in art/audio/CREDITS.md). Each map has its own
+// reverb (so every shot rings out in that space) and an ambience loop. UI blips and anything without a
+// sample fall back to the synth recipes below.
 // Rule of thumb: a pistol should sound like a shotgun, a shotgun like a cannon.
+import { AUDIO } from './audio_data.js';
+
+// Per-map space: reverb length/decay/brightness, an early echo (canyon slap), and the ambience level.
+const SPACES = {
+  relay:   { seconds: 3.6, decay: 2.2, bright: 0.55, echo: 0.23, echoGain: 0.35, wet: 0.5, amb: 0.32 }, // open canyon: long, airy, slap-back off the walls
+  spindle: { seconds: 1.8, decay: 2.8, bright: 0.85, echo: 0.0, echoGain: 0, wet: 0.45, amb: 0.3 },    // roofed metal station: tighter, brighter
+  cistern: { seconds: 4.2, decay: 1.6, bright: 0.3, echo: 0.11, echoGain: 0.25, wet: 0.65, amb: 0.36 }, // concrete channel over water: long, dark, wet
+  confetti: { seconds: 2.8, decay: 2.2, bright: 0.7, echo: 0.0, echoGain: 0, wet: 0.5, amb: 0.3 },     // tiled indoor fun-plex atrium: bright, roomy
+};
+
 export class Sfx {
-  constructor() { this.ctx = null; this.volume = 0.6; }
+  constructor() { this.ctx = null; this.volume = 0.6; this.buffers = {}; this.lastPick = {}; this.mapName = 'relay'; this.amb = null; this.ambLevel = 1; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -27,6 +39,88 @@ export class Sfx {
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.arcHum = null;
+    // ambience bus (its own level so it can sit under the action)
+    this.ambBus = c.createGain(); this.ambBus.gain.value = this.ambLevel; this.ambBus.connect(this.master);
+    this.decodeAll();
+    this.setMap(this.mapName, true);
+  }
+
+  async decodeAll() {
+    const c = this.ctx;
+    const jobs = Object.entries(AUDIO).map(async ([name, list]) => {
+      try {
+        this.buffers[name] = await Promise.all(list.map((b64) => {
+          const bin = atob(b64), bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return c.decodeAudioData(bytes.buffer);
+        }));
+        if (name === `amb_${this.mapName}`) this.startAmbience();
+      } catch (e) { console.warn('audio: could not decode', name, e); }
+    });
+    await Promise.all(jobs);
+  }
+
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti).
+  setMap(name, force = false) {
+    if (!SPACES[name]) name = 'relay';
+    if (name === this.mapName && !force) return;
+    this.mapName = name;
+    if (!this.ctx) return;
+    const S = SPACES[name];
+    this.verb.buffer = this.space(S);
+    this.verbIn.gain.value = S.wet;
+    this.startAmbience();
+  }
+
+  setAmbience(level) { this.ambLevel = level; if (this.ambBus) this.ambBus.gain.value = level; }
+
+  startAmbience() {
+    const buf = this.buffers[`amb_${this.mapName}`]?.[0];
+    if (!this.ctx || !buf) return;
+    const c = this.ctx, t = c.currentTime, S = SPACES[this.mapName];
+    if (this.amb?.name === this.mapName) return;
+    if (this.amb) { const old = this.amb; old.g.gain.setTargetAtTime(0, t, 0.6); setTimeout(() => { try { old.src.stop(); } catch {} }, 3000); }
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.setTargetAtTime(S.amb, t, 0.8);
+    src.connect(g); g.connect(this.ambBus); src.start(t, Math.random() * buf.duration);
+    this.amb = { src, g, name: this.mapName };
+  }
+
+  space(S) { // stereo room impulse: early slap echo + a tail that darkens as it decays
+    const c = this.ctx, sr = c.sampleRate, len = Math.floor(sr * S.seconds), buf = c.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len, a = S.bright * (1 - k) + 0.04 * k; // one-pole lowpass that closes over time
+        lp += a * ((Math.random() * 2 - 1) - lp);
+        d[i] = lp * Math.pow(1 - k, S.decay) * (i < 300 ? i / 300 : 1);
+      }
+      if (S.echo) { // a couple of discrete reflections, slightly different per ear
+        for (let r = 1; r <= 3; r++) {
+          const at = Math.floor(sr * (S.echo * r + ch * 0.013));
+          for (let j = 0; j < 400 && at + j < len; j++) d[at + j] += (Math.random() * 2 - 1) * S.echoGain * Math.pow(0.55, r - 1) * (1 - j / 400);
+        }
+      }
+    }
+    return buf;
+  }
+
+  // Play a recorded variation. vol ~1 near the player, smaller with distance (also darker and wetter).
+  sample(name, vol, rate = 1) {
+    const list = this.buffers[name]; if (!list?.length) return false;
+    const c = this.ctx, t = c.currentTime;
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === this.lastPick[name]) i = (i + 1) % list.length;
+    this.lastPick[name] = i;
+    const src = c.createBufferSource(); src.buffer = list[i];
+    src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 0.06);
+    const g = c.createGain(); g.gain.value = Math.min(1.2, vol);
+    const near = Math.min(1, vol);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200 + 19000 * Math.pow(near, 1.6);
+    src.connect(lp); lp.connect(g); g.connect(this.master);
+    const send = c.createGain(); send.gain.value = 0.12 + (1 - near) * 0.55; g.connect(send); send.connect(this.verbIn);
+    src.start(t);
+    return true;
   }
 
   impulse(seconds, decay) {
@@ -95,7 +189,7 @@ export class Sfx {
       h.o1.frequency.setTargetAtTime(90 + spin * 160, t, 0.05);
       h.o2.frequency.setTargetAtTime(181 + spin * 330, t, 0.05);
       h.f.frequency.setTargetAtTime(600 + spin * 1800, t, 0.05);
-      h.g.gain.setTargetAtTime(0.05 * vol, t, 0.03);
+      h.g.gain.setTargetAtTime(0.025 * vol, t, 0.03);
     } else {
       h.g.gain.setTargetAtTime(0, t, 0.04);
       const old = h; this.arcHum = null;
@@ -105,6 +199,9 @@ export class Sfx {
 
   play(name, vol = 1, p = {}) {
     if (!this.ctx || vol < 0.02) return;
+    // recorded samples first (the guns' identity lives there); synth below is the fallback
+    const gain = { pistol: 1.0, carbine: 0.75, carbineTail: 0.6, arc: 0.55, arcEnd: 0.7, scatter: 1.1, rail: 1.1, marksman: 0.9, orb: 0.8, explosion: 1.2, melee: 1.0, meleeKill: 1.1 }[name];
+    if (gain && this.sample(name, vol * gain, name === 'arc' ? 1 + (p.spin || 0) * 0.22 : 1)) return;
     const v = Math.min(1.2, vol);
     const far = vol < 0.35; // distant shots: less crunch, more room
     switch (name) {

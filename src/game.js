@@ -111,6 +111,8 @@ addEventListener('resize', () => {
 });
 
 let world = null;
+const sfx = new Sfx(); window.__sfx = sfx; // debugging handle
+sfx.setVolume(settings.volume);
 // The arena: relay, spindle or cistern, all from the Blender greybox builds. Solo uses the menu choice (or ?map=);
 // in a party the host picks it and clients load whatever the host's start message names.
 function loadMap(name) {
@@ -122,6 +124,7 @@ function loadMap(name) {
   hemi.intensity = L.hemi; sun.intensity = L.sun;
   hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); sun.color.setHex(L.sunColor); paintSky(sky, L);
   scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
+  sfx.setMap(name);
   window.__world = world;
   warmGpu();
 }
@@ -144,8 +147,6 @@ function warmGpu() {
 }
 if (params.get('map')) settings.map = params.get('map');
 loadMap(settings.map);
-const sfx = new Sfx();
-sfx.setVolume(settings.volume);
 
 // ---------------------------------------------------------------- models
 const matCache = new Map();

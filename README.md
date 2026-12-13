@@ -30,6 +30,12 @@ The bot brain is in `src/bots.js`, with its tuning in `DIFFICULTY` and `BOT_PROF
 - `?botdebug` draws a dot where each bot thinks its target is, and keeps hit counts in `window.__botStats` (open the console).
 - In a test against a target strafing like a player, carbine hit rates dropped from 29% / 35% / 54% (easy / normal / hard) to about 9% / 15% / 28%.
 
+## v0.8: real gun sounds and map ambience
+- Guns, melee and explosions now play **real recorded gunshots** from the CC0 [Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), layered with a sub-bass thump, light saturation and each gun's signature: the pistol's slide, the carbine's burst rattle, the arc's electric zap (it pitches up as it spins), the scatter's cannon boom and pump, the rail's thunder and recharge whine, and the marksman's coil chirp. Every gun has 2 to 4 variations, so no two shots sound identical.
+- **Each map has its own room sound.** Relay is a long, airy canyon with a slap-back echo. Spindle is a tighter, brighter metal station. Cistern is a long, dark, wet concrete channel. Confetti is a bright, tiled indoor atrium. Distant shots get darker and more reverberant.
+- **Ambience loops:** Relay has canyon wind, transformer hum, 70s telemetry chirps and radio static. Spindle has an 80s synth drone, laser-grid buzz, air handlers and a far-off arpeggio. Cistern has running coolant, echoing drips, a pump thrum, pipe groans and valve hiss. Confetti is an empty 80s fun-plex: mall air handling, a food-court fountain, arcade cabinets in attract mode and a far-off chime jingle.
+- How it is built: `tools/audio/build_sfx.py` slices the recordings, renders the layers and ambience into `art/audio/*.ogg`, and embeds them in `src/audio_data.js` (so `dist/shockline.html` still works offline). `src/audio.js` plays them with per-map reverb. Credits and licenses: `art/audio/CREDITS.md`.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 
