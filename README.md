@@ -157,6 +157,17 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 ## v0.12: Ion Cleaver and Comet Launcher (two new power weapons)
 - **Ion Cleaver** (energy blade). A toy-like ceramic hilt that projects a flat, hooked hard-light cleaver along a chrome spine. Fire or melee slashes. When an enemy is within about 6 m in front of you the crosshair turns red, and a slash then launches you at them (in 3D, so it reaches ledges and jumpers) and kills in one hit, shields or not. Up close a plain slash kills too. The battery holds 10 slashes; walking over another Cleaver recharges it. It can't shoot.
 - **Comet Launcher** (rocket launcher). A fat shoulder tube with a flared Googie bell, tail fins and a porthole sight. Rockets fly dead straight (no drop) at 30 m/s with a smoke trail, and burst on anything they touch: a 5 m blast that kills a full-shield player on a direct or near hit. Your own rockets hurt you at 60%, so rocket jumps are possible. 2 in the tube, 4 spare, 2x zoom.
-- **Spawns:** power weapon pads now take turns. Each respawn brings the next weapon in the pad's list: the Scatter pad alternates Cleaver and Scatter, the Orb pad alternates Comet and Orb (Relay's Rail pad alternates Rail and Comet; Spindle's Orb pad cycles Comet, Cleaver, Orb). The table is `ROTATION` in `src/world.js`. Clients follow the host's pads.
+- **Spawns:** power weapon pads now take turns. Each respawn brings the next weapon in the pad's list: the Scatter pad alternates Cleaver and Scatter, the Orb pad alternates Comet and Orb (Relay's Rail pad alternates Rail and Comet; Spindle's Orb pad cycles Comet, Cleaver, Orb). The table is now `PADS` in `src/world.js` (see weapon placement below). Clients follow the host's pads.
 - Bots use both: they close in before swinging the Cleaver, aim rockets at your feet, and won't fire a rocket at point-blank range.
 - Testing shortcut: `?give=blade,rocket`. Models: `blade`, `rocket` and `rocket_round` in `art/blender/scripts/build_weapons.py` (`build_weapons.py norender` exports without rendering, for machines without a GPU).
+
+## Weapon placement pass
+- The VK-3 Carbine is no longer a map pickup: everyone spawns with it, so its pads now hold something worth the walk.
+- Each map has a hand-placed layout in `PADS` (`src/world.js`): `[x, z, contents]`, where contents is a weapon, `health`, `grenade`, or a list of weapons that take turns on that pad. An entry takes over the nearest pad on the plan, and a missing pad shows a `[map]` warning in the console.
+- Power weapons sit on the centre line in risky spots (pits, dead-end alleys, the jump-pad star), field weapons in contested ground between bases, and bases keep only grenades or health.
+- Relay: Rail and Comet take turns on the tower, a fixed Ion Cleaver in the Dish pit and a Scatter in the Solar pit, the Arc moves out to the courtyards and the decks resupply grenades.
+- Spindle gets a second power weapon: an Ion Cleaver in the south ring corridor. The atrium alternates Orb and Comet. Docks resupply grenades.
+- Cistern: Rail, Scatter/Cleaver and Orb/Comet stay down in the coolant channel; the middle lane gets the map's first grenades.
+- Confetti: Sky and Lemon Steps now hold the Coil Marksman (Pink and Mint keep the Arc); the stages resupply grenades.
+- Halcyon Expo and Starlite: the base pads resupply grenades. Coralline: health beside each base grotto.
+- A pad that takes turns waits as long as its slowest weapon (60 s for the Scatter/Cleaver pads, up from 45 s). GUESS: tune with play and the QA bots' pickup counts.
