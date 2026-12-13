@@ -1019,7 +1019,7 @@ function moveStep(e, inp, dt) {
   crouchStep(e, inp);
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
-  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? 0.65 : 1);
+  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1);
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
@@ -1393,6 +1393,7 @@ function updateCamera(dt) {
     camera.lookAt(c.x, c.y, c.z);
     if (camera.fov !== settings.fov) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
   }
+  sfx.setMuffled(!!(world.underwater && f.alive && world.inWater(f.pos)));
 }
 
 // ---------------------------------------------------------------- match flow
@@ -1987,4 +1988,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) update(1 / 60); }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers

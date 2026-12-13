@@ -360,7 +360,26 @@ def amb_confetti(dur=24):
     y = mix((hvac, 1.0, 0), (fountain, 1.0, 0), (events(dur, 0.18, arcade), 0.4, 0), (events(dur, 0.05, jingle), 0.5, 0))
     return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
 
-AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti}
+def amb_halcyon(dur=24):
+    """Halcyon Expo: a 2001 tech pavilion on launch night. Big glossy hall air, a dreamy major-seventh pad drifting
+    out of the pavilion PA, a far-off crowd murmur under the dome, and demo kiosks chiming as they boot."""
+    n = int(dur * SR)
+    air = filt(rng.standard_normal((n, 2)), 'lowpass', 280) * 0.08 + hum(dur, 100, [(1, 0.25), (3, 0.08)], 0.01)
+    pa = pad(dur, [174.6, 220.0, 261.6, 329.6], 1400) * (0.7 + 0.3 * lfo(n, 0.05, 1.0)[:, None]) * 0.5
+    pa = verb(pa, ROOM_L, 2.5) * 0.6
+    crowd = filt(rng.standard_normal((n, 2)), 'bandpass', [250, 1400]) * (0.55 + 0.45 * smooth_noise(n, 1.5)[:, None]) * 0.05
+    def kiosk():  # bright two- or three-note boot chime, FM bell, far away in the hall
+        notes = [[1318.5, 1975.5], [1046.5, 1568, 2093], [1174.7, 1760]][rng.integers(0, 3)]; parts = []
+        for j, f in enumerate(notes):
+            d = 0.9; t = np.arange(int(d * SR)) / SR
+            bell = np.sin(2 * np.pi * f * t + 1.4 * np.exp(-t / 0.2) * np.sin(2 * np.pi * f * 2.0 * t)) * np.exp(-t / 0.35)
+            parts.append((mono(bell), 0.3, j * 0.16))
+        return verb(filt(mix(*parts), 'lowpass', 5000), ROOM_L, 2.4) * 0.22
+    y = mix((air, 1.0, 0), (pa, 1.0, 0), (crowd, 1.0, 0), (events(dur, 0.09, kiosk), 0.5, 0))
+    return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
+
+AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
+            'amb_halcyon': amb_halcyon}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):
@@ -369,7 +388,22 @@ def to_ogg(y, path, q):
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp.name, '-c:a', 'libvorbis', '-q:a', str(q), path], check=True)
     os.unlink(tmp.name)
 
+def add_ambience(names):
+    """Render only these ambience loops and merge them into the existing src/audio_data.js (no gun library needed).
+        python3 tools/audio/build_sfx.py --ambience amb_halcyon"""
+    path = os.path.join(ROOT, 'src', 'audio_data.js')
+    src = open(path).read()
+    head, body = src.split('export const AUDIO = ', 1)
+    data = json.loads(body.rstrip().rstrip(';'))
+    for name in names:
+        p = os.path.join(OUT, f'{name}.ogg'); to_ogg(AMBIENCE[name](), p, 0)
+        data[name] = [base64.b64encode(open(p, 'rb').read()).decode()]
+        print('wrote', os.path.relpath(p, ROOT), os.path.getsize(p) // 1024, 'KB')
+    open(path, 'w').write(head + 'export const AUDIO = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+
 def main():
+    if '--ambience' in sys.argv:
+        return add_ambience(sys.argv[sys.argv.index('--ambience') + 1:])
     os.makedirs(OUT, exist_ok=True)
     data = {}
     for name, (fn, count) in SOUNDS.items():
