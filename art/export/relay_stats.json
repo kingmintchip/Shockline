@@ -1,0 +1,38 @@
+{
+  "size_m": [
+    74.0,
+    50.0
+  ],
+  "tris": {
+    "Floor-col": 332,
+    "Pit-col": 24,
+    "Ramps-col": 120,
+    "Walls-col": 140,
+    "Decks-col": 24,
+    "Tower-col": 12,
+    "Bunkers-col": 372,
+    "Catwalks-col": 88,
+    "CatwalkPosts-col": 768,
+    "Rails": 200,
+    "Cover-col": 360,
+    "TeamTrim": 24,
+    "Prop_Dish": 204,
+    "Prop_Solar": 48,
+    "PickupPads": 204,
+    "Lifts": 480
+  },
+  "markers": {
+    "Pickup_Rail": 1,
+    "Pickup_Scatter": 2,
+    "Pickup_Arc": 2,
+    "Pickup_Carbine": 2,
+    "Pickup_Health": 4,
+    "Pickup_Grenades": 4,
+    "Pickup_Marksman": 2,
+    "JumpPad": 4,
+    "Lift": 2,
+    "Spawn_Ember": 8,
+    "Spawn_Tide": 8
+  },
+  "notes": []
+}

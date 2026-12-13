@@ -1,10 +1,10 @@
-# SHOCKLINE (working title): arena feel test v0.4
+# SHOCKLINE (working title): design build v0.5
 
 A quick browser feel test for an original, retro-future sci-fi arena shooter. You play free-for-all against local bots.
 The plan is to rebuild it properly in Godot 4 once the feel is right.
 
 ## Play
-- **Easiest:** double-click `dist/shockline.html`. It runs offline in Chrome, Edge or Firefox with nothing to install.
+- **Easiest:** double-click `dist/shockline.html`. It runs offline in Chrome or Edge with nothing to install. Pick **Relay**, **Spindle** or **Cistern** in the menu (or add `?map=spindle`).
 - **From source:** `node server.js`, then open http://localhost:8080. Add `?demo` to the URL to watch bots play each other.
 
 ## Controls
@@ -20,7 +20,7 @@ click the right stick to zoom, click the left stick to crouch, Start pauses. A c
 - Melee with a short lunge. It bleeds through shields, and a hit from behind kills instantly
 - Frag grenades that bounce, knock players back and chain with melee
 - Five weapons: VK-3 Carbine (3-round burst), Mag Pistol, Arc Repeater (shreds shields), Scatter Cannon, and Longshot Rail (a headshot kills instantly)
-- A small symmetric map with two raised bases, crate climbs, a central tower holding the rail and side lanes
+- Three maps built from the design plans (see v0.5)
 - A proximity sensor that shows enemies who are moving or firing. Crouch-walking hides you from it
 - 1 to 7 bots on Easy, Normal or Hard. First to 15 kills or 10 minutes wins
 
@@ -31,13 +31,26 @@ Milestone 1 from the [multiplayer plan](https://claude.ai/artifact/KiXpeSUDEaTq6
 - **Join:** open the link, type a name, press **Join**. Up to 8 people per party.
 - The host picks **Free-for-all** or **Team Slayer** (first to 30) and whether bots fill the empty slots, then presses **Start match**. Click a player in the lobby to switch their team.
 - After each match everyone goes back to the same lobby. People can also drop into a match already running; they replace a bot.
-- `dist/shockline.html` is still the v0.3 offline solo build.
+- The host also picks the map. Joining players load the host's map automatically.
+- `dist/shockline.html` now includes party play too, but to invite friends the game has to be opened from a web address.
 
 How it works: [PeerJS](https://peerjs.com)'s free public server introduces the browsers, then game traffic goes straight between them over WebRTC (PeerJS falls back to its free relay when a router blocks direct connections). The host simulates everything at its frame rate and sends 30 snapshots a second. Your own movement is predicted on your screen and corrected from the host; other players are drawn 100 ms in the past and blended smoothly. The host checks your shots against where you saw people (rewinding up to 200 ms). The host has zero lag, which is fine among friends. Code: `src/net.js` (connections) and the multiplayer sections of `src/game.js`.
 
 Testing switches in the URL:
 - `?lag=120` adds 120 ms each way, `?loss=5` drops 5% of position updates. Put them on a joining player's link to feel a bad connection.
 - `?peerhost=127.0.0.1:9000` uses your own PeerJS server (`npx peer --port 9000`) instead of the public one.
+
+## v0.5: the Blender design build
+Everything you see now comes from the Blender production assets in `art/`: the scripts in `art/blender/scripts` build them, and the glTF files land in `art/export/godot` (the same files the Godot version will use).
+- Every player is the Blender **Spaceman Mk2**, with the six helmets. Team colour shows in all five places, and the shield lights on the body drain, then flash red.
+- All seven guns and the frag grenade use the Blender models, in your hands, in other players' hands and on the floor.
+- The three planned maps are playable as greyboxes: **Relay** (canyon relay station), **Spindle** (a roofed station with a low-gravity atrium) and **Cistern** (a coolant channel that slows you down).
+  The old hand-built test arena is gone.
+- Jump pads throw you onto the catwalk beside them. Lifts throw you straight up; step off and back on to ride one again.
+- Team Slayer uses the decided teams, **Ember** (orange) vs **Tide** (blue), and each team spawns on its own side of the map.
+- How it is wired: `src/glb.js` reads the glTF files, `src/mk2.js` builds the spaceman and guns from them, and `src/world.js` builds collision, spawns, pickups, pads and zones from `art/export/web/<map>_level.json` (written by `build_map.py`).
+- After any Blender change: run the `build_*.py` script (see `art/blender/scripts`), then `node tools/make_assets.mjs`, then `node tools/bundle.mjs` (writes `dist/shockline.html`).
+- Guesses to tune: pad and lift strength, low gravity (0.38x), water slow-down (65%), and pickup respawn times (`src/world.js`, `padStep` in `src/game.js`).
 
 ## v0.2: weapon and melee feel
 Each gun now has its own layered synth sound (crack, sub-bass body, arena reverb tail, mechanical signature), camera kick that springs back, view-model recoil, FOV punch, muzzle flash and tracer style. Signatures: the pistol slide, the carbine burst rattle, the arc spin-up whine and lightning, the scatter pump rack, and the rail thunder beam with recharge whine. Melee has a wind-up, a bash, a freeze-frame on hit and a heavier hit from behind. Feel numbers are in each weapon's `feel` block in `src/config.js`.
@@ -55,4 +68,4 @@ Every number is a first guess: speed, jump, shield and health split, recharge de
 score limit and bot skill. The name "SHOCKLINE" is a placeholder.
 
 ## Not in it yet
-Online multiplayer, teams, more maps, real art and audio (the sounds are synthesized and the models are boxes), and cosmetics.
+Final textures and lighting for the maps, real audio (the sounds are synthesized), and cosmetics.

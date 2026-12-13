@@ -1,0 +1,26 @@
+{
+  "body_tris": 8450,
+  "body_parts": 70,
+  "helmet_tris": {
+    "slot": 892,
+    "dome": 1480,
+    "porthole": 2248,
+    "mast": 748,
+    "bulwark": 628,
+    "hare": 988
+  },
+  "height_m": 1.813,
+  "materials": [
+    "M_Suit",
+    "M_Shell",
+    "M_Rib",
+    "M_ShellShade",
+    "M_Team",
+    "M_Metal",
+    "M_ShieldGlow",
+    "M_PackLight1",
+    "M_PackLight2",
+    "M_PackLight3",
+    "M_AccentGlow"
+  ]
+}
