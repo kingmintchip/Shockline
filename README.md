@@ -36,6 +36,14 @@ The bot brain is in `src/bots.js`, with its tuning in `DIFFICULTY` and `BOT_PROF
 - **Ambience loops:** Relay has canyon wind, transformer hum, 70s telemetry chirps and radio static. Spindle has an 80s synth drone, laser-grid buzz, air handlers and a far-off arpeggio. Cistern has running coolant, echoing drips, a pump thrum, pipe groans and valve hiss. Confetti is an empty 80s fun-plex: mall air handling, a food-court fountain, arcade cabinets in attract mode and a far-off chime jingle.
 - How it is built: `tools/audio/build_sfx.py` slices the recordings, renders the layers and ambience into `art/audio/*.ogg`, and embeds them in `src/audio_data.js` (so `dist/shockline.html` still works offline). `src/audio.js` plays them with per-map reverb. Credits and licenses: `art/audio/CREDITS.md`.
 
+## v0.9: Halcyon Expo (Y2K map)
+The fifth map, built with the mood board, greybox, synthesis process: a 2001 launch-night tech pavilion under a frosted bubble dome. Pick **Halcyon Expo** in the map menu, or open `?map=halcyon`.
+- Layout ideas from classic Quake and Skulltag deathmatch maps: one multi-floor room in the middle (sunken dome floor, ground, 2 m display pods, 3 m catwalks) with loops all the way round it, three ways into every base, power weapons in risky spots, and jump pads as the shortcut up.
+- Point-symmetric: turn the plan 180 degrees and Ember becomes Tide. The Scatter sits on the dome floor; the Rail and Orb sit in dead-end alleys behind the two S-curve catwalks.
+- Frosted acrylic walls show silhouettes through them but still block movement and bullets.
+- The look: gloss white and brushed aluminium, candy plastics (tangerine and sea-blue team pods, lime and grape display pods), lava-lamp columns, blob sofas, orb speakers, egg kiosks and a chrome swoosh sculpture. `make_textures.py` has a new `y2k` theme, `build_map.py` a `dress_y2k` pass, and `make_maps.py` draws the plan.
+- Sound: a bright hall reverb with a soft slap off the dome, and an ambience loop (hall air, a dreamy PA pad, crowd murmur, kiosks chiming). `python3 tools/audio/build_sfx.py --ambience amb_halcyon` re-renders just that loop.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 

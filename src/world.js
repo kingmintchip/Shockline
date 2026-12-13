@@ -79,7 +79,7 @@ const PICKUP = {
 };
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
 // Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents,
-// Confetti a cheerful Memphis fun-plex.
+// Confetti a cheerful Memphis fun-plex, Halcyon Expo a bright Y2K launch pavilion.
 const LOOK = {
   relay: { hemi: 1.25, sun: 2.8, sky: 0xffd2a8, ground: 0x6a3a22, sunColor: 0xffc080, fog: [0xc07a58, 50, 170], lamps: [],
     skyGrad: [0x3a1430, 0xc8582e, 0xffb860], sunDisc: 1 },
@@ -90,6 +90,9 @@ const LOOK = {
   // Confetti (Memphis-Milano): flat, bright mall light under a pastel sky, almost no fog.
   confetti: { hemi: 1.35, sun: 2.3, sky: 0xfff4fa, ground: 0xe8d4e0, sunColor: 0xfff6ea, fog: [0xf2ecfa, 70, 190], lamps: [],
     skyGrad: [0x6cc4f0, 0xbfe4f8, 0xfbdcec], sunDisc: 0 },
+  // Halcyon Expo (Y2K): cool daylight under a starburst-gradient sky, team glow under each product pod.
+  halcyon: { hemi: 1.3, sun: 2.6, sky: 0xf4faff, ground: 0xc8d4e4, sunColor: 0xf4faff, fog: [0xe4eefa, 70, 200],
+    skyGrad: [0x4fb3e6, 0xb8a4ec, 0xffc28a], sunDisc: 0, lamps: [[-24.5, 0, 0xff8a1f], [24.5, 0, 0x2fa4d9], [0, 0, 0xeadff7]] },
 };
 
 export class World {
@@ -127,7 +130,7 @@ export class World {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.material.name || '';
-      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
+      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass|Frosted|Dome/.test(o.parent?.name || '');
       o.receiveShadow = true;
       // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
       // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.

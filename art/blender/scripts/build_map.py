@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -42,6 +42,9 @@ MAPS = {
     # Memphis fun-plex: 1.5 m sunken food court, 2 m ziggurats, 3 m balconies that ramps climb straight onto.
     "confetti": {"title": "Confetti", "H": {"pit": -1.5, "deck": 2.0, "catwalk": 3.0, "wall": 8.0, "pillar": 5.0},
                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "dress": "memphis"},
+    # Y2K launch-night pavilion: 1.5 m sunken dome floor, 2 m display pods, 3 m base decks and S-catwalks that meet them.
+    "halcyon": {"title": "Halcyon Expo", "H": {"pit": -1.5, "deck": 3.0, "catwalk": 3.0, "tower": 2.0, "wall": 9.0, "pillar": 4.5},
+                "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "dress": "y2k"},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -353,6 +356,124 @@ def dress_memphis(lv, mat, landmark, columns, drums, catwalks):
         beam("Balustrades", memphis_mat("ink"), bl(c.x0, y, t + 1.02), bl(c.x1, y, t + 1.02), 0.05)
 
 
+# ------------------------------------------------------------------ Y2K dressing (Halcyon Expo)
+# Synthesis for the 2001 tech pavilion: candy plastics over chrome and gloss white, frosted acrylic walls you can see
+# silhouettes through (they still block movement and bullets), a pearly bubble dome over the sunken floor.
+Y2K = CFG.get("dress") == "y2k"
+Y2KC = {"tangerine": 0xFF8A1F, "sea": 0x2FA4D9, "grape": 0x8B5CC4, "lime": 0x9BD630, "silver": 0xC9CED6,
+        "white": 0xF6F8FA, "ink": 0x1B2430, "pearl": 0xEADFF7, "frost": 0xDCEBF5, "chrome": 0xE4E8EE}
+
+
+def y2k_mat(name, rough=0.16, metal=0.0, alpha=1.0, emissive=0.0, tag=""):
+    return L.material(f"M_Y2K_{name.title()}{tag}", Y2KC[name], rough=rough, metal=metal, alpha=alpha, emissive=emissive)
+
+
+def rbox(lv, part, m, cx, cy, z0, w, d, h, r):
+    """Rounded box standing on z0, centred on plan point (cx, cy); w along x, d along y (plan metres)."""
+    lv.builder(part).add(L._rbox, (w, h, d, r, 3), m, Matrix.Translation(bl(cx, cy, z0 + h / 2)) @ L.PROTO_TO_BL)
+
+
+def dress_y2k(lv, mat, landmark, lamps, covers, pods, frosts):
+    beam = lambda part, m, a, b, r: lv.builder(part).add(_beam, (a, b, r), m, Matrix.Identity(4), sharp_angle=20)  # noqa: E731
+    chrome = y2k_mat("chrome", rough=0.22, metal=0.35)   # low metalness: the web build has no reflection map
+    pearl = y2k_mat("pearl", rough=0.2, metal=0.3)
+    # The swoosh: a chrome ribbon spiralling up out of a pearl drum on the dome floor (collision: the pillar box).
+    if landmark:
+        cx, cy, z0 = landmark.cx, landmark.cy, H["pit"]
+        lv.lathe("Swoosh", pearl, [(0, 0), (1.0, 0), (1.0, 0.5), (0.8, 0.7), (0, 0.7)], bl(cx, cy, z0), n=40)
+        n = 34
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            a = 1.75 * math.pi * t
+            r = 0.35 + 1.2 * math.sin(math.pi * t) + 0.2 * t
+            pts.append(bl(cx + r * math.cos(a), cy + r * math.sin(a), z0 + 0.7 + 6.0 * t ** 0.85))
+        for p, q in zip(pts, pts[1:]):
+            beam("Swoosh", chrome, p, q, 0.2)
+        lv.lathe("Swoosh", y2k_mat("lime", emissive=2.0, tag="Glow"), sphere_prof(0.42, 0, 14), pts[-1] + Vector((0, 0, -0.2)), n=24)
+        lv.slab("Swoosh-col", mat["wall"], cx - 1.0, cy - 1.0, cx + 1.0, cy + 1.0, z0, z0 + 0.7, visual=False)
+    # Lava-lamp columns: chrome base and cap, a tall grape glass body with glowing blobs inside.
+    glass = y2k_mat("grape", rough=0.08, alpha=0.55, tag="Glass")
+    for i, c in enumerate(lamps):
+        r = min(c.w, c.h) / 2
+        at = bl(c.cx, c.cy, 0)
+        lv.lathe("LavaLamps", chrome, [(0, 0), (r, 0), (r * 0.7, 0.9), (0, 0.9)], at, n=24)
+        lv.lathe("LavaLamps", glass, [(r * 0.6, 0.9), (r * 0.95, 2.2), (r * 0.75, 3.6), (r * 0.45, 4.1)], at, n=24)
+        lv.lathe("LavaLamps", chrome, [(r * 0.45, 4.1), (r * 0.6, 4.2), (r * 0.4, H["pillar"]), (0, H["pillar"])], at, n=24)
+        for k, (h, rr) in enumerate(((1.4, 0.22), (2.3, 0.28), (3.2, 0.18))):
+            col = ("tangerine", "lime", "sea")[(i + k) % 3]
+            lv.lathe("LavaLamps", y2k_mat(col, emissive=2.2, tag="Glow"), sphere_prof(rr * r / 0.5, 0, 10),
+                     bl(c.cx + 0.05 * (k - 1), c.cy, h), n=16)
+    # Cover: small squares are orb speakers on a stand, long pieces are glossy blob sofas.
+    grille = mat["metal"]
+    for r, on in covers:
+        hc = H["cover"]
+        if abs(r.w - r.h) < 0.2 and r.w <= 1.6:
+            rad = r.w / 2
+            lv.lathe("OrbSpeakers", chrome, [(0, 0), (rad * 0.8, 0), (rad * 0.3, 0.25), (0, 0.3)], bl(r.cx, r.cy, on), n=20)
+            lv.lathe("OrbSpeakers", y2k_mat("white", rough=0.1), sphere_prof(rad * 0.98, 0, 14), bl(r.cx, r.cy, on + 0.25), n=28)
+            lv.lathe("OrbSpeakers", grille, [(0, 0), (rad * 0.55, 0), (rad * 0.55, 0.03), (0, 0.03)],
+                     bl(r.cx, r.cy, on + 0.25 + rad), n=20, rot=Matrix.Rotation(math.pi / 2, 4, "X"))
+            continue
+        long_x = r.w >= r.h
+        w, d = r.w, r.h
+        col = "white" if on > 0 else ("sea" if (r.cx < W / 2) != (r.cy < D / 2) else "tangerine")
+        col = {"sea": "grape", "tangerine": "lime"}.get(col, col)        # team colours stay on the bases
+        seat = y2k_mat(col, rough=0.14)
+        rbox(lv, "BlobSofas", seat, r.cx, r.cy, on, w, d, hc * 0.55, min(w, d) * 0.45)
+        # a fat rounded back along the side facing away from the map centre
+        if long_x:
+            by_ = r.y0 + d * 0.25 if r.cy < D / 2 else r.y1 - d * 0.25
+            rbox(lv, "BlobSofas", seat, r.cx, by_, on, w, d * 0.5, hc, d * 0.24)
+        else:
+            bx = r.x0 + w * 0.25 if r.cx < W / 2 else r.x1 - w * 0.25
+            rbox(lv, "BlobSofas", seat, bx, r.cy, on, w * 0.5, d, hc, w * 0.24)
+    # Display pods: a chrome lip, and an egg kiosk (monitor on a stalk) on the far corner of each pod.
+    screen = y2k_mat("sea", emissive=1.6, tag="Screen")
+    for r in pods:
+        t = H["tower"]
+        lv.slab("PodLip", chrome, r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03, t - 0.18, t - 0.01)
+        kx = r.x1 - 1.0 if r.cx > W / 2 else r.x0 + 1.0
+        ky = r.y0 + 1.0 if r.cy < D / 2 else r.y1 - 1.0
+        lv.lathe("EggKiosks", chrome, [(0, 0), (0.45, 0), (0.1, 0.15), (0.1, 1.0), (0, 1.0)], bl(kx, ky, t), n=20)
+        egg = [(0.0, 0.0)] + [(0.62 * math.sin(math.pi * k / 12) * (1 - 0.18 * k / 12), 1.5 * (1 - math.cos(math.pi * k / 12)) / 2) for k in range(1, 12)] + [(0.0, 1.5)]
+        lv.lathe("EggKiosks", y2k_mat("white", rough=0.1), egg, bl(kx, ky, t + 0.9), n=28)
+        face = Vector((W / 2 - kx, -(D / 2 - ky))).normalized()
+        lv.lathe("EggKiosks", screen, [(0, 0), (0.36, 0), (0.36, 0.02), (0, 0.02)],
+                 bl(kx, ky, t + 1.65) + Vector((face.x * 0.56, face.y * 0.56, 0)),
+                 n=24, rot=Matrix.Rotation(math.atan2(face.x, face.y), 4, "Z") @ Matrix.Rotation(-math.pi / 2, 4, "X"))
+        lv.slab("EggKiosks-col", mat["wall"], kx - 0.5, ky - 0.5, kx + 0.5, ky + 0.5, t, t + 2.4, visual=False)
+    # Frosted acrylic dividers get chrome frames top and bottom.
+    for r in frosts:
+        lv.slab("FrostFrames", chrome, r.x0 - 0.04, r.y0 - 0.04, r.x1 + 0.04, r.y1 + 0.04, 0, 0.25)
+        lv.slab("FrostFrames", chrome, r.x0 - 0.04, r.y0 - 0.04, r.x1 + 0.04, r.y1 + 0.04, 3.4, 3.6)
+        lv.slab("FrostFrames", chrome, r.x0 - 0.04, r.y0 - 0.04, r.x1 + 0.04, r.y1 + 0.04, H["wall"] - 0.25, H["wall"])
+    # The bubble dome over the sunken floor: a pearly frosted shell on a chrome ring, iridescent ribs, and trusses
+    # out to the hall walls. Visual only (it sits above the walls, out of reach).
+    cx, cy, base, R = W / 2, D / 2, H["wall"], 13.0
+    shell = y2k_mat("frost", rough=0.35, alpha=0.32, tag="Dome")
+    prof = [(R * math.cos(math.pi / 2 * k / 16), 0.55 * R * math.sin(math.pi / 2 * k / 16)) for k in range(17)]
+    lv.lathe("Dome", shell, prof, bl(cx, cy, base), n=64)
+    ribm = y2k_mat("pearl", rough=0.18, metal=0.25, tag="Rib")
+    for j in range(12):
+        a = 2 * math.pi * j / 12
+        pts = [bl(cx + R * math.cos(math.pi / 2 * k / 12) * math.cos(a), cy + R * math.cos(math.pi / 2 * k / 12) * math.sin(a),
+                  base + 0.55 * R * math.sin(math.pi / 2 * k / 12) + 0.03) for k in range(13)]
+        for p, q in zip(pts, pts[1:]):
+            beam("DomeRibs", ribm, p, q, 0.09)
+    lv.builder("DomeRibs").add(L._torus, (R, 0.28, 64, 8), chrome, Matrix.Translation(bl(cx, cy, base)) @ L.PROTO_TO_BL @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    for (ex, ey) in ((0, cy), (W, cy), (cx, 0), (cx, D)):
+        d = Vector((ex - cx, ey - cy)).normalized()
+        a = bl(cx + d.x * R, cy + d.y * R, base)
+        b = bl(ex, ey, base)
+        beam("DomeTruss", chrome, a, b, 0.22)
+        beam("DomeTruss", chrome, a + Vector((0, 0, 0.9)), b + Vector((0, 0, 0.9)), 0.12)
+        for k in range(1, 8):
+            f = k / 8
+            p = a.lerp(b, f)
+            beam("DomeTruss", chrome, p, p + Vector((0, 0, 0.9)), 0.07)
+
+
 def main():
     global W, D
     sc = L.reset_scene()
@@ -377,12 +498,15 @@ def main():
         "window": m("M_Glass_Window", 0x9FE8FF, rough=0.05, metal=0.2, alpha=0.18),
         "ceiling": m("M_Grey_Ceiling", 0x5A5270, rough=0.9),
     }
+    if Y2K:                                     # bright brushed aluminium rails and posts, not dark mirror metal
+        mat["metal"].node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.3
     for mm in mat.values():
         if mm.name in TEX_OF:
             texture(mm, TEX_OF[mm.name])
     lv = Level()
     notes = []
     landmark, columns, drums = None, [], []      # filled for the Memphis dressing
+    y2k_lamps, y2k_covers, y2k_pods, y2k_frosts = [], [], [], []   # and for the Y2K one
 
     # ---- ramps: which surfaces each end joins
     ramps = []
@@ -445,8 +569,17 @@ def main():
             lv.slab("Decks-col", memphis_mat(zone_of(r.cx, r.cy)), r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
             lv.slab("Cornice", mat["bunker"], r.x0 - 0.02, r.y0 - 0.02, r.x1 + 0.02, r.y1 + 0.02, H["deck"] - 0.3, H["deck"] - 0.01)
             continue
+        if Y2K:                                   # Halcyon product pods: glossy team-colour plastic with a chrome cap
+            lv.slab("Decks-col", y2k_mat("tangerine" if r.cx < W / 2 else "sea", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+            lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
+                    H["deck"] - 0.25, H["deck"] - 0.01)
+            continue
         lv.slab("Decks-col", mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
+        if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
+            lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
+            y2k_pods.append(r)
+            continue
         lv.slab("Tower-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
     for r in by("bunker"):
         if CFG.get("solid_bunker"):
@@ -532,6 +665,10 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
+        if Y2K:                                   # dressed as orb speakers and blob sofas in dress_y2k
+            lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
+            y2k_covers.append((r, on))
+            continue
         lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, min(on, 0) if on < 0 else on, on + H["cover"])
     for r in by("wall"):
         full = min(r.w, r.h) < 1.0 or max(r.w, r.h) > 4.0
@@ -541,6 +678,17 @@ def main():
             else:
                 lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
                 columns.append(r)
+            continue
+        if Y2K:
+            if full:                              # frosted acrylic: see-through blur, still solid
+                lv.slab("Frosted-col", y2k_mat("frost", rough=0.5, alpha=0.5, tag="Acrylic"), r.x0, r.y0, r.x1, r.y1, 0, H["wall"])
+                y2k_frosts.append(r)
+            elif r.contains(W / 2, D / 2):
+                landmark = r
+                lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"], H["pit"] + 6.5, visual=False)
+            else:
+                lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
+                y2k_lamps.append(r)
             continue
         lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"] if full else H["pillar"])
     for r in by("trim_ember") + by("trim_tide"):
@@ -558,6 +706,8 @@ def main():
                     tops=(H["wall"] + 0.9, H["wall"] + 0.9, H["wall"] + 0.3, H["wall"] + 0.3))
     if DRESS:
         dress_memphis(lv, mat, landmark, columns, drums, by("catwalk"))
+    if Y2K:
+        dress_y2k(lv, mat, landmark, y2k_lamps, y2k_covers, y2k_pods, y2k_frosts)
     if CFG.get("water") is not None:
         for p in by("pit"):
             lv.slab("Water", mat["water"], p.x0, p.y0, p.x1, p.y1, CFG["water"] - 0.02, CFG["water"])
@@ -655,11 +805,11 @@ def main():
 
 def render_views(sc, mk, objs):
     # lighting per theme: Relay a 70s amber sunset, Spindle a dark station lit by neon, Cistern plant fluorescents
-    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4, "confetti": 0xF4F0FF}[NAME])
+    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4, "confetti": 0xF4F0FF, "halcyon": 0xCFE9F7}[NAME])
     sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
     sun = bpy.data.lights.new("Sun", "SUN")
     sun.energy = 4.5 if NAME != "spindle" else 2.0
-    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF, "confetti": 0xFFF6EA}[NAME])
+    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF, "confetti": 0xFFF6EA, "halcyon": 0xF4FAFF}[NAME])
     sun.angle = math.radians(3)
     if NAME == "confetti":       # flat, bright mall light: softer sun and shadows, less fill so pastels keep their colour
         sun.energy, sun.angle = 2.8, math.radians(12)
@@ -711,6 +861,7 @@ def render_views(sc, mk, objs):
         "spindle": [("dock", (-W / 2 + 3, 0.5, 2.7), (0, 0, 0.0)), ("atrium", (-3, 11.0, 4.4), (1.0, 0, -1.5))],
         "cistern": [("intake", (-W / 2 + 4, 1.0, 4.7), (0, 0, 0.5)), ("channel", (-5.0, -8.0, 1.6), (0, 3.0, -0.8))],
         "confetti": [("stage", (-W / 2 + 3, 1.5, 3.7), (0, 0, 1.2)), ("pink_steps", (-6.0, 12.5, 1.65), (-14.0, 14.0, 1.5))],
+        "halcyon": [("ember_pod", (-W / 2 + 3, 1.5, 4.7), (0, 0, 1.2)), ("dome_floor", (-9.0, -9.0, 1.65), (0, 0, 0))],
     }[NAME]
     cam.data.lens = 22
     for tag, loc, tgt in views:

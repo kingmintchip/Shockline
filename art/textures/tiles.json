@@ -3,7 +3,8 @@
   "relay": "ultra",
   "spindle": "laser",
   "cistern": "cassette",
-  "confetti": "memphis"
+  "confetti": "memphis",
+  "halcyon": "y2k"
  },
  "tile": {
   "ultra": {
@@ -164,6 +165,48 @@
    "pit": [
     4,
     4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ]
+  },
+  "y2k": {
+   "floor": [
+    6,
+    6
+   ],
+   "wall": [
+    9,
+    9
+   ],
+   "ramp": [
+    2,
+    2
+   ],
+   "catwalk": [
+    2,
+    2
+   ],
+   "deck": [
+    6,
+    6
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    2.6,
+    2.6
+   ],
+   "pit": [
+    6,
+    6
    ],
    "metal": [
     1,

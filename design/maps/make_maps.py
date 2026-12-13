@@ -291,3 +291,57 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'or
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-confetti.svg')
 print('confetti ok')
+
+# ------------------------------------------------------------------ HALCYON EXPO (Y2K, added after the mood board)
+# Point-symmetric (turn the plan 180 degrees and Ember becomes Tide), so single power weapons sit on the x = 0 line.
+# Ideas taken from classic Quake / Skulltag deathmatch maps: a multi-floor central room ringed by routes (every
+# strong spot has three ways in), a risky power item in a dead-end alley, a jump pad that shortcuts to the high route.
+FLIP = {'x+': 'x-', 'x-': 'x+', 'z+': 'z-', 'z-': 'z+'}
+s = Sheet(56, 40, 14, 'Map 5: Halcyon Expo (4v4, Slayer, King of the Hill)', 'A 2001 launch-night tech pavilion. Sunken dome floor, two S-curve catwalks, raised display pods. 56 x 40 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+s.rect(-28, -20, 28, 20, 'floor')
+# the sunken dome floor (1.5 m down), the swoosh sculpture in the middle, lava-lamp columns on the corners
+s.rect(-7, -6, 7, 6, 'pit')
+rramp(-11, -2, -7, 2, 'x-'); rramp(-5, -10, -2, -6, 'z-')
+s.rect(-0.8, -0.8, 0.8, 0.8, 'wall')
+rrect(-8.6, -7.6, -7.6, -6.6, 'wall'); rrect(7.6, -7.6, 8.6, -6.6, 'wall')
+# product-pod team bases (3 m decks), two ramps up the front, low cover on the deck
+rrect(-28, -8, -21, 8, 'high')
+s.rect(-21.4, -8, -21, 8, fill=EMBER, stroke='none'); s.rect(21, -8, 21.4, 8, fill=TIDE, stroke='none')
+rramp(-21, -8, -16, -5.5, 'x-'); rramp(-21, 5.5, -16, 8, 'x-')
+rrect(-23.2, -2.5, -22.6, 2.5, 'low')
+# the two S-curve catwalks (3 m): each leaves one base, kinks over the middle and lands by the other base's corner
+rrect(-23, -10.5, -21, -8, 'mid', op=.9); rrect(-23, -12.5, -4, -10.5, 'mid', op=.9)
+rrect(-4, -16.5, -2, -10.5, 'mid', op=.9); rrect(-2, -16.5, 23, -14.5, 'mid', op=.9)
+rramp(23, -16.5, 27, -14.5, 'x-')
+# raised display pods (2 m), one ramp each
+rrect(9, -13.5, 15.5, -7, 'mid'); rramp(10.5, -7, 13, -2, 'z-')
+# frosted acrylic dividers: full height, you see silhouettes through them but cannot shoot through
+rrect(-16, -6.5, -15.4, -1, 'wall'); rrect(-9, 8.5, -3, 9.1, 'wall'); rrect(-26, -13, -25.4, -9, 'wall')
+# cover: blob sofas (long) and orb speakers (small squares)
+rrect(-18, -15.6, -15, -14.3, 'low'); rrect(-13.5, -5.5, -12.2, -3, 'low'); rrect(-19, 10, -17.4, 11.6, 'low')
+rrect(-6.2, 12.6, -5, 13.8, 'low'); rrect(-11, 17, -8, 18.3, 'low'); rrect(4.4, 2.6, 5.4, 3.6, 'low')
+# pickups: power weapons on the x = 0 line, everything else in turned pairs
+s.pick(0, -3.5, 'scatter'); s.pick(0, -18.5, 'rail'); s.pick(0, 18.5, 'orb')
+rpick(12.25, -10.25, 'marks'); rpick(-18.5, 0, 'carb'); rpick(-10, -15, 'arc')
+rpick(-25, -15.5, 'hp'); rpick(-4, 4, 'hp'); rpick(-19, 17.5, 'gren'); rpick(-3, -13, 'lift')
+for x, z in ((-23.5, -5), (-23.5, 5), (-26.5, 0), (-26, -17.5), (-25.5, 12), (-14, -8.5), (-12, 18.5), (-19, -3)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 2.4, 'Dome floor', 11); s.callout(0, -1.4, 'Swoosh', 9, '#160c24')
+s.callout(-24.5, -8.8, 'Ember pod', 12, EMBER); s.callout(24.5, 9.6, 'Tide pod', 12, TIDE)
+s.callout(-13, -9.8, 'North S', 10, '#160c24'); s.callout(13, 10.6, 'South S', 10, '#160c24')
+s.callout(12.25, -9.5, 'Lime pod', 10, '#160c24'); s.callout(-12.25, 11, 'Grape pod', 10, '#160c24')
+s.callout(0, -19, 'Rail alley', 10); s.callout(0, 19.6, 'Orb alley', 10)
+s.callout(-15.7, -7.2, 'Frost', 9, '#9fe8ff'); s.callout(15.7, 7.9, 'Frost', 9, '#9fe8ff')
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and Ember becomes Tide: every route, pod and pickup has a twin, and the three power weapons sit on the centre line.',
+    'Quake idea: one big multi-floor room in the middle (dome floor, ground, pods at 2 m, catwalks at 3 m) with loops all the way round it.',
+    'Each S-catwalk starts on one base deck and lands by the other base, so every base has three ways in: two front ramps and a catwalk.',
+    'The Rail and Orb sit in dead-end alleys behind the catwalks. Fast to grab, easy to get trapped, and anyone on the catwalk can drop on you.',
+    'The jump pads under each catwalk kink are the shortcut up. Frosted walls show silhouettes but stop bullets.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-halcyon.svg')
+print('halcyon ok')

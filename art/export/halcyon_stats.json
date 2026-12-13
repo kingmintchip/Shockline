@@ -1,0 +1,46 @@
+{
+  "size_m": [
+    56.0,
+    40.0
+  ],
+  "tris": {
+    "Floor-col": 408,
+    "Pit-col": 12,
+    "Ramps-col": 144,
+    "Walls-col": 48,
+    "Decks-col": 24,
+    "Cornice": 24,
+    "Tower-col": 24,
+    "Catwalks-col": 96,
+    "CatwalkPosts-col": 624,
+    "Rails": 192,
+    "Frosted-col": 72,
+    "TeamTrim": 24,
+    "Swoosh": 1272,
+    "LavaLamps": 4896,
+    "BlobSofas": 3384,
+    "OrbSpeakers": 4440,
+    "PodLip": 24,
+    "EggKiosks": 1664,
+    "FrostFrames": 216,
+    "Dome": 1984,
+    "DomeRibs": 2752,
+    "DomeTruss": 432,
+    "PickupPads": 180,
+    "Lifts": 160
+  },
+  "markers": {
+    "Pickup_Scatter": 1,
+    "Pickup_Rail": 1,
+    "Pickup_Orb": 1,
+    "Pickup_Marksman": 2,
+    "Pickup_Carbine": 2,
+    "Pickup_Arc": 2,
+    "Pickup_Health": 4,
+    "Pickup_Grenades": 2,
+    "JumpPad": 2,
+    "Spawn_Ember": 8,
+    "Spawn_Tide": 8
+  },
+  "notes": []
+}

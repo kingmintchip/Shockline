@@ -1987,4 +1987,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) update(1 / 60); }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
