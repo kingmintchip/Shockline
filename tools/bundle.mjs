@@ -18,6 +18,7 @@ const mods = {
   'shk/glb': 'src/glb.js',
   'shk/mk2': 'src/mk2.js',
   'shk/world': 'src/world.js',
+  'shk/bots': 'src/bots.js',
   'shk/ragdoll': 'src/ragdoll.js',
   'shk/game': 'src/game.js',
 };

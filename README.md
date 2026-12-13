@@ -24,6 +24,12 @@ click the right stick to zoom, click the left stick to crouch, Start pauses. A c
 - A proximity sensor that shows enemies who are moving or firing. Crouch-walking hides you from it
 - 1 to 7 bots on Easy, Normal or Hard. First to 15 kills or 10 minutes wins
 
+## Bots that play like people
+The bot brain is in `src/bots.js`, with its tuning in `DIFFICULTY` and `BOT_PROFILES` in `src/config.js`. Bots see other players about 0.15 to 0.3 s late, in a forward view cone, and only hear roughly where gunfire came from. They aim with a springy "hand" that overshoots and settles, and they need a moment to re-aim when you reverse a strafe or jump, so good movement beats them. Each named bot also has a personality (Rook camps with the rail, Talon rushes with the scatter cannon, and so on).
+
+- `?botdebug` draws a dot where each bot thinks its target is, and keeps hit counts in `window.__botStats` (open the console).
+- In a test against a target strafing like a player, carbine hit rates dropped from 29% / 35% / 54% (easy / normal / hard) to about 9% / 15% / 28%.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 

@@ -1,6 +1,7 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from './config.js';
+import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
@@ -435,7 +436,7 @@ function applyDamage(target, amount, o) {
   if (o.attacker === G.player && target !== G.player) showHitmarker(o.head && target.shield <= 0);
   if (target.remote) emit({ e: 'dmg', to: target.id, sh: !shieldWasDown && dmg <= 0 ? 1 : 0 });
   if (o.attacker?.remote && o.attacker !== target) emit({ e: 'hit', to: o.attacker.id, head: o.head && target.shield <= 0 ? 1 : 0 });
-  if (target.isBot && o.attacker && o.attacker !== target) { target.lastSeenPos.copy(o.attacker.pos); target.lastSeenTime = G.time; }
+  if (target.isBot || o.attacker?.isBot) botHurt(target, o.attacker, o);
   if (target.health <= 0) killEntity(target, o.attacker, o.weapon, o.head);
 }
 
@@ -489,8 +490,8 @@ function fireShot(e) {
   sfx.play(def.sound, e === G.player ? 0.9 : volAt(e.pos), { spin: e.spin });
   const eye = e.eyePos(new V3()), aim = e.aimDir(new V3());
   let spread = def.spread * (e.crouch ? 0.7 : 1) * (e.onGround ? 1 : 1.6);
-  if (def.scope) { if (e.isBot) spread = 0.004; else if (!e.input.zoom) spread = 0.03; } // GUESS: rail is inaccurate unscoped
-  if (e.isBot) spread += DIFFICULTY[settings.difficulty].aimError * 0.35;
+  if (def.scope && !e.input.zoom) spread = 0.03; // GUESS: rail is inaccurate unscoped (bots too: they scope in to snipe)
+  if (e.isBot) spread += (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).spread;
   if (!e.isBot && e.input.pad) magnetize(e, eye, aim);
   const muzzle = muzzlePos(e, new V3());
   const ev = { e: 'fire', id: e.id, w: def.id, m: v3a(muzzle), ends: [], sp: +e.spin.toFixed(2) };
@@ -1043,125 +1044,8 @@ function padStep(e) {
 }
 
 // ---------------------------------------------------------------- bots
-function turnToward(e, yaw, pitch, rate, dt) {
-  const dy = wrapAngle(yaw - e.yaw), dp = pitch - e.pitch;
-  // ease in: fast when far off, slower when close (feels less robotic)
-  const m = rate * dt * (0.35 + Math.min(1, Math.abs(dy) + Math.abs(dp)));
-  e.yaw = wrapAngle(e.yaw + clamp(dy, -m, m));
-  e.pitch += clamp(dp, -m, m);
-}
-
-function pickGoal(b) {
-  let goal = null;
-  if (G.time - b.lastSeenTime < 6) goal = b.lastSeenPos;
-  else if (Math.random() < 0.65) {
-    const minPri = Math.min(...b.weapons.map((w) => w.def.priority));
-    let bd = Infinity;
-    for (const p of G.pickups) {
-      if (!p.available) continue;
-      let want = false;
-      if (p.kind === 'weapon') want = WEAPONS[p.weapon].priority > minPri && !b.weapons.some((w) => w.def.id === p.weapon);
-      else if (p.kind === 'health') want = b.health < T.maxHealth * 0.7;
-      else if (p.kind === 'grenade') want = b.grenades < 2;
-      if (!want) continue;
-      const d = p.base.distanceTo(b.pos);
-      if (d < bd) { bd = d; goal = p.base; }
-    }
-  }
-  if (!goal) { const n = world.nodes[Math.floor(Math.random() * world.nodes.length)]; goal = new V3(n.x, n.y, n.z); }
-  b.path = world.findPath(world.nearestNode(b.pos), world.nearestNode(goal));
-  b.pathIdx = 0; b.goalUntil = G.time + 14;
-}
-
-function updateBot(b, dt) {
-  const D = DIFFICULTY[settings.difficulty];
-  const inp = b.input; Object.assign(inp, blankInput());
-  const eye = b.eyePos(new V3());
-  b.think -= dt;
-  if (b.think <= 0) {
-    b.think = 0.12 + Math.random() * 0.06;
-    let best = null, bestScore = Infinity;
-    const aim = b.aimDir(tD);
-    for (const o of G.entities) {
-      if (!foes(b, o) || !o.alive) continue;
-      const chest = tB.set(o.pos.x, o.pos.y + o.height * 0.7, o.pos.z);
-      const dist = eye.distanceTo(chest); if (dist > 80) continue;
-      const toward = tC.subVectors(chest, eye).normalize();
-      const aware = toward.dot(aim) > 0.3 || dist < 7 || (b.lastAttacker === o && G.time - b.lastDamage < 2) || (G.time - o.lastFired < 0.5 && dist < 35);
-      if (!aware || !world.los(eye, chest)) continue;
-      const score = dist - (o === b.target ? 10 : 0) - (o.shield <= 0 ? 5 : 0);
-      if (score < bestScore) { bestScore = score; best = o; }
-    }
-    if (best !== b.target) { b.target = best; if (best) { b.reactAt = G.time + D.reaction * rand(0.7, 1.3); b.aimHead = Math.random() < D.headChance; } }
-    b.targetVisible = !!best;
-    if (best) { b.lastSeenPos.copy(best.pos); b.lastSeenTime = G.time; b.path = null; }
-  }
-  b.errTimer -= dt;
-  if (b.errTimer <= 0) { b.errTimer = rand(0.3, 0.7); b.errYawT = rand(-1, 1) * D.aimError; b.errPitchT = rand(-1, 1) * D.aimError * 0.6; }
-  b.errYaw += (b.errYawT - b.errYaw) * Math.min(1, dt * 4);
-  b.errPitch += (b.errPitchT - b.errPitch) * Math.min(1, dt * 4);
-  const w = b.weapon, def = w.def;
-
-  const t = b.target;
-  if (t && t.alive && b.targetVisible) {
-    const ap = tB.set(t.pos.x, t.pos.y + (b.aimHead && t.shield <= 0 ? t.height - 0.2 : t.height * 0.62), t.pos.z);
-    const dx = ap.x - eye.x, dy = ap.y - eye.y, dz = ap.z - eye.z, hd = Math.hypot(dx, dz), dist = Math.hypot(hd, dy);
-    const wantYaw = Math.atan2(-dx, -dz) + b.errYaw, wantPitch = Math.atan2(dy, hd) + b.errPitch;
-    turnToward(b, wantYaw, wantPitch, D.turnRate, dt);
-    const err = Math.abs(wrapAngle(wantYaw - b.yaw)) + Math.abs(wantPitch - b.pitch);
-    // switch to the better weapon for this range
-    if (G.time > b.nextSwapCheck && b.weapons.length > 1) {
-      b.nextSwapCheck = G.time + 2;
-      const other = b.weapons[1 - b.cur], [lo, hi] = def.botRange, [olo, ohi] = other.def.botRange;
-      const otherFits = dist >= olo && dist <= ohi && other.mag + other.reserve > 0;
-      if ((w.mag + w.reserve === 0 && other.mag + other.reserve > 0) || ((dist < lo || dist > hi) && otherFits) || (otherFits && other.def.priority > def.priority)) inp.swap = true;
-    }
-    if (G.time > b.reactAt && err < D.fireCone && dist < def.botRange[1] * 1.4) {
-      if (def.auto) inp.fire = true;
-      else if (G.time >= b.nextSemi) { inp.fire = true; b.nextSemi = G.time + def.cooldown + rand(0, D.semiDelay); }
-    }
-    if (dist < T.meleeRange + 0.5 && G.time > b.reactAt) inp.melee = true;
-    if (b.grenades > 0 && dist > 8 && dist < 24 && G.time > b.nextGrenade) {
-      if (Math.random() < D.grenadeChance) inp.grenade = true;
-      b.nextGrenade = G.time + rand(3, 6);
-    }
-    b.strafeTimer -= dt;
-    if (b.strafeTimer <= 0) { b.strafeTimer = rand(0.4, 1.5); b.strafeDir = Math.random() < 0.5 ? -1 : 1; if (Math.random() < D.jumpChance) inp.jump = true; }
-    const [lo, hi] = def.botRange;
-    inp.fx = b.strafeDir * D.strafe;
-    inp.fz = dist > hi ? 1 : dist < lo ? -1 : 0;
-    if (Math.hypot(b.vel.x, b.vel.z) < 0.5 && b.onGround) b.strafeDir *= -1;
-    if (w.mag === 0) inp.reload = true;
-  } else {
-    if (!b.path || b.pathIdx >= b.path.length || G.time > b.goalUntil) pickGoal(b);
-    let wantYaw = b.yaw;
-    if (b.path && b.pathIdx < b.path.length) {
-      // skip ahead if close
-      let n = world.nodes[b.path[b.pathIdx]];
-      while (n && Math.hypot(n.x - b.pos.x, n.z - b.pos.z) < 0.9 && Math.abs(n.y - b.pos.y) < 1.2) {
-        b.pathIdx++; n = b.pathIdx < b.path.length ? world.nodes[b.path[b.pathIdx]] : null;
-      }
-      if (n) {
-        const dx = n.x - b.pos.x, dz = n.z - b.pos.z, hd = Math.hypot(dx, dz);
-        wantYaw = Math.atan2(-dx, -dz);
-        const off = Math.abs(wrapAngle(wantYaw - b.yaw));
-        inp.fz = off < 0.9 ? 1 : 0.15;
-        if (n.y > b.pos.y + 0.6 && hd < 2.2) inp.jump = true;
-      }
-    }
-    if (b.lastAttacker && b.lastAttacker.alive && foes(b, b.lastAttacker) && G.time - b.lastDamage < 1.5) {
-      const a = b.lastAttacker.pos; wantYaw = Math.atan2(-(a.x - b.pos.x), -(a.z - b.pos.z));
-    }
-    turnToward(b, wantYaw, 0, D.turnRate * 0.8, dt);
-    if (inp.fz > 0.5 && Math.hypot(b.vel.x, b.vel.z) < 0.8) {
-      b.stuckT += dt;
-      if (b.stuckT > 0.5) inp.jump = true;
-      if (b.stuckT > 2) { b.path = null; b.stuckT = 0; }
-    } else b.stuckT = 0;
-    if (w.mag < def.mag * 0.5 && w.reserve > 0) inp.reload = true;
-    if (b.weapons.length > 1 && b.weapons[1 - b.cur].def.priority > def.priority && G.time > b.nextSwapCheck) { inp.swap = true; b.nextSwapCheck = G.time + 3; }
-  }
-}
+// The bot brain lives in bots.js.
+initBots({ G, settings, world: () => world, foes, blankInput, scene });
 
 // ---------------------------------------------------------------- input
 const keys = {}, pressed = new Set();
@@ -2073,7 +1957,7 @@ function update(dt) {
   G.time += dt; G.matchTime += dt;
   if (!DEMO && G.state === 'playing') readPlayerInput(dt);
   else { pressed.clear(); mouseDX = mouseDY = 0; if (G.player && !G.player.isBot) Object.assign(G.player.input, blankInput()); }
-  for (const e of G.entities) if (e.isBot && e.alive) updateBot(e, dt);
+  updateBots(dt);
   for (const e of [...G.entities]) { if (e.remote) updateRemote(e, dt); else updateEntity(e, dt); }
   updateGrenades(dt);
   updateOrbs(dt);
