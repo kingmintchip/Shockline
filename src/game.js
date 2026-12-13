@@ -433,7 +433,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
   // drop the weapon in hand with its ammo
   const w = victim.weapon;
   if (w && (w.mag + w.reserve) > 0) {
-    spawnPickup({ kind: 'weapon', weapon: w.def.id, pos: victim.pos.clone().setY(victim.pos.y + 0.05), respawn: null }, { mag: w.mag, reserve: w.reserve });
+    spawnPickup({ kind: 'weapon', weapon: w.def.id, pos: dropPos(victim.pos), respawn: null }, { mag: w.mag, reserve: w.reserve });
   }
   if (victim === G.player) { G.zoomed = false; }
   if (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit) endMatch();
@@ -805,12 +805,41 @@ function gotPickup(e, msg, vol = 1) {
   if (e === G.player) { sfx.play('pickup', vol); if (msg) centerMsg(msg); }
   else if (e.remote) emit({ e: 'got', to: e.id, m: msg || '' });
 }
-function checkPickups(e, dt) {
-  let prompt = null;
+// A weapon dropped mid-jump (or in the low-gravity atrium) used to hang in the air where the
+// player was, out of reach of anyone standing below it. Drop it onto the floor underneath.
+function dropPos(pos) {
+  const g = world.groundAt(pos.x, pos.z, pos.y + 0.3, 0.05);
+  return new V3(pos.x, (g > -Infinity ? g : pos.y) + 0.05, pos.z);
+}
+function inReach(p, e) {
+  const dx = p.base.x - e.pos.x, dz = p.base.z - e.pos.z, dy = p.base.y - e.pos.y;
+  return dx * dx + dz * dz <= T.pickupReach * T.pickupReach && dy <= 1.4 && dy >= -0.9;
+}
+// The weapon on the floor a player would swap for: the nearest one in reach that they don't carry.
+// Host and clients both use this, so the prompt a client sees matches what the host will do.
+function swapTarget(e) {
+  if (e.weapons.length < 2) return null;
+  let best = null, bestD = Infinity;
   for (const p of G.pickups) {
-    if (!p.available) continue;
-    const dx = p.base.x - e.pos.x, dz = p.base.z - e.pos.z, dy = p.base.y - e.pos.y;
-    if (dx * dx + dz * dz > 1.5 || dy > 1.4 || dy < -0.6) continue;
+    if (!p.available || p.kind !== 'weapon' || e.weapons.some((w) => w.def.id === p.weapon) || !inReach(p, e)) continue;
+    const d = (p.base.x - e.pos.x) ** 2 + (p.base.z - e.pos.z) ** 2;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+// Hold-to-swap. After a swap the button has to be let go before it can swap again, so holding
+// a little too long no longer swaps straight back to the gun you just dropped at your feet.
+function holdUse(e, target, dt) {
+  if (!e.input.use) { e.useLock = false; e.useHeld = 0; return false; }
+  if (!target || e.useLock) { e.useHeld = 0; return false; }
+  e.useHeld += dt;
+  if (e.useHeld < T.swapHold) return false;
+  e.useHeld = 0; e.useLock = true;
+  return true;
+}
+function checkPickups(e, dt) {
+  for (const p of G.pickups) {
+    if (!p.available || !inReach(p, e)) continue;
     if (p.kind === 'health') {
       if (e.health < T.maxHealth) { e.health = T.maxHealth; consume(p); gotPickup(e, 'Health restored'); }
     } else if (p.kind === 'grenade') {
@@ -830,23 +859,31 @@ function checkPickups(e, dt) {
       } else if (e.isBot) {
         const worst = e.weapons[0].def.priority <= e.weapons[1].def.priority ? 0 : 1;
         if (def.priority > e.weapons[worst].def.priority) swapFor(e, p, worst);
-      } else {
-        prompt = p;
       }
     }
   }
-  if (prompt && e.input.use) { e.useHeld += dt; if (e.useHeld > 0.25) { swapFor(e, prompt, e.cur); e.useHeld = 0; } }
-  else e.useHeld = 0;
-  if (e === G.player) showSwapPrompt(prompt);
+  if (e.isBot) return;
+  const target = swapTarget(e);
+  if (holdUse(e, target, dt)) swapFor(e, target, e.cur);
+  if (e === G.player) showSwapPrompt(e.useLock ? null : swapTarget(e), e.useHeld / T.swapHold);
 }
-function showSwapPrompt(p) {
-  if (p) { $('prompt').textContent = `Hold ${G.usingPad ? 'X' : 'E'} to swap for ${WEAPONS[p.weapon].name}`; $('prompt').style.opacity = 1; }
-  else $('prompt').style.opacity = 0;
+// The prompt under the crosshair, with a ring around the button that closes as you hold it.
+const PROMPT_C = 2 * Math.PI * 15;
+function showSwapPrompt(p, k = 0) {
+  G.swapPrompt = p;
+  const el = $('prompt');
+  if (!p) { if (el.style.opacity !== '0') el.style.opacity = 0; return; }
+  const btn = G.usingPad ? 'X' : 'E', text = `Hold to swap for ${WEAPONS[p.weapon].name}`;
+  if ($('prompt-btn').textContent !== btn) $('prompt-btn').textContent = btn;
+  if ($('prompt-text').textContent !== text) $('prompt-text').textContent = text;
+  $('prompt-arc').style.strokeDashoffset = (PROMPT_C * (1 - clamp(k, 0, 1))).toFixed(2);
+  el.classList.toggle('holding', k > 0);
+  el.style.opacity = 1;
 }
 
 function swapFor(e, p, slot) {
   const old = e.weapons[slot];
-  if (old.mag + old.reserve > 0) spawnPickup({ kind: 'weapon', weapon: old.def.id, pos: e.pos.clone().setY(e.pos.y + 0.05).add(new V3(rand(-0.4, 0.4), 0, rand(-0.4, 0.4))), respawn: null }, { mag: old.mag, reserve: old.reserve });
+  if (old.mag + old.reserve > 0) spawnPickup({ kind: 'weapon', weapon: old.def.id, pos: dropPos(e.pos.clone().add(new V3(rand(-0.4, 0.4), 0, rand(-0.4, 0.4)))), respawn: null }, { mag: old.mag, reserve: old.reserve });
   e.weapons[slot] = { def: WEAPONS[p.weapon], mag: p.ammo.mag, reserve: p.ammo.reserve };
   e.cur = slot; e.reloading = false; e.burstLeft = 0; e.fireCooldown = 0.4;
   consume(p);
@@ -897,7 +934,7 @@ function updateEntity(e, dt) {
     crouchStep(e, inp);
     moveEntity(e, dt);
   } else moveStep(e, inp, dt);
-  if (!e.alive) return;
+  if (!e.alive) { if (e === G.player) showSwapPrompt(null); return; }
   updateWeapon(e, dt);
   // shields
   if (G.time - e.lastDamage > T.shieldDelay && e.shield < T.maxShield) {
@@ -1072,7 +1109,9 @@ const padPrev = [];
 addEventListener('keydown', (e) => {
   if (!keys[e.code]) pressed.add(e.code);
   keys[e.code] = true;
-  if (['Tab', 'Space', 'ControlLeft'].includes(e.code) && G.state === 'playing') e.preventDefault();
+  // Crouch is C or Shift, not Ctrl: browsers never let a page block Ctrl+W, so crouch-walking
+  // with Ctrl closed the tab. Other Ctrl/Cmd shortcuts (save, bookmark, find...) are swallowed in play.
+  if (G.state === 'playing' && (['Tab', 'Space'].includes(e.code) || e.ctrlKey || e.metaKey)) e.preventDefault();
   G.usingPad = false;
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -1087,7 +1126,13 @@ addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', () => { if (G.state === 'playing') pressed.add('Wheel'); });
 
-function lockPointer() { try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch {} }
+function lockPointer() {
+  try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch {}
+  // In fullscreen, Chrome and Edge let a game capture keys like Ctrl+W (Esc still exits).
+  if (document.fullscreenElement && navigator.keyboard?.lock) navigator.keyboard.lock().catch(() => {});
+}
+// Last line of defence: closing or reloading the tab mid-match asks first.
+addEventListener('beforeunload', (e) => { if (!DEMO && (G.state === 'playing' || G.state === 'paused')) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && G.state === 'playing' && !G.usingPad) pause();
 });
@@ -1098,7 +1143,7 @@ function readPlayerInput(dt) {
   inp.fx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   inp.fz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   inp.jump = !!keys.Space;
-  inp.crouch = !!(keys.ControlLeft || keys.KeyC);
+  inp.crouch = !!(keys.KeyC || keys.ShiftLeft);
   inp.fire = mouseL;
   inp.melee = pressed.has('KeyF') || pressed.has('KeyV');
   inp.grenade = pressed.has('KeyG');
@@ -1150,7 +1195,7 @@ function readPlayerInput(dt) {
   if (scoreboard) renderScoreboard();
   pressed.clear();
 }
-function nearSwapPickup() { return $('prompt').style.opacity === '1'; }
+function nearSwapPickup() { return !!G.swapPrompt; }
 function aimOverEnemy() {
   const p = G.player; if (!p.alive) return false;
   const eye = p.eyePos(tA), aim = p.aimDir(tB);
@@ -1395,7 +1440,7 @@ function clearMatch() {
   netMeshes.clear();
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0;
-  G.player = null; G.focus = null;
+  G.player = null; G.focus = null; showSwapPrompt(null);
 }
 function makeEntity(spec) {
   const e = new Entity(spec.n, spec.c, !!spec.b, spec.h || 'slot');
@@ -1786,7 +1831,10 @@ function clientUpdate(dt) {
     updateWeapon(p, dt);
     G.cosmetic = false;
     p.shieldFlash = Math.max(0, p.shieldFlash - dt * 3);
-    showSwapPrompt(clientSwapPickup(p));
+    // The host does the actual swap; this only fills the ring with the same timing it uses.
+    const target = swapTarget(p);
+    holdUse(p, target, dt);
+    showSwapPrompt(p.useLock ? null : target, p.useHeld / T.swapHold);
   } else showSwapPrompt(null);
   interpolate(G.time - INTERP);
   G.smooth.multiplyScalar(Math.exp(-12 * dt));
@@ -1794,15 +1842,6 @@ function clientUpdate(dt) {
     if (pk.dropped) { pk.mesh.position.set(pk.base.x, pk.base.y + 0.12, pk.base.z); pk.mesh.rotation.y += dt * 0.4; }
     else { pk.mesh.position.set(pk.base.x, pk.base.y + 0.55 + Math.sin(G.time * 2 + pk.base.x) * 0.08, pk.base.z); pk.mesh.rotation.y += dt * 1.2; }
   }
-}
-function clientSwapPickup(e) {
-  if (e.weapons.length < 2) return null;
-  for (const p of G.pickups) {
-    if (!p.available || p.kind !== 'weapon' || e.weapons.some((w) => w.def.id === p.weapon)) continue;
-    const dx = p.base.x - e.pos.x, dz = p.base.z - e.pos.z, dy = p.base.y - e.pos.y;
-    if (dx * dx + dz * dz <= 1.5 && dy <= 1.4 && dy >= -0.6) return p;
-  }
-  return null;
 }
 // Everyone else is drawn a little in the past, blended between the two snapshots around that time.
 function interpolate(rt) {
@@ -1982,4 +2021,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) update(1 / 60); }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), world, V3 }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G }; // console and test helpers

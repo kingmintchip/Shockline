@@ -8,7 +8,7 @@ The plan is to rebuild it properly in Godot 4 once the feel is right.
 - **From source:** `node server.js`, then open http://localhost:8080. Add `?demo` to the URL to watch bots play each other.
 
 ## Controls
-Keyboard and mouse: WASD to move, Space to jump, Ctrl or C to crouch, left mouse to fire, right mouse to zoom, F to melee, G for a grenade,
+Keyboard and mouse: WASD to move, Space to jump, C or Shift to crouch, left mouse to fire, right mouse to zoom, F to melee, G for a grenade,
 R to reload, Q or the mouse wheel to swap weapons, hold E to pick up, Tab for scores, Esc to pause.
 Controller (Xbox layout): the sticks move and aim, A jumps, RT fires, LT throws a grenade, B melees, X reloads (hold it to pick up), Y swaps,
 click the right stick to zoom, click the left stick to crouch, Start pauses. A controller gets light aim assist.
