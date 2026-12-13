@@ -619,16 +619,18 @@ def dress_googie(lv, mat, covers, pillars, catwalks, decks):
         team = n_tang if d.cx < cx else n_turq
         fx_ = d.x1 + 0.04 if d.cx < cx else d.x0 - 0.04
         chain(lv, "MotelNeon", team, [bl(fx_, d.y0 + 0.3, H["deck"] + 0.06), bl(fx_, d.y1 - 0.3, H["deck"] + 0.06)], 0.06)
-        px = d.x0 + 0.8 if d.cx < cx else d.x1 - 0.8
-        lv.lathe("MotelSigns", chrome, [(0, 0), (0.16, 0), (0.12, 6.0), (0, 6.0)], bl(px, d.cy, H["deck"]), n=12)
-        lv.slab("MotelSigns-col", mat["wall"], px - 0.2, d.cy - 0.2, px + 0.2, d.cy + 0.2, H["deck"], H["deck"] + 6.0, visual=False)
+        # on the back corner of the deck, clear of the spawns in the middle of the wing (point symmetric)
+        px = d.x0 + 0.6 if d.cx < cx else d.x1 - 0.6
+        py = d.y0 + 0.8 if d.cx < cx else d.y1 - 0.8
+        lv.lathe("MotelSigns", chrome, [(0, 0), (0.16, 0), (0.12, 6.0), (0, 6.0)], bl(px, py, H["deck"]), n=12)
+        lv.slab("MotelSigns-col", mat["wall"], px - 0.2, py - 0.2, px + 0.2, py + 0.2, H["deck"], H["deck"] + 6.0, visual=False)
         z = H["deck"] + 6.0
-        lv.lathe("MotelSigns", gold, sphere_prof(0.3, -0.3), bl(px, d.cy, z), n=14)
+        lv.lathe("MotelSigns", gold, sphere_prof(0.3, -0.3), bl(px, py, z), n=14)
         for k in range(8):
             a = 2 * math.pi * k / 8
             L_ = 1.4 if k % 2 == 0 else 0.9
             q = Vector((0, -L_ * math.cos(a), L_ * math.sin(a)))   # a starburst in the plane facing the middle
-            chain(lv, "MotelSigns", team, [bl(px, d.cy, z), bl(px, d.cy, z) + q], 0.06)
+            chain(lv, "MotelSigns", team, [bl(px, py, z), bl(px, py, z) + q], 0.06)
     # ---- vacancy signs: a flagstone plinth, a chrome pole and a pink neon arrow pointing to the nearer wing
     for r in signs:
         rbox1(lv, "VacancySigns", mat["wall"], r.cx, r.cy, 0, r.w, r.h, H["pillar"], 0.08)
