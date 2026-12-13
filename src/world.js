@@ -103,12 +103,15 @@ const LOOK = {
   halcyon: { hemi: 1.3, sun: 2.6, sky: 0xf4faff, ground: 0xc8d4e4, sunColor: 0xf4faff, fog: [0xe4eefa, 70, 200],
     skyGrad: [0x4fb3e6, 0xb8a4ec, 0xffc28a], sunDisc: 0, lamps: [[-24.5, 0, 0xff8a1f], [24.5, 0, 0x2fa4d9], [0, 0, 0xeadff7]] },
   // Starlite Motor Court (Googie): late dusk, a magenta-to-indigo sky, low warm sun, neon glow at the wings and the rocket.
+  // Two searchlights on the rocket sign sweep the sky; their light pools cross the canopies. First stars overhead.
   starlite: { hemi: 1.0, sun: 1.6, sky: 0xffb48a, ground: 0x4a3058, sunColor: 0xffa070, fog: [0x6a3a6e, 55, 170],
-    skyGrad: [0x1c1840, 0x7a3a78, 0xf2a65a], sunDisc: 1, lamps: [[-23, 0, 0xff7a3d], [23, 0, 0x2bb3b1], [0, 0, 0xf27ba5]] },
+    skyGrad: [0x1c1840, 0x7a3a78, 0xf2a65a], sunDisc: 1, lamps: [[-23, 0, 0xff7a3d], [23, 0, 0x2bb3b1], [0, 0, 0xf27ba5]],
+    searchlights: { at: [[-1.6, 10.6, 0], [1.6, 10.6, 0]], reach: 11, color: 0xfff1d0 }, stars: 420 },
   // Coralline (Nouveau Organic): blue-green light from the dome, deep-sea fog, amber jellyfish lamps, team glow in the grottos.
-  coralline: { hemi: 1.1, sun: 1.5, sky: 0x9fe0d2, ground: 0x0b2a3a, sunColor: 0xb9e6d6, fog: [0x155f6e, 35, 130],
+  coralline: { hemi: 0.8, sun: 0.9, sky: 0x5fb8c8, ground: 0x0b2a3a, sunColor: 0x7fd0d8, fog: [0x155f6e, 26, 110],
     skyGrad: [0x071820, 0x0b2a3a, 0x2a8c8c], sunDisc: 0,
-    lamps: [[-10, -10, 0xffc79a], [10, -10, 0xffc79a], [-10, 10, 0xffc79a], [10, 10, 0xffc79a], [-20, 0, 0xff7a5c], [20, 0, 0x1f8a8a]] },
+    lamps: [[-10, -10, 0xffc79a], [10, -10, 0xffc79a], [-10, 10, 0xffc79a], [10, 10, 0xffc79a], [-20, 0, 0xff7a5c], [20, 0, 0x1f8a8a]],
+    caustics: 0.2, tubeBubbles: 3.2, env: 0.2 },   // env: weaker sunset reflections, so the sea light wins
 };
 
 export class World {
@@ -139,10 +142,97 @@ export class World {
     for (const [x, z, col] of this.look.lamps) {
       const l = new THREE.PointLight(col ?? 0xcfe6ff, 60, 32, 1.6); l.position.set(x, (level.ceiling || 7) - 0.6, z); this.root.add(l);
     }
+    this.fx = [];
+    if (this.look.searchlights) this.addSearchlights(this.look.searchlights);
+    if (this.look.stars) this.addStars(this.look.stars);
+    if (this.look.caustics) this.addCaustics(visual, this.look.caustics);
+    if (this.look.tubeBubbles) this.addTubeBubbles(this.look.tubeBubbles);
     this.buildNav();
   }
 
   dispose() { this.scene.remove(this.root); }
+
+  // Per-frame map effects (searchlights, caustics, bubbles). t is seconds; called from the render loop.
+  animate(t) { for (const f of this.fx) f(t); }
+
+  // Starlite: two beams sweep the sky from the rocket sign, half a turn apart. Each one drags a spotlight pool round
+  // the canopy ring underneath it, so anyone on a canopy roof lights up for about a second as it passes.
+  addSearchlights({ at, reach, color }) {
+    const geo = new THREE.CylinderGeometry(0.35, 5, 70, 24, 1, true).translate(0, -35, 0).rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      uniforms: { col: { value: new THREE.Color(color) } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'varying vec2 vUv; uniform vec3 col; void main(){ gl_FragColor = vec4(col * pow(vUv.y, 1.6) * 0.32, 1.0); }',
+    });
+    at.forEach(([x, y, z], i) => {
+      const pivot = new THREE.Group(); pivot.position.set(x, y, z); pivot.rotation.order = 'YXZ';
+      pivot.add(new THREE.Mesh(geo, mat)); this.root.add(pivot);
+      const spot = new THREE.SpotLight(color, 900, 45, 0.16, 0.45, 1.3); spot.position.set(x, y, z);
+      this.root.add(spot); this.root.add(spot.target);
+      const phase = i * Math.PI;
+      this.fx.push((t) => {
+        const yaw = t * 0.42 + phase;
+        pivot.rotation.y = yaw; pivot.rotation.x = -(0.55 + 0.3 * Math.sin(t * 0.23 + i * 2.1));
+        // three's +Z after a Y rotation points along (sin yaw, 0, cos yaw)
+        spot.target.position.set(x + Math.sin(yaw) * reach, 3, z + Math.cos(yaw) * reach);
+      });
+    });
+  }
+
+  addStars(n) {
+    const P = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, e = 0.12 + Math.random() * 1.3, r = 240;
+      P[i * 3] = Math.cos(a) * Math.cos(e) * r; P[i * 3 + 1] = Math.sin(e) * r; P[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xfff6e8, size: 1.3, sizeAttenuation: true, fog: false, transparent: true, opacity: 0.85 }));
+    stars.renderOrder = -1; this.root.add(stars);
+  }
+
+  // Coralline: rippling light from the sea above, added to every opaque surface of the map in world space.
+  addCaustics(root, k) {
+    const uTime = { value: 0 }, done = new Map();
+    const patch = (sh) => {
+      sh.uniforms.uCausT = uTime;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCausW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCausW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vCausW; uniform float uCausT;
+        float causL(vec2 p, float t) {
+          vec2 q = p + 0.55 * vec2(sin(p.y * 1.3 + t * 0.7), sin(p.x * 1.1 - t * 0.6));
+          return pow(1.0 - abs(sin(q.x * 2.1 + t) * sin(q.y * 2.3 - t * 0.8)), 7.0);
+        }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { vec2 cp = vCausW.xz * 0.55 + vec2(vCausW.y * 0.35);
+          float c = causL(cp, uCausT) * 0.6 + causL(cp * 1.7 + 3.1, uCausT * 1.3) * 0.5;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.7, 1.0, 0.95) * c * ${k.toFixed(3)}; }`);
+    };
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material?.isMeshStandardMaterial || o.material.transparent) return;
+      if (o.material.emissiveIntensity > 0 && o.material.emissive?.getHex()) return;   // lamps glow on their own
+      if (!done.has(o.material)) { const m = o.material.clone(); m.onBeforeCompile = patch; m.customProgramCacheKey = () => 'caustics'; done.set(o.material, m); }
+      o.material = done.get(o.material);
+    });
+    this.fx.push((t) => { uTime.value = t; });
+  }
+
+  // Coralline's current tubes: bubbles stream up each one, so the fast route reads from across the atrium.
+  addTubeBubbles(h) {
+    const tubes = this.pads.filter((p) => p.kind === 'JumpPad'), per = 46, n = tubes.length * per;
+    if (!n) return;
+    const P = new Float32Array(n * 3), seed = Array.from({ length: n }, () => [Math.random(), Math.random() * 6.28, 0.25 + Math.random() * 0.7]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe6fff4, size: 0.11, transparent: true, opacity: 0.75, depthWrite: false }));
+    pts.frustumCulled = false; this.root.add(pts);
+    this.fx.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const p = tubes[(i / per) | 0].pos, [o, a, r] = seed[i], f = (o + t * (0.55 + 0.4 * r)) % 1;
+        P[i * 3] = p.x + Math.cos(a + t * 2 * r) * r * 0.8; P[i * 3 + 1] = p.y + f * h; P[i * 3 + 2] = p.z + Math.sin(a + t * 2 * r) * r * 0.8;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
 
   // The maps come textured from Blender (art/textures). Any grey material without a texture falls back to a tiled panel.
   dressVisual(root) {
