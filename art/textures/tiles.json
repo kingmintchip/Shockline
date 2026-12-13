@@ -2,7 +2,8 @@
  "theme_of_map": {
   "relay": "ultra",
   "spindle": "laser",
-  "cistern": "cassette"
+  "cistern": "cassette",
+  "confetti": "memphis"
  },
  "tile": {
   "ultra": {
@@ -117,6 +118,48 @@
    "cover": [
     2.6,
     2.6
+   ],
+   "pit": [
+    4,
+    4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ]
+  },
+  "memphis": {
+   "floor": [
+    3,
+    3
+   ],
+   "wall": [
+    6,
+    6
+   ],
+   "ramp": [
+    2,
+    2
+   ],
+   "catwalk": [
+    2,
+    2
+   ],
+   "deck": [
+    6,
+    6
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    2,
+    2
    ],
    "pit": [
     4,

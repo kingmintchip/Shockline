@@ -4,7 +4,7 @@ A quick browser feel test for an original, retro-future sci-fi arena shooter. Yo
 The plan is to rebuild it properly in Godot 4 once the feel is right.
 
 ## Play
-- **Easiest:** double-click `dist/shockline.html`. It runs offline in Chrome or Edge with nothing to install. Pick **Relay**, **Spindle** or **Cistern** in the menu (or add `?map=spindle`).
+- **Easiest:** double-click `dist/shockline.html`. It runs offline in Chrome or Edge with nothing to install. Pick **Relay**, **Spindle**, **Cistern** or **Confetti** in the menu (or add `?map=spindle`).
 - **From source:** `node server.js`, then open http://localhost:8080. Add `?demo` to the URL to watch bots play each other.
 
 ## Controls
@@ -47,7 +47,8 @@ Testing switches in the URL:
 Everything you see now comes from the Blender production assets in `art/`: the scripts in `art/blender/scripts` build them, and the glTF files land in `art/export/godot` (the same files the Godot version will use).
 - Every player is the Blender **Spaceman Mk2**, with the six helmets. Team colour shows in all five places, and the shield lights on the body drain, then flash red.
 - All seven guns and the frag grenade use the Blender models, in your hands, in other players' hands and on the floor.
-- The three planned maps are playable as greyboxes: **Relay** (canyon relay station), **Spindle** (a roofed station with a low-gravity atrium) and **Cistern** (a coolant channel that slows you down).
+- The three planned maps are playable as greyboxes: **Relay** (canyon relay station), **Spindle** (a roofed station with a low-gravity atrium) and **Cistern** (a coolant channel that slows you down). **Confetti** (v0.7) is the first map made with the mood board, greybox, synthesis process: a 1980s Memphis-Milano fun-plex with a sunken food court, four colour-coded ziggurats and two balconies. `confetti_moodboard.py` renders its board, `make_maps.py` draws its plan, and `build_map.py` dresses the greybox with Memphis solids (cones, drums, checker columns, arches) while collision stays boxes.
+- Bot navigation (v0.7): nav nodes and walk checks sample just off the grid, so box edges on even metres no longer drop whole lines of nodes. On Relay and Cistern, bots could only reach part of the map from some spawns before this.
   The old hand-built test arena is gone.
 - Jump pads throw you onto the catwalk beside them. Lifts throw you straight up; step off and back on to ride one again.
 - Team Slayer uses the decided teams, **Ember** (orange) vs **Tide** (blue), and each team spawns on its own side of the map.

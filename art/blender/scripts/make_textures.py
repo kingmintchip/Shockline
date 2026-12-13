@@ -21,11 +21,12 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
-THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette"}
+THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
 TILE["cassette"]["wall"] = (6, 6)
+TILE["memphis"].update({"wall": (6, 6), "floor": (3, 3), "cover": (2, 2)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
 RNG = np.random.default_rng(11)
@@ -93,7 +94,10 @@ def text_mask(txt, px, cx, cy, rot=0):
 
 
 def paint(base, shade, *layers):
-    c = (C(base) if isinstance(base, int) else base)[None, None, :] * shade[..., None]
+    if isinstance(base, np.ndarray) and base.ndim == 3:      # an image to paint over
+        c = base * shade[..., None]
+    else:
+        c = (C(base) if isinstance(base, int) else base)[None, None, :] * shade[..., None]
     for m, col in layers:
         c = c * (1 - m[..., None]) + C(col)[None, None, :] * m[..., None]
     return c
@@ -288,6 +292,79 @@ def cassette():
     ceiling_plain(T, 0x4A4844, beige)
 
 
+# ================================================================== memphis (Confetti)
+PINK, MINT, LEMON, SKY, RED, COBALT, INK, PAPER = 0xF7A8C8, 0x9EE6C8, 0xFFE66B, 0x8FD3F4, 0xE8402A, 0x2A4BD7, 0x151515, 0xFAF7EE
+
+
+def terrazzo(base, chips, density=900, size=(3, 9)):
+    """Confetti terrazzo: random chips (tiling, drawn 3x3 and cropped)."""
+    im = Image.new("RGB", (N * 3, N * 3), tuple(int(v * 255) for v in C(base))); d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(5)
+    for _ in range(density):
+        x, y = rng.random(2) * N; r = rng.uniform(*size); col = tuple(int(v * 255) for v in C(int(rng.choice(chips))))
+        pts = [(x + r * np.cos(a) * rng.uniform(0.5, 1.2), y + r * np.sin(a) * rng.uniform(0.5, 1.2)) for a in np.linspace(0, 2 * np.pi, 6)[:-1] + rng.random()]
+        for ox in (0, N, 2 * N):
+            for oy in (0, N, 2 * N):
+                d.polygon([(px + ox, py + oy) for px, py in pts], fill=col)
+    return np.asarray(im.crop((N, N, 2 * N, 2 * N)), np.float32) / 255.0
+
+
+def squiggle(bg, ink, waves=6, rows=10, amp=0.018, w=0.006):
+    """Black wavy-line laminate, the Memphis signature pattern."""
+    ph = (yy * rows) % 1.0 - 0.5 - amp * rows * np.sin(xx * 2 * np.pi * waves)
+    m = soft((np.abs(ph) < w * rows).astype(np.float32), 0.7)
+    return paint(bg, 1.0 + 0 * xx, (m, ink)), m
+
+
+def memphis():
+    T = "memphis"
+    # floor: confetti terrazzo with 1.5 m tile seams
+    h0, sm = seams(2, 2, 0.002, 0.006)
+    alb = terrazzo(0xF2EEE4, [PINK, MINT, LEMON, SKY, RED, COBALT, INK], 1400, (2.5, 7))
+    alb = alb * (0.92 + 0.08 * h0)[..., None] * (1 - sm[..., None] * 0.3)
+    save(T, "floor", alb, h0, 4)
+    # wall: pink lower half, black-and-white grid laminate band, squiggle upper, a cobalt dado line
+    H = (1 - yy) * 6.0
+    grid = (((xx * 24) % 1.0 < 0.06) | (((H * 4) % 1.0) < 0.06)).astype(np.float32)
+    sq, sqm = squiggle(PAPER, INK, 3, 8, 0.02, 0.005)
+    alb = paint(PINK, 1.0 + 0 * xx)
+    up = band(2.6, 6.0, H)[..., None]
+    alb = alb * (1 - up) + sq * up
+    gb = band(1.6, 2.4, H)
+    alb = paint(alb, 1.0 + 0 * xx, (gb, PAPER), (gb * grid, INK), (band(2.4, 2.6, H), COBALT), (band(0, 0.15, H), INK))
+    save(T, "wall", alb, 0.5 + 0.1 * band(2.4, 2.6, H), 3)
+    # ramp: lemon with black zigzag treads
+    zz = ((yy * 8 + np.abs(((xx * 6) % 1.0) - 0.5) * 0.8) % 1.0 < 0.18).astype(np.float32)
+    save(T, "ramp", paint(LEMON, 1.0 + 0 * xx, (soft(zz, 0.7), INK)), 1 - zz * 0.4, 4)
+    # catwalk: mint perforated with a black edge
+    hx = (xx * 12) % 1.0 - 0.5; hy = (yy * 12) % 1.0 - 0.5
+    hole = (np.sqrt(hx * hx + hy * hy) < 0.22).astype(np.float32)
+    save(T, "catwalk", paint(MINT, 1.0 + 0 * xx, (soft(hole, 0.6), INK)), 1 - hole, 6)
+    # deck: sprinkle pattern (short coloured dashes) on paper
+    im = Image.new("RGB", (N * 3, N * 3), (250, 247, 238)); d = ImageDraw.Draw(im); rng = np.random.default_rng(9)
+    for _ in range(700):
+        x, y = rng.random(2) * N; a = rng.random() * np.pi; L = rng.uniform(8, 16)
+        col = tuple(int(v * 255) for v in C(int(rng.choice([PINK, MINT, LEMON, SKY, RED, COBALT, INK]))))
+        for ox in (0, N, 2 * N):
+            for oy in (0, N, 2 * N):
+                d.line([(x + ox - L * np.cos(a), y + oy - L * np.sin(a)), (x + ox + L * np.cos(a), y + oy + L * np.sin(a))], fill=col, width=5)
+    save(T, "deck", np.asarray(im.crop((N, N, 2 * N, 2 * N)), np.float32) / 255.0, 0.5 + 0 * xx, 1)
+    # bunker: black-and-white checkerboard (columns)
+    chk = (((np.floor(xx * 4) + np.floor(yy * 4)) % 2) == 0).astype(np.float32)
+    save(T, "bunker", paint(PAPER, 1.0 + 0 * xx, (chk, INK)), 0.5 + 0 * xx, 1)
+    # cover: glossy cobalt with a fat red stripe and lemon dots
+    dx = (xx * 6) % 1.0 - 0.5; dy = (yy * 6) % 1.0 - 0.5
+    dots = (np.sqrt(dx * dx + dy * dy) < 0.16).astype(np.float32) * band(0.0, 0.42, yy)
+    save(T, "cover", paint(COBALT, 1.0 + 0 * xx, (band(0.55, 0.72, yy), RED), (soft(dots, 0.6), LEMON)), 0.5 + 0 * xx, 1)
+    # pit: sky-blue squiggle
+    sq, sqm = squiggle(SKY, INK, 4, 6, 0.02, 0.005)
+    save(T, "pit", sq, 0.5 - sqm * 0.2, 2)
+    brushed(T, 0xD8D8D8)
+    # ceiling: white skylight grid
+    hp, sm = seams(4, 4, 0.01, 0.01)
+    save(T, "ceiling", paint(PAPER, 0.9 + 0.1 * hp, (sm, INK)), hp, 3, emissive=(hp * 0.5)[..., None] * C(0xFFFFFF))
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -305,7 +382,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette()
+    ultra(); laser(); cassette(); memphis()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)

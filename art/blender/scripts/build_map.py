@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -39,6 +39,9 @@ MAPS = {
     # Shallow coolant channel with flat bridges across it; the pump is a solid block (King of the Hill).
     "cistern": {"title": "Cistern", "H": {"pit": -1.2, "catwalk": 0.0}, "water": -0.6,
                 "zones": {"pit": "Water", "bunker": "Hill"}, "solid_bunker": 4.5},
+    # Memphis fun-plex: 1.5 m sunken food court, 2 m ziggurats, 3 m balconies that ramps climb straight onto.
+    "confetti": {"title": "Confetti", "H": {"pit": -1.5, "deck": 2.0, "catwalk": 3.0, "wall": 8.0, "pillar": 5.0},
+                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "dress": "memphis"},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -209,13 +212,16 @@ class Level:
             self.parts[name] = L.MeshBuilder(base=IDENT_INV)   # geometry is already in Blender space
         return self.parts[name]
 
-    def slab(self, part, mat, x0, y0, x1, y1, b, t, tops=None):
+    def slab(self, part, mat, x0, y0, x1, y1, b, t, tops=None, visual=True):
+        """visual=False: collision only, for a box hidden inside a dressed prop (a cone, a drum, a column)."""
         if x1 - x0 < 1e-3 or y1 - y0 < 1e-3:
             return
         if part.endswith("-col"):
             self.cols.append({"part": part[:-4], "x0": round(x0 - W / 2, 3), "z0": round(y0 - D / 2, 3),
                               "x1": round(x1 - W / 2, 3), "z1": round(y1 - D / 2, 3), "b": round(b, 3),
                               "tops": [round(v, 3) for v in (tops or (t, t, t, t))]})
+        if not visual:
+            return
         self.builder(part).add(_slab, (x0, y0, x1, y1, b, tops or (t, t, t, t)), mat, Matrix.Identity(4),
                                sharp_angle=20)
 
@@ -260,6 +266,93 @@ def add_zone(coll, name, x0, y0, x1, y1, z0, z1):
     return e
 
 
+# ------------------------------------------------------------------ Memphis dressing (Confetti)
+# Synthesis on top of the greybox: the collision stays boxes, the look becomes Memphis-Milano solids.
+DRESS = CFG.get("dress") == "memphis"
+MEMPHIS = {"pink": 0xF7A8C8, "mint": 0x9EE6C8, "lemon": 0xFFE66B, "sky": 0x8FD3F4, "red": 0xE8402A,
+           "cobalt": 0x2A4BD7, "ink": 0x151515}
+
+
+def memphis_mat(name):
+    return L.material(f"M_Memphis_{name.title()}", MEMPHIS[name], rough=0.32)
+
+
+def zone_of(x, y):
+    """Each quarter owns a pastel, so every spot has a callout (plan metres, y grows south)."""
+    if y < D / 2:
+        return "pink" if x < W / 2 else "mint"
+    return "sky" if x < W / 2 else "lemon"
+
+
+def sphere_prof(r, y0, n=12):
+    return [(r * math.sin(math.pi * i / n), y0 + r - r * math.cos(math.pi * i / n)) for i in range(n + 1)]
+
+
+def _beam(bm, p0, p1, r):
+    """Square tube between two Blender-space points."""
+    d = p1 - p0
+    M = Matrix.Translation(p0) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    cs = [(-r, -r), (r, -r), (r, r), (-r, r)]
+    lo = [bm.verts.new(M @ Vector((x, y, 0))) for x, y in cs]
+    hi = [bm.verts.new(M @ Vector((x, y, d.length))) for x, y in cs]
+    bm.faces.new(lo[::-1]); bm.faces.new(hi)
+    for i in range(4):
+        j = (i + 1) % 4
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+
+
+def dress_memphis(lv, mat, landmark, columns, drums, catwalks):
+    beam = lambda part, m, a, b, r: lv.builder(part).add(_beam, (a, b, r), m, Matrix.Identity(4), sharp_angle=20)  # noqa: E731
+    # The Big Top: a red ball balanced on a cobalt cone, on a dotted drum. Collision is a stack of shrinking boxes.
+    if landmark:
+        cx, cy, z0 = landmark.cx, landmark.cy, H["pit"]
+        lv.lathe("BigTop", mat["cover"], [(0, 0), (1.25, 0), (1.25, 0.9), (0, 0.9)], bl(cx, cy, z0), n=40)
+        lv.lathe("BigTop", memphis_mat("cobalt"), [(0, 0), (1.05, 0), (0, 4.0)], bl(cx, cy, z0 + 0.9), n=40)
+        lv.lathe("BigTop", memphis_mat("red"), sphere_prof(0.95, 0, 16), bl(cx, cy, z0 + 4.65), n=32)
+        for half, b, t in ((1.2, z0 - 0.5, z0 + 0.9), (0.9, z0 + 0.9, z0 + 1.9), (0.65, z0 + 1.9, z0 + 2.9),
+                           (0.42, z0 + 2.9, z0 + 3.9), (0.2, z0 + 3.9, z0 + 4.7), (0.68, z0 + 4.85, z0 + 6.4)):
+            lv.slab("BigTop-col", mat["wall"], cx - half, cy - half, cx + half, cy + half, b, t, visual=False)
+    # Checker columns with a zone-coloured ball on top; the pairs either side of the middle lane carry an arch.
+    for c in columns:
+        r = min(c.w, c.h) / 2
+        lv.lathe("Columns", mat["bunker"], [(0, 0), (r, 0), (r, H["pillar"]), (0, H["pillar"])], bl(c.cx, c.cy, 0), n=24)
+        lv.lathe("Columns", memphis_mat(zone_of(c.cx, c.cy)), sphere_prof(r * 0.95, 0), bl(c.cx, c.cy, H["pillar"]), n=24)
+    pairs = {}
+    for c in columns:
+        if abs(c.cx - W / 2) < 4:
+            pairs.setdefault(round(c.cy, 1), []).append(c)
+    for cy, (a, b) in ((k, v) for k, v in pairs.items() if len(v) == 2):
+        span = abs(b.cx - a.cx) / 2
+        col = memphis_mat("sky" if cy < D / 2 else "pink")
+        top = H["pillar"] + 1.1
+        n = 14
+        pts = [bl(W / 2 - span * math.cos(math.pi * i / n), cy, top + span * 0.9 * math.sin(math.pi * i / n)) for i in range(n + 1)]
+        for p, q in zip(pts, pts[1:]):
+            beam("Arches", col, p, q, 0.32)
+        lv.lathe("Arches", memphis_mat("red"), sphere_prof(0.5, 0), bl(W / 2, cy, top + span * 0.9 + 0.25), n=24)
+    # Square cover becomes terrazzo drums (small) and zone-coloured drums with a squiggle top (large).
+    for d in drums:
+        r = d.w / 2 - 0.02
+        hc = H["cover"]
+        if d.w < 1.8:
+            lv.lathe("Drums", mat["floor"], [(0, 0), (r, 0), (r, hc - 0.18), (0, hc - 0.18)], bl(d.cx, d.cy, 0), n=28)
+            lv.lathe("Drums", memphis_mat(zone_of(d.cx, d.cy)), [(0, 0), (r + 0.03, 0), (r + 0.03, 0.18), (0, 0.18)],
+                     bl(d.cx, d.cy, hc - 0.18), n=28)
+        else:
+            lv.lathe("Drums", memphis_mat(zone_of(d.cx, d.cy)), [(0, 0), (r, 0), (r, hc - 0.06), (0, hc - 0.06)], bl(d.cx, d.cy, 0), n=32)
+            lv.lathe("Drums", mat["pit"], [(0, 0), (r + 0.04, 0), (r + 0.04, 0.06), (0, 0.06)], bl(d.cx, d.cy, hc - 0.06), n=32)
+    # Zigzag balustrades on the open edge of each balcony, red on the north one and cobalt on the south one.
+    for c in catwalks:
+        t = H["catwalk"]
+        y = c.y1 - 0.08 if c.cy < D / 2 else c.y0 + 0.08
+        col = memphis_mat("red" if c.cy < D / 2 else "cobalt")
+        n = int(c.w / 0.6)
+        pts = [bl(c.x0 + c.w * i / n, y, t + (1.0 if i % 2 else 0.35)) for i in range(n + 1)]
+        for p, q in zip(pts, pts[1:]):
+            beam("Balustrades", col, p, q, 0.045)
+        beam("Balustrades", memphis_mat("ink"), bl(c.x0, y, t + 1.02), bl(c.x1, y, t + 1.02), 0.05)
+
+
 def main():
     global W, D
     sc = L.reset_scene()
@@ -289,6 +382,7 @@ def main():
             texture(mm, TEX_OF[mm.name])
     lv = Level()
     notes = []
+    landmark, columns, drums = None, [], []      # filled for the Memphis dressing
 
     # ---- ramps: which surfaces each end joins
     ramps = []
@@ -300,8 +394,9 @@ def main():
         else:
             hi_pt = (r.cx, r.y1 + 0.5 if uy > 0 else r.y0 - 0.5)
             lo_pt = (r.cx, r.y0 - 0.5 if uy > 0 else r.y1 + 0.5)
-        hi = surface_height(rects, *hi_pt) or 0.0
-        lo = surface_height(rects, *lo_pt) or 0.0
+        ends = ("tower", "deck", "catwalk", "pit", "ground") if CFG.get("ramps_to_catwalks") else ("tower", "deck", "pit", "ground")
+        hi = surface_height(rects, *hi_pt, ends) or 0.0
+        lo = surface_height(rects, *lo_pt, ends) or 0.0
         if hi == lo == 0.0:
             # a ramp up to nothing: it climbs to the nearest catwalk within 8 m, joined by a short bridge
             for c in by("catwalk"):
@@ -346,6 +441,10 @@ def main():
 
     # ---- decks, towers, bunkers
     for r in by("deck"):
+        if DRESS and abs(r.w - r.h) < 0.1:        # Confetti ziggurats: glossy zone colour with a checker cornice
+            lv.slab("Decks-col", memphis_mat(zone_of(r.cx, r.cy)), r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+            lv.slab("Cornice", mat["bunker"], r.x0 - 0.02, r.y0 - 0.02, r.x1 + 0.02, r.y1 + 0.02, H["deck"] - 0.3, H["deck"] - 0.01)
+            continue
         lv.slab("Decks-col", mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         lv.slab("Tower-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -409,6 +508,8 @@ def main():
             for g0, g1 in gaps + [(y1, y1)]:
                 lv.slab("Rails", mat["metal"], x - 0.04, ya, x + 0.04, max(ya, g0), t + 0.95, t + 1.0)
                 ya = max(ya, g1)
+        if DRESS:
+            continue                      # Memphis balconies get zigzag balustrades in dress_memphis instead
         if along_x:
             for yy in (r.y0 + 0.05, r.y1 - 0.05):
                 if 0.3 < yy < D - 0.3:
@@ -427,9 +528,20 @@ def main():
             sx0 = r.x1 if toward > 0 else r.x0 - 1.2
             lv.slab("Cover-col", mat["cover"], sx0, r.y0 + 0.4, sx0 + 1.2, r.y1 - 0.4, 0, H["step"])
             continue
+        if DRESS and on == 0 and abs(r.w - r.h) < 0.1 and r.w <= 2.1:   # square cover becomes a drum (dressed below)
+            lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
+            drums.append(r)
+            continue
         lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, min(on, 0) if on < 0 else on, on + H["cover"])
     for r in by("wall"):
         full = min(r.w, r.h) < 1.0 or max(r.w, r.h) > 4.0
+        if DRESS and not full:              # pillars become checker columns; the one in the middle is the Big Top
+            if r.contains(W / 2, D / 2):
+                landmark = r
+            else:
+                lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
+                columns.append(r)
+            continue
         lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"] if full else H["pillar"])
     for r in by("trim_ember") + by("trim_tide"):
         mt = mat["ember"] if r.kind == "trim_ember" else mat["tide"]
@@ -444,6 +556,8 @@ def main():
             x0 = W / 2 - 6 + i * 2.1
             lv.slab("Prop_Solar", mat["solar"], x0, D + 0.2, x0 + 1.9, D + 1.6, H["wall"] + 0.3, H["wall"] + 0.4,
                     tops=(H["wall"] + 0.9, H["wall"] + 0.9, H["wall"] + 0.3, H["wall"] + 0.3))
+    if DRESS:
+        dress_memphis(lv, mat, landmark, columns, drums, by("catwalk"))
     if CFG.get("water") is not None:
         for p in by("pit"):
             lv.slab("Water", mat["water"], p.x0, p.y0, p.x1, p.y1, CFG["water"] - 0.02, CFG["water"])
@@ -541,12 +655,15 @@ def main():
 
 def render_views(sc, mk, objs):
     # lighting per theme: Relay a 70s amber sunset, Spindle a dark station lit by neon, Cistern plant fluorescents
-    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4}[NAME])
+    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4, "confetti": 0xF4F0FF}[NAME])
     sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
     sun = bpy.data.lights.new("Sun", "SUN")
     sun.energy = 4.5 if NAME != "spindle" else 2.0
-    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF}[NAME])
+    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF, "confetti": 0xFFF6EA}[NAME])
     sun.angle = math.radians(3)
+    if NAME == "confetti":       # flat, bright mall light: softer sun and shadows, less fill so pastels keep their colour
+        sun.energy, sun.angle = 2.8, math.radians(12)
+        sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.6
     so = bpy.data.objects.new("Sun", sun)
     sc.collection.objects.link(so)
     so.rotation_euler = (math.radians(55), 0, math.radians(-125))
@@ -593,6 +710,7 @@ def render_views(sc, mk, objs):
         "relay": [("ember_deck", (-25.0, 6.5, 4.7), (0, 0, 2.2)), ("dish_pit", (-6.0, 19.5, 1.65), (2.0, 15.5, -0.6))],
         "spindle": [("dock", (-W / 2 + 3, 0.5, 2.7), (0, 0, 0.0)), ("atrium", (-3, 11.0, 4.4), (1.0, 0, -1.5))],
         "cistern": [("intake", (-W / 2 + 4, 1.0, 4.7), (0, 0, 0.5)), ("channel", (-5.0, -8.0, 1.6), (0, 3.0, -0.8))],
+        "confetti": [("stage", (-W / 2 + 3, 1.5, 3.7), (0, 0, 1.2)), ("pink_steps", (-6.0, 12.5, 1.65), (-14.0, 14.0, 1.5))],
     }[NAME]
     cam.data.lens = 22
     for tag, loc, tgt in views:

@@ -6,3 +6,4 @@ node_modules/
 art/blender/source/
 art/renders/
 *.blend1
+__pycache__/

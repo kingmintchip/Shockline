@@ -60,7 +60,8 @@ class Sheet:
         self.top.append(f'<path d="M{X-5:.1f},{Y+4:.1f} L{X:.1f},{Y-6:.1f} L{X+5:.1f},{Y+4:.1f} Z" fill="{team}" stroke="#160c24" stroke-width="1"/>')
     def callout(self, x, z, text, size=12, color='#f2e6cc', anchor='middle'):
         X, Y = self.P(x, z)
-        self.top.append(f'<text x="{X:.1f}" y="{Y:.1f}" fill="{color}" font-size="{size}" text-anchor="{anchor}" font-family="Arial Narrow, Arial" letter-spacing="1" style="paint-order:stroke" stroke="{'#f2e6cc' if color == '#160c24' else '#160c24'}" stroke-width="{2 if color == '#160c24' else 3}">{text.upper()}</text>')
+        dark = color == '#160c24'; halo = '#f2e6cc' if dark else '#160c24'   # outside the f-string for Python 3.11
+        self.top.append(f'<text x="{X:.1f}" y="{Y:.1f}" fill="{color}" font-size="{size}" text-anchor="{anchor}" font-family="Arial Narrow, Arial" letter-spacing="1" style="paint-order:stroke" stroke="{halo}" stroke-width="{2 if dark else 3}">{text.upper()}</text>')
     def sight(self, x0, z0, x1, z1, color='#ff4fd8', label=None):
         A = self.P(x0, z0); B = self.P(x1, z1)
         self.top.append(f'<line x1="{A[0]:.1f}" y1="{A[1]:.1f}" x2="{B[0]:.1f}" y2="{B[1]:.1f}" stroke="{color}" stroke-width="1.5" stroke-dasharray="6 4" opacity=".85"/>')
@@ -226,3 +227,67 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'top', 'wall'], ['rail', 'scatte
     'GUESS: the slow-down water is a test. It must never feel like a punishment for just crossing the map, so the bridges stay quick.'])
 s.save(f'{OUT}/map-cistern.svg')
 print('ok')
+
+# ------------------------------------------------------------------ CONFETTI (Memphis-Milano, added after the mood board)
+s = Sheet(50, 50, 16, 'Map 4: Confetti (FFA and 2v2 to 4v4, Slayer, King of the Hill)', 'A 1980s Memphis fun-plex atrium. Sunken food court, four ziggurats, two balconies. 50 x 50 m. Greybox plan.')
+s.rect(-25, -25, 25, 25, 'floor')
+# sunken food court with the landmark (red ball on a cobalt cone) in the middle, ramps down from all four sides
+s.rect(-6, -6, 6, 6, 'pit')
+s.ramp(-10, -2, -6, 2, 'x-'); s.ramp(6, -2, 10, 2, 'x+'); s.ramp(-2, -10, 2, -6, 'z-'); s.ramp(-2, 6, 2, 10, 'z+')
+s.rect(-1, -1, 1, 1, 'wall')                       # landmark core (pillar)
+for sz in (-1, 1):                                 # rim cover either side of the north and south ramps
+    s.mirror_rect(2.6, sz * 6.4, 5.4, sz * 7.2, 'low')
+# team stages on the west and east walls
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    s.rect(sx * 19, -5, sx * 25, 5, 'high'); s.rect(sx * 19, -5, sx * 19.4, 5, fill=col, stroke='none')
+s.mirror_ramp(-19, -2, -14, 2, 'x-')
+# four ziggurats (2 m tops): a ramp toward the middle lane, a step block on the inner side
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        s.rect(sx * 11, sz * 11, sx * 17, sz * 17, 'high')
+        s.ramp(sx * 13, sz * 6, sx * 15, sz * 11, 'z-' if sz < 0 else 'z+')
+        s.rect(sx * 9.5, sz * 12, sx * 11, sz * 16, 'low')
+# north and south balconies at 3 m, ramps up at both ends, a jump pad in the middle
+for sz in (-1, 1):
+    s.rect(-15, sz * 22.5, 15, sz * 25, 'mid', op=.9)
+    s.ramp(-21, sz * 22.5, -15, sz * 25, 'x+'); s.ramp(15, sz * 22.5, 21, sz * 25, 'x-')
+# arches over the north-south lane (pillars), checker columns at the food-court corners
+for sz in (-1, 1):
+    s.mirror_rect(1.9, sz * 12.4, 3.1, sz * 13.6, 'wall')
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        s.rect(sx * 7.9, sz * 7.9, sx * 9.1, sz * 9.1, 'wall')
+# full-height laminate partitions that cut the long diagonals
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        s.rect(sx * 20, sz * 9, sx * 20.6, sz * 15, 'wall')
+        s.rect(sx * 6, sz * 18, sx * 9, sz * 18.6, 'wall')
+# cover: spheres, cones, vending machines, squiggle tables
+for sx in (-1, 1):
+    for sz in (-1, 1):
+        s.rect(sx * 11.2, sz * 3.6, sx * 12.8, sz * 5.2, 'low')
+        s.rect(sx * 21, sz * 19, sx * 23, sz * 21, 'low')
+        s.rect(sx * 16, sz * 7, sx * 17.6, sz * 8.6, 'low')
+# pickups
+s.pick(0, 3.5, 'scatter'); s.pick(0, -23.75, 'rail'); s.pick(0, 23.75, 'orb')
+s.mpick(-14, -14, 'arc'); s.mpick(-14, 14, 'carb'); s.mpick(-23, 0, 'marks')
+s.mpick(-4, -3.5, 'hp'); s.mpick(-22.5, -20, 'hp'); s.mpick(-22.5, 20, 'hp')
+s.mpick(-2.5, -16, 'gren'); s.mpick(-2.5, 16, 'gren')
+s.mpick(-7, -23.75, 'lift'); s.mpick(-7, 23.75, 'lift')
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    for x, z in ((21.5, -3), (21.5, 3), (23, -12), (23, 12), (12, -20), (12, 20), (16, -1), (8, -13)): s.spawn(sx * x, z, col)
+# callouts
+s.callout(0, 1.7, 'Big Top', 11, '#160c24'); s.callout(0, -4.4, 'Food court', 10)
+s.callout(-14, -10.2, 'Pink Steps', 11, '#ff9ec8'); s.callout(14, -10.2, 'Mint Steps', 11, '#9ee6c8')
+s.callout(14, 18.6, 'Lemon Steps', 11, '#ffe66b'); s.callout(-14, 18.6, 'Sky Steps', 11, '#8fd3f4')
+s.callout(-22, -5.6, 'Ember stage', 11, EMBER); s.callout(22, -5.6, 'Tide stage', 11, TIDE)
+s.callout(0, -21.6, 'North balcony', 10); s.callout(0, 22.2, 'South balcony', 10)
+s.callout(0, -11.3, 'North arch', 10); s.callout(0, 14.9, 'South arch', 10)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Square and symmetric so it plays as FFA as well as teams. Each quarter has its own colour, so every spot has a callout: Pink Steps, Lemon Steps.',
+    'Three heights: the sunken food court (-1.5 m), the floor and ziggurat tops (2 m), and the two balconies (3 m) that hold the Rail and the Orb.',
+    'The Big Top in the food court is the King of the Hill zone. The Scatter sits under it, so the low ground is strong up close and weak from above.',
+    'Partitions and checker columns cut the long diagonals, so the balconies see lanes, not the whole map.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-confetti.svg')
+print('confetti ok')
