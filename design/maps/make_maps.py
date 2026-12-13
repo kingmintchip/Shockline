@@ -345,3 +345,123 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'or
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-halcyon.svg')
 print('halcyon ok')
+
+# ------------------------------------------------------------------ STARLITE MOTOR COURT (Googie, added after the mood board)
+# Point-symmetric like Halcyon. Quake / Skulltag ideas: the round diner is the multi-floor centre room (sunken lounge,
+# diner floor, canopy roofs, the rocket sign's star) with a loop round it through the lot, the lanes and the pool court;
+# each motel wing (base) has three ways in; the Orb sits on the star, reached only by jump pad (the zed trick), and
+# the Rail and Scatter sit in dead-end alleys on the centre line.
+s = Sheet(52, 44, 15, 'Map 6: Starlite Motor Court (4v4, Slayer, King of the Hill)', 'Opening night, 1958. A rocket diner, motel and bowling alley under boomerang canopies. 52 x 44 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+s.rect(-26, -22, 26, 22, 'floor')
+# the diner: a sunken lounge trench (1.5 m) under the rocket sign, ramps down at both ends, booth counters round it
+s.rect(-7, -1.4, 7, 1.4, 'pit')
+rramp(-10, -1.4, -7, 1.4, 'x-')
+s.rect(-0.6, -0.6, 0.6, 0.6, 'wall')                       # rocket pylon, holds up the star
+s.rect(-1.5, -1, 1.5, 1, 'mid')                            # the star platform (3 m), jump pads either side
+s.pick(-0.5, -0.9, 'lift'); s.pick(0.5, 0.9, 'lift')
+rrect(-8, -4.6, -3, -3.8, 'low'); rrect(3, -4.6, 8, -3.8, 'low')
+rrect(-9.5, -6.5, -8.5, -5.5, 'wall'); rrect(8.5, -6.5, 9.5, -5.5, 'wall')   # diner columns
+# motel wings (team bases, 3 m decks): two front ramps and a canopy walkway each
+rrect(-26, -12, -20, 12, 'high')
+s.rect(-20.4, -12, -20, 12, fill=EMBER, stroke='none'); s.rect(20, -12, 20.4, 12, fill=TIDE, stroke='none')
+rramp(-20, -8, -15, -5.5, 'x-'); rramp(-20, 5.5, -15, 8, 'x-')
+rrect(-23, -2.5, -22.4, 2.5, 'low')
+# boomerang canopies (3 m): each leaves one wing, passes the diner and drops by ramp near the other side
+rrect(-20, -12, 6, -10, 'mid', op=.9)
+rramp(6, -12, 12, -10, 'x-')
+rpick(-3, -11, 'lift')
+# the Rail and Scatter alleys: dead ends on the centre line, the canopy looks down into their mouths
+rrect(-2.5, -22, -2, -15, 'wall'); rrect(2, -22, 2.5, -15, 'wall')
+# bowling lanes (north-east, turned twin south-west): a corridor with ball-return dividers, open at both ends
+rrect(6, -16, 20, -15.4, 'wall')
+rrect(8, -19.4, 18, -18.8, 'low')
+# parking lot (north-west, twin south-east): tail-fin cars and atomic pumps break the long diagonals
+rrect(-16, -19, -12, -17.4, 'low'); rrect(-9, -16, -5, -14.4, 'low'); rrect(-13, -14, -12, -13, 'low')
+# pool court in front of each wing: loungers, a partition and the vacancy sign that blocks the base-to-base line
+rrect(13, -8, 17.5, -7.4, 'low'); rrect(13, -4, 17.5, -3.4, 'low')
+rrect(-11.6, 3.5, -11, 9.5, 'wall')
+rrect(-13, -1, -12, 1, 'wall')
+rrect(-17, 2.5, -16, 3.5, 'low')
+# pickups: power weapons on the centre line, the rest in turned pairs
+s.pick(0, 0, 'orb'); s.pick(0, -19.5, 'rail'); s.pick(0, 19.5, 'scatter')
+rpick(-14, -11, 'marks'); rpick(-24, 8, 'carb'); rpick(-10, -17, 'arc')
+rpick(-25, -20, 'hp'); rpick(-5, 6.5, 'hp'); rpick(-22, 15, 'gren')
+for x, z in ((-23.5, -5), (-23.5, 5), (-25, 0), (-25, -17), (-24, 17), (-16, -9.5), (-12, 18), (-18, -2)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 2.3, 'Rocket', 10, '#160c24'); s.callout(-4.5, 0.4, 'Lounge', 10)
+s.callout(-23, -12.8, 'Ember wing', 12, EMBER); s.callout(23, 13.6, 'Tide wing', 12, TIDE)
+s.callout(-8, -12.6, 'North canopy', 10, '#160c24'); s.callout(8, 13.2, 'South canopy', 10, '#160c24')
+s.callout(-11, -20.8, 'Lot', 11); s.callout(11, 21.6, 'Lot', 11)
+s.callout(13, -20.8, 'Lanes', 11); s.callout(-13, 21.6, 'Lanes', 11)
+s.callout(0, -14, 'Rail alley', 10); s.callout(0, 14.6, 'Scatter alley', 10)
+s.callout(14.5, -5.4, 'Pool', 10, '#9fe8ff'); s.callout(-14.5, 6, 'Pool', 10, '#9fe8ff')
+s.callout(-12.5, -1.6, 'Vacancy', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and Ember becomes Tide. The Orb sits dead centre on the rocket sign\'s star; the Rail and Scatter sit on the centre line.',
+    'Quake idea: the diner is one multi-floor room (lounge trench, diner floor, canopies and star at 3 m) with a loop round it: lot, lanes, pool court.',
+    'Each motel wing has three ways in: two front ramps and a canopy walkway. The vacancy sign and pool partition break the base-to-base line.',
+    'The star is reached only by the two jump pads beside the lounge. You fly in full view of both canopies: the zed trick.',
+    'Rail and Scatter sit in dead-end alleys. Fast to grab, easy to get trapped, and the canopy looks straight down into them.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values. Searchlights come with the dressing pass.'])
+s.save(f'{OUT}/map-starlite.svg')
+print('starlite ok')
+
+# ------------------------------------------------------------------ CORALLINE (Nouveau Organic, added after the mood board)
+# Mirror-symmetric (Coral grotto west, Abalone grotto east) so it plays as 2v2 and as FFA. Quake / Skulltag ideas:
+# the kelp atrium is the multi-floor centre room (flooded pit, ring floor, the tower top under the dome) ringed by a
+# porthole tunnel that loops all the way round; the Scatter sits in the slow flooded pit; current tubes (jump pads)
+# are the fast way from the pit to the tower top; Rail and Orb sit in dead-end grottos on the centre line.
+s = Sheet(46, 46, 16, 'Map 7: Coralline (FFA and 2v2, Slayer, King of the Hill)', 'A 1992 undersea resort. Flooded pit, tower top under a stained-glass dome, porthole ring. 46 x 46 m. Greybox plan.')
+s.rect(-23, -23, 23, 23, 'floor')
+# the Pool of Pearls: a flooded pit (1 m, water slows you) with the tower top (2.5 m) over its middle
+s.rect(-7, -7, 7, 7, 'pit')
+s.rect(-3, -2.5, 3, 2.5, 'mid')
+s.pick(0, -2, 'lift'); s.pick(0, 2, 'lift')               # current tubes: pit up to the tower top, one each side
+s.mirror_ramp(-8.5, -1, -3, 1, 'x+')                      # spiral ramps from the ring floor up to the tower top
+for sz in (-1, 1):
+    s.mirror_rect(-9, sz * 8, -8, sz * 9, 'wall')        # bone columns at the pit corners
+    s.rect(-4, sz * 9.3, 4, sz * 10, 'low')               # shell booths on the ring floor
+# atrium walls with two openings a side, so every way into the middle has a twin
+for sz in (-1, 1):
+    for x0, x1 in ((-13, -8), (-4, 4), (8, 13)):
+        s.rect(x0, sz * 13, x1, sz * 13.6, 'wall')
+for x0, x1 in ((-13, -8), (-4, 4), (8, 13)):
+    s.mirror_rect(-13.6, x0, -13, x1, 'wall')
+# Coral (west) and Abalone (east) grottos: spawn rooms open to the ring, low cover inside
+s.mirror_rect(-23, -6.6, -17, -6, 'wall'); s.mirror_rect(-23, 6, -17, 6.6, 'wall')
+s.rect(-23, -6, -22.6, 6, fill=EMBER, stroke='none'); s.rect(22.6, -6, 23, 6, fill=TIDE, stroke='none')
+s.mirror_rect(-21, -1.5, -20.4, 1.5, 'low')
+# Rail and Orb grottos: dead ends on the centre line
+for sz in (-1, 1):
+    s.rect(-2.6, sz * 17, -2, sz * 23, 'wall'); s.rect(2, sz * 17, 2.6, sz * 23, 'wall')
+# porthole ring: benches by the windows, urchin planters and clam fountains break the long curves
+for sz in (-1, 1):
+    s.mirror_rect(-12, sz * 21.8, -7, sz * 22.4, 'low')
+    s.mirror_rect(-10, sz * 16.5, -9, sz * 17.5, 'low')
+    s.mirror_rect(-19, sz * 17, -17, sz * 19, 'low')
+s.mirror_rect(-15.5, -3, -14.5, -1, 'low'); s.mirror_rect(-15.5, 1, -14.5, 3, 'low')
+# pickups
+s.pick(0, 5.5, 'scatter'); s.pick(0, -21, 'rail'); s.pick(0, 21, 'orb'); s.pick(0, 0, 'marks')
+s.mpick(-16, -16, 'arc'); s.mpick(-20, -10, 'carb'); s.mpick(-10, 0, 'hp'); s.mpick(-20, 20, 'hp')
+s.mpick(-11, -11, 'gren')
+for x, z in ((-21, -3), (-21, 3), (-19, 0), (-20, -15), (-20, 15), (-15, -9), (-15, 9), (-10, -20)):
+    s.spawn(x, z, EMBER); s.spawn(-x, z, TIDE)
+# callouts
+s.callout(0, 9, 'Pool of Pearls', 10); s.callout(0, -0.9, 'Tower', 9, '#160c24')
+s.callout(-20, -7.4, 'Coral grotto', 11, EMBER); s.callout(20, -7.4, 'Abalone grotto', 11, TIDE)
+s.callout(0, -16.2, 'Rail grotto', 10); s.callout(0, 16.9, 'Orb grotto', 10)
+s.callout(-18, -21, 'Porthole ring', 10); s.callout(18, 21.6, 'Porthole ring', 10)
+s.callout(-8.5, -10, 'Bones', 9); s.callout(8.5, 10.6, 'Bones', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Mirror-symmetric for 2v2 (Coral grotto west, Abalone east) and square enough for FFA.',
+    'Quake idea: the atrium is one multi-floor room (flooded pit at -1 m, ring floor, tower top at 2.5 m) with the porthole ring looping all the way round it.',
+    'The Scatter sits in the flooded pit. Water halves your speed and muffles the sound, so diving in is a real risk.',
+    'Current tubes (jump pads) shoot you from the pit to the tower top; the spiral ramps are the slow way up.',
+    'Every wall of the atrium has two openings, and the Rail and Orb sit in dead-end grottos on the centre line.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-coralline.svg')
+print('coralline ok')
