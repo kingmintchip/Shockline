@@ -67,6 +67,22 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.15: Gunmetal (Metalheart map, greybox)
+The ninth map, at step 2: the inside of a broadcast server, 2001. Pick **Gunmetal** in the map menu, or open `?map=gunmetal`. Small and vertical on purpose: it plays at any player count.
+- Four floors round the core shaft: the shaft floor (-3 m), the ground ring, galleries and bridges (3 m), upper decks and high bridges (6 m). The spiral climbs ground to gallery to the far upper deck, and a high bridge brings you back across.
+- Point-symmetric: turn it 180 degrees and the Yellow bay (Ember) becomes the Blue bay (Tide).
+- The Orb (taking turns with the Comet Launcher) hangs on a floating platform in the shaft, reached only by the jump pads on the shaft floor. Scatter/Cleaver and the Rail wait on the shaft floor, Marksmen on the high bridges, Arcs on the galleries.
+- Speed lanes on the ground ring and both galleries switch on for 20 s and off for 20 s on match time. While on, they push you along at about double pace (`World.laneAt`), with a swell as they power up.
+- Jump pads can now carry a `rise` (level JSON), so a pad on a low floor throws you high enough for its platform. Only maps with `pad_rise` set use it.
+
+## v0.14: Kosmograd (cosmic modernism map, greybox)
+The eighth map, at step 2: a 1970s space-research campus at winter dusk. Pick **Kosmograd** in the map menu, or open `?map=kosmograd`.
+- The saucer hall is the multi-floor centre room: a 2 m test trench under the saucer, the hall floor, the saucer rim at 3 m and the roof at 6 m. The dish yard (north) and statue court (south) loop all the way round it.
+- Mirror-symmetric for 4v4 and CTF: Red Sun lab (Ember) west, Orbit lab (Tide) east. Each lab has two front ramps and a bridge to the rim; rim columns break the lab-to-lab line.
+- Engine test: every 90 s of match time a siren sounds for 3 s, then the test engine fills the trench with smoke for 10 s. Bots can't see into or through thick smoke (`World.sight`); bullets and blasts still go through. Runs on match time, so every player sees it at the same moment.
+- The Scatter (taking turns with the Ion Cleaver) waits at the bottom of the trench, the Rail on the saucer roof, the Orb (taking turns with the Comet Launcher) on the gantry. The roof and gantry are reached only by jump pads.
+- `build_map.py` gains an `upper` plan level (6 m decks, drawn in the plan's lilac) and jump pads for pad marks drawn on one.
+
 ## v0.13: new modes (Hill Hop, Live Wire, Low Orbit, Grab Bag)
 Pick them in the menu (solo) or the party lobby (host). Every mode has a free-for-all and a team version (**Teams**: Ember vs Tide), and solo now has team games with bots too.
 - **Slayer**: most kills, as before. With Teams on it's Team Slayer.
