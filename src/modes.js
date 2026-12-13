@@ -166,15 +166,52 @@ function hillMesh() {
   g.add(wall, ring, beam); g.userData = { wall, ring, beam };
   return g;
 }
-function coreMesh() {
+// The Live Wire itself: a hot ball in a spinning cage with little bolts crawling over it.
+// Used for the core on the floor, in a carrier's hand and as your first-person view model.
+export function coreModel(scale = 1, light = true) {
   const g = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshBasicMaterial({ color: WIRE.color }));
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 3), new THREE.MeshBasicMaterial({ color: WIRE.color }));
   const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: WIRE.color, wireframe: true, transparent: true, opacity: 0.6 }));
-  const glow = new THREE.PointLight(WIRE.color, 6, 7, 1.6);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), new THREE.MeshBasicMaterial({ color: WIRE.color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const N = 5, SEG = 6; // crawling sparks: N little bolts, rebuilt every frame
+  const sparks = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * SEG * 2 * 3), 3)),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  sparks.frustumCulled = false;
+  g.add(ball, shell, halo, sparks);
+  if (light) { const glow = new THREE.PointLight(WIRE.color, 6, 7, 1.6); g.add(glow); g.userData.glow = glow; }
+  g.scale.setScalar(scale);
+  Object.assign(g.userData, { ball, shell, halo, sparks, N, SEG });
+  return g;
+}
+// Spin the cage and re-draw the sparks. charge 0..1: idle crackle up to a full flare when swinging.
+export function animateCore(g, dt, t, charge = 0.3) {
+  const u = g.userData;
+  u.shell.rotation.y += dt * (2 + charge * 10); u.shell.rotation.x += dt * (1.3 + charge * 6);
+  u.halo.material.opacity = 0.1 + charge * 0.35 + Math.sin(t * 23) * 0.03;
+  u.ball.scale.setScalar(1 + charge * 0.25 + Math.sin(t * 31) * 0.04);
+  if (u.glow) u.glow.intensity = 5 + charge * 14;
+  const pos = u.sparks.geometry.attributes.position, a = pos.array;
+  const reach = 0.5 + charge * 0.6;
+  let k = 0;
+  for (let n = 0; n < u.N; n++) {
+    let x = 0, y = 0, z = 0;
+    const dx = Math.random() * 2 - 1, dy = Math.random() * 2 - 1, dz = Math.random() * 2 - 1, l = Math.hypot(dx, dy, dz) || 1;
+    for (let i = 0; i < u.SEG; i++) {
+      const r = (reach * (i + 1)) / u.SEG;
+      const nx = (dx / l) * r + (Math.random() - 0.5) * 0.18, ny = (dy / l) * r + (Math.random() - 0.5) * 0.18, nz = (dz / l) * r + (Math.random() - 0.5) * 0.18;
+      a[k++] = x; a[k++] = y; a[k++] = z; a[k++] = nx; a[k++] = ny; a[k++] = nz;
+      x = nx; y = ny; z = nz;
+    }
+  }
+  pos.needsUpdate = true;
+  u.sparks.visible = Math.random() < 0.55 + charge * 0.45; // flicker
+}
+function coreMesh() {
+  const g = coreModel(1, true);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 30, 6, 1, true),
     new THREE.MeshBasicMaterial({ color: WIRE.color, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
   beam.position.y = 15;
-  g.add(ball, shell, glow, beam); g.userData = { ball, shell, beam };
+  g.add(beam); g.userData.beam = beam;
   return g;
 }
 // The colour that tells you how the objective is going for you.
@@ -202,15 +239,18 @@ export function updateObjectiveVisuals(dt, focus) {
     u.ring.rotation.z += dt * 0.4;
   } else if (O.kind === 'wire' && O.core) {
     const u = O.core.userData, c = O.carrier;
+    const held = !!c; // a carrier holds the core in hand (drawn by game.js); only the locator beam stays here
+    for (const m of [u.ball, u.shell, u.halo, u.sparks]) m.visible = !held;
+    if (u.glow) u.glow.visible = !held;
     if (c) {
       const m = c.mesh;
-      O.core.position.set(m.position.x, m.position.y + c.height + 0.45, m.position.z);
-      O.core.visible = c !== focus; u.beam.visible = true;
+      O.core.position.set(m.position.x, m.position.y + c.height + 0.2, m.position.z);
+      O.core.visible = c !== focus;
     } else {
       O.core.position.set(O.pos.x, O.pos.y + 0.6 + Math.sin(G.time * 2.5) * 0.12, O.pos.z);
-      O.core.visible = true; u.beam.visible = true;
+      O.core.visible = true;
+      animateCore(O.core, dt, G.time, 0.3);
     }
-    u.shell.rotation.y += dt * 2; u.shell.rotation.x += dt * 1.3;
     const col = stateColor(focus);
     u.shell.material.color.setHex(col); u.beam.material.color.setHex(col);
   }
