@@ -42,23 +42,34 @@ export function makeSky(radius = 300) {
   const geo = new THREE.SphereGeometry(radius, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: new THREE.Vector3(1, 0.12, -0.15).normalize() } },
+    uniforms: {
+      sunDir: { value: new THREE.Vector3(1, 0.12, -0.15).normalize() },
+      zen: { value: new THREE.Color(0.10, 0.05, 0.25) }, mid: { value: new THREE.Color(0.55, 0.18, 0.55) },
+      hor: { value: new THREE.Color(1.0, 0.55, 0.30) }, sunAmt: { value: 1 },
+    },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 sunDir;
+      varying vec3 vDir; uniform vec3 sunDir, zen, mid, hor; uniform float sunAmt;
       void main(){
         float h = vDir.y;
-        vec3 zen = vec3(0.10,0.05,0.25), mid = vec3(0.55,0.18,0.55), hor = vec3(1.0,0.55,0.30), below = vec3(0.12,0.06,0.18);
+        vec3 below = zen * 1.1;
         vec3 col = h > 0.0 ? mix(hor, mix(mid, zen, smoothstep(0.15,0.7,h)), smoothstep(0.0,0.18,h)) : mix(hor*0.6, below, smoothstep(0.0,0.2,-h));
         float s = dot(vDir, sunDir);
         float disc = smoothstep(0.985, 0.988, s);
         float bands = step(0.5, fract((vDir.y - sunDir.y) * 60.0)) + step(sunDir.y + 0.02, vDir.y);
-        col = mix(col, mix(vec3(1.0,0.85,0.35), vec3(1.0,0.35,0.55), smoothstep(0.15,-0.02,vDir.y - sunDir.y + 0.05)), disc * clamp(bands,0.0,1.0));
-        col += vec3(1.0,0.5,0.4) * pow(max(s,0.0), 24.0) * 0.35;
+        col = mix(col, mix(vec3(1.0,0.85,0.35), vec3(1.0,0.35,0.55), smoothstep(0.15,-0.02,vDir.y - sunDir.y + 0.05)), disc * clamp(bands,0.0,1.0) * sunAmt);
+        col += vec3(1.0,0.5,0.4) * pow(max(s,0.0), 24.0) * 0.35 * sunAmt;
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
   return new THREE.Mesh(geo, mat);
+}
+
+// Repaint a sky from makeSky() for a map's look (zenith, middle band, horizon; sunDisc 0 hides the striped sun).
+export function paintSky(sky, look) {
+  const u = sky.material.uniforms, [z, m, h] = look.skyGrad;
+  const raw = THREE.LinearSRGBColorSpace; // the sky shader writes these values as they are
+  u.zen.value.setHex(z, raw); u.mid.value.setHex(m, raw); u.hor.value.setHex(h, raw); u.sunAmt.value = look.sunDisc;
 }
 
 // Weapon pickups and their respawn times (seconds). Power weapons wait longer.
@@ -66,11 +77,15 @@ const PICKUP = {
   Rail: ['weapon', 'rail', 60], Scatter: ['weapon', 'scatter', 45], Orb: ['weapon', 'orb', 60], Marksman: ['weapon', 'marksman', 40],
   Arc: ['weapon', 'arc', 30], Carbine: ['weapon', 'carbine', 25], Health: ['health', null, 30], Grenades: ['grenade', null, 20],
 };
-// Per-map light and sky. Spindle is a roofed station, so it gets interior lamps.
+// Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
+// Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents.
 const LOOK = {
-  relay: { hemi: 1.3, sun: 2.6, fog: [0x6a3a6e, 45, 160], lamps: [] },
-  spindle: { hemi: 1.0, sun: 1.6, fog: [0x2a2440, 40, 140], lamps: [[-20, -9], [0, -9], [20, -9], [-20, 9], [0, 9], [20, 9]] },
-  cistern: { hemi: 1.45, sun: 2.4, fog: [0x7a6a8a, 45, 160], lamps: [] },
+  relay: { hemi: 1.25, sun: 2.8, sky: 0xffd2a8, ground: 0x6a3a22, sunColor: 0xffc080, fog: [0xc07a58, 50, 170], lamps: [],
+    skyGrad: [0x3a1430, 0xc8582e, 0xffb860], sunDisc: 1 },
+  spindle: { hemi: 0.45, sun: 0.5, sky: 0x8a70ff, ground: 0x1a0a2a, sunColor: 0xb8a8ff, fog: [0x0a0814, 30, 120], skyGrad: [0x05030c, 0x2a0a3a, 0x8a1a6a], sunDisc: 0,
+    lamps: [[-20, -9, 0xff5ac8], [0, -9, 0x5ae8ff], [20, -9, 0xff5ac8], [-20, 9, 0x5ae8ff], [0, 9, 0xff5ac8], [20, 9, 0x5ae8ff]] },
+  cistern: { hemi: 1.4, sun: 2.4, sky: 0xeef4f8, ground: 0x5a5650, sunColor: 0xf4f2ea, fog: [0x9aa6ac, 45, 160], lamps: [],
+    skyGrad: [0x6a8098, 0xa8b8c4, 0xe4e6e0], sunDisc: 0 },
 };
 
 export class World {
@@ -79,7 +94,7 @@ export class World {
     this.scene = scene;
     this.name = level.name; this.title = level.title;
     this.size = level.size; this.look = LOOK[level.name] || LOOK.relay;
-    this.boxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
+    this.boxes = []; this.ramps = []; this._rampBoxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
     this._q = [];
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
@@ -93,8 +108,8 @@ export class World {
         this.pickupSpots.push({ kind, weapon, pos, respawn });
       } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push });
     }
-    for (const [x, z] of this.look.lamps) {
-      const l = new THREE.PointLight(0xcfe6ff, 40, 30, 1.6); l.position.set(x, (level.ceiling || 7) - 0.6, z); this.root.add(l);
+    for (const [x, z, col] of this.look.lamps) {
+      const l = new THREE.PointLight(col ?? 0xcfe6ff, 60, 32, 1.6); l.position.set(x, (level.ceiling || 7) - 0.6, z); this.root.add(l);
     }
     this.buildNav();
   }
@@ -110,6 +125,11 @@ export class World {
       const name = o.material.name || '';
       o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
       o.receiveShadow = true;
+      // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
+      // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.
+      if (/M_Team_|M_Grey_Metal|M_Glass|M_Grey_Ramp/.test(name) && !o.material.polygonOffset) {
+        o.material.polygonOffset = true; o.material.polygonOffsetFactor = -1; o.material.polygonOffsetUnits = -4;
+      }
       if (/Grey|Prop/.test(name) && !o.material.map) {
         if (!done.has(o.material)) { const m = o.material.clone(); m.map = tex; done.set(o.material, m); }
         o.material = done.get(o.material);
@@ -140,12 +160,17 @@ export class World {
     const a0 = alongX ? c.x0 : c.z0, a1 = alongX ? c.x1 : c.z1;
     const h0 = alongX ? t0 : t0, h1 = alongX ? t1 : t3; // height at a0 and at a1
     const n = Math.max(1, Math.ceil((hi - lo) / 0.2));
+    // Movement collides with the true slope (see query), so walking a ramp is smooth instead of 0.2 m steps that
+    // jolt the camera and gun. The steps below stay for shots, sight lines and bot navigation.
+    const ramp = { min: new THREE.Vector3(c.x0, c.b, c.z0), max: new THREE.Vector3(c.x1, hi, c.z1), alongX, a0, a1, h0, h1 };
+    this.ramps.push(ramp);
     for (let k = 0; k < n; k++) {
       const s0 = a0 + ((a1 - a0) * k) / n, s1 = a0 + ((a1 - a0) * (k + 1)) / n;
       const top = h0 + ((h1 - h0) * (k + 0.5)) / n;
       const min = alongX ? new THREE.Vector3(s0, c.b, c.z0) : new THREE.Vector3(c.x0, c.b, s0);
       const max = alongX ? new THREE.Vector3(s1, top, c.z1) : new THREE.Vector3(c.x1, top, s1);
-      this.boxes.push(new THREE.Box3(min, max));
+      const box = new THREE.Box3(min, max); box.ramp = ramp;
+      this.boxes.push(box);
     }
   }
 
@@ -167,10 +192,25 @@ export class World {
   }
 
   // ---------- collision queries
+  // A ramp answers as a box whose top is the slope's height under the middle of the query, so anything standing
+  // on it (players, grenades, ragdolls) rises and falls smoothly with the slope.
   query(minx, miny, minz, maxx, maxy, maxz) {
     const out = this._q; out.length = 0;
     for (const b of this.boxes) {
+      if (b.ramp) continue;
       if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+    }
+    let used = 0;
+    for (const r of this.ramps) {
+      if (!(r.max.x > minx && r.min.x < maxx && r.max.y > miny && r.min.y < maxy && r.max.z > minz && r.min.z < maxz)) continue;
+      const a = r.alongX ? (minx + maxx) / 2 : (minz + maxz) / 2;
+      const t = Math.min(1, Math.max(0, (a - r.a0) / (r.a1 - r.a0)));
+      const top = r.h0 + (r.h1 - r.h0) * t;
+      if (top <= miny || r.min.y >= maxy) continue;
+      const box = this._rampBoxes[used] || (this._rampBoxes[used] = new THREE.Box3());
+      used++;
+      box.min.copy(r.min); box.max.set(r.max.x, top, r.max.z);
+      out.push(box);
     }
     return out;
   }

@@ -138,17 +138,19 @@ IDENT_INV = L.PROTO_TO_BL.inverted()
 
 # ------------------------------------------------------------------ textures (art/textures, from make_textures.py)
 TEX_DIR = os.path.join(ROOT, "textures")
-# metres covered by one copy of each texture: keep in step with TILE in make_textures.py
-TILE = {"floor": 4.0, "wall": 4.0, "ramp": 2.0, "catwalk": 2.0, "deck": 4.0, "bunker": 2.0,
-        "cover": 2.0, "pit": 4.0, "metal": 1.0, "ceiling": 4.0}
+# each map has its own retro-future theme; metres covered by one copy of each texture, as (u, v)
+_tiles_json = os.path.join(TEX_DIR, "tiles.json")
+_tiles = json.load(open(_tiles_json)) if os.path.exists(_tiles_json) else {"theme_of_map": {}, "tile": {}}
+THEME = _tiles["theme_of_map"].get(NAME, "")
+TILE = _tiles["tile"].get(THEME, {})
 TEX_OF = {"M_Grey_Floor": "floor", "M_Grey_Pit": "pit", "M_Grey_Cover": "cover", "M_Grey_Wall": "wall",
           "M_Grey_Ramp": "ramp", "M_Grey_Catwalk": "catwalk", "M_Grey_Deck": "deck", "M_Grey_Bunker": "bunker",
           "M_Grey_Metal": "metal", "M_Grey_Ceiling": "ceiling"}
 
 
 def texture(m, key):
-    """Albedo + normal map on a Principled material. The glTF exporter embeds both JPEGs as they are."""
-    alb = os.path.join(TEX_DIR, f"{key}_albedo.jpg")
+    """Albedo + normal (+ emissive) maps on a Principled material. The glTF exporter embeds the JPEGs as they are."""
+    alb = os.path.join(TEX_DIR, f"{THEME}_{key}_albedo.jpg")
     if not os.path.exists(alb):
         return m
     nt = m.node_tree
@@ -160,6 +162,11 @@ def texture(m, key):
     tn.image.colorspace_settings.name = "Non-Color"
     nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
     nt.links.new(tn.outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], b.inputs["Normal"])
+    em = alb.replace("_albedo", "_emissive")
+    if os.path.exists(em):
+        te = nt.nodes.new("ShaderNodeTexImage"); te.image = bpy.data.images.load(em, check_existing=True)
+        nt.links.new(te.outputs["Color"], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 2.0
     return m
 
 
@@ -177,18 +184,18 @@ def box_uvs(ob):
             p.material_index = list(me.materials).index(metal)
     for p in me.polygons:
         mat = me.materials[p.material_index] if me.materials else None
-        tile = TILE.get(TEX_OF.get(mat.name if mat else "", ""), 2.0)
+        tu, tv = TILE.get(TEX_OF.get(mat.name if mat else "", ""), (2.0, 2.0))
         n = p.normal
         ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
         for li in p.loop_indices:
             v = me.vertices[me.loops[li].vertex_index].co
             if az >= ax and az >= ay:
                 u, w = (v.y, v.x) if ax > ay else (v.x, v.y)
-            elif ax >= ay:
-                u, w = v.y, v.z
+            elif ax >= ay:        # sides: u runs to the viewer's right, so numbers and labels never read mirrored
+                u, w = (v.y if n.x > 0 else -v.y), v.z
             else:
-                u, w = v.x, v.z
-            uv.data[li].uv = (u / tile, w / tile)
+                u, w = (-v.x if n.y > 0 else v.x), v.z
+            uv.data[li].uv = (u / tu, w / tv)
 
 
 class Level:
@@ -533,7 +540,8 @@ def main():
 
 
 def render_views(sc, mk, objs):
-    L.setup_render(sc, 1800, 1220, bg=0x9A7FA8 if NAME == "relay" else (0x1A1830 if NAME == "spindle" else 0xA8B8C8))
+    # lighting per theme: Relay a 70s amber sunset, Spindle a dark station lit by neon, Cistern plant fluorescents
+    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4}[NAME])
     sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
     sun = bpy.data.lights.new("Sun", "SUN")
     sun.energy = 4.5 if NAME != "spindle" else 2.0
@@ -545,7 +553,8 @@ def render_views(sc, mk, objs):
     if NAME == "spindle":        # interior lights so the station reads with the ceiling on
         for x in (-20, 0, 20):
             for y in (-10, 10):
-                p = bpy.data.lights.new("Lamp", "POINT"); p.energy = 1200; p.use_shadow = False; p.color = L.hex_rgb(0xCFE6FF)
+                p = bpy.data.lights.new("Lamp", "POINT"); p.energy = 1500; p.use_shadow = False
+                p.color = L.hex_rgb(0xFF5AC8 if (x // 20 + (y > 0)) % 2 else 0x5AE8FF)
                 po = bpy.data.objects.new("Lamp", p); sc.collection.objects.link(po); po.location = (x, y, 6.5)
 
     src = os.path.join(ROOT, "blender", "source", "spaceman_mk2.blend")

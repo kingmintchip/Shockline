@@ -19,6 +19,7 @@ const mods = {
   'shk/mk2': 'src/mk2.js',
   'shk/world': 'src/world.js',
   'shk/bots': 'src/bots.js',
+  'shk/ragdoll': 'src/ragdoll.js',
   'shk/game': 'src/game.js',
 };
 const byFile = Object.fromEntries(Object.entries(mods).map(([k, f]) => [path.basename(f), k]));

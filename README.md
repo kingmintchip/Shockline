@@ -62,6 +62,12 @@ Everything you see now comes from the Blender production assets in `art/`: the s
 - After any Blender change: run the `build_*.py` script (see `art/blender/scripts`), then `node tools/make_assets.mjs`, `node tools/bundle.mjs` (writes `dist/shockline.html`) and `node tools/stamp.js`.
 - Guesses to tune: pad and lift strength, low gravity (0.38x), water slow-down (65%), and pickup respawn times (`src/world.js`, `padStep` in `src/game.js`).
 
+## v0.7: ragdolls, safer spawns, smooth ramps
+- **Ragdoll deaths.** Bodies go limp where they die and keep their momentum, so a player killed mid-jump falls out of the air. Grenades and Bounce Orb bursts throw bodies, and a killing shot or melee knocks the body away from the killer (Scatter, Rail and melee hit hardest). It's cosmetic: every screen runs its own ragdoll, host and clients alike, so nothing extra goes over the network. Code: `src/ragdoll.js` (a 13-point Verlet skeleton that collides with the map).
+- **Safer spawns.** Every spawn point gets a score: the closest enemy's distance counts most, an enemy within 11 m rules a point out, enemies who could see you appear count against it, and nobody spawns on top of anyone, on a point used in the last 5 s, or next to a live grenade. Near-equal points are picked at random. In Team Slayer, if the enemy is camping all of your side's spawns, the rest of the map is used. Tuning: `SPAWN` in `src/game.js`.
+- **Smooth ramps.** Ramps used to be 0.2 m stairs for movement, so walking up or down one bounced the camera and the gun. Movement now follows the real slope (`World.query`); shots, sight lines and bot paths still use the stairs.
+- **Less flicker.** Team trims, rails, ramps and windows that sit exactly on another surface are nudged forward so they stop flickering through it. Shadows got a normal bias to stop striped acne on slanted faces. Shaders and textures load when the map and match start, instead of the first time each one comes into view (those first looks caused hitches, worst in Chrome on Windows).
+
 ## v0.2: weapon and melee feel
 Each gun now has its own layered synth sound (crack, sub-bass body, arena reverb tail, mechanical signature), camera kick that springs back, view-model recoil, FOV punch, muzzle flash and tracer style. Signatures: the pistol slide, the carbine burst rattle, the arc spin-up whine and lightning, the scatter pump rack, and the rail thunder beam with recharge whine. Melee has a wind-up, a bash, a freeze-frame on hit and a heavier hit from behind. Feel numbers are in each weapon's `feel` block in `src/config.js`.
 
