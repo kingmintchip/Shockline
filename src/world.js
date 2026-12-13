@@ -94,7 +94,7 @@ export class World {
     this.scene = scene;
     this.name = level.name; this.title = level.title;
     this.size = level.size; this.look = LOOK[level.name] || LOOK.relay;
-    this.boxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
+    this.boxes = []; this.ramps = []; this._rampBoxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
     this._q = [];
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
@@ -125,6 +125,11 @@ export class World {
       const name = o.material.name || '';
       o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
       o.receiveShadow = true;
+      // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
+      // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.
+      if (/M_Team_|M_Grey_Metal|M_Glass|M_Grey_Ramp/.test(name) && !o.material.polygonOffset) {
+        o.material.polygonOffset = true; o.material.polygonOffsetFactor = -1; o.material.polygonOffsetUnits = -4;
+      }
       if (/Grey|Prop/.test(name) && !o.material.map) {
         if (!done.has(o.material)) { const m = o.material.clone(); m.map = tex; done.set(o.material, m); }
         o.material = done.get(o.material);
@@ -155,12 +160,17 @@ export class World {
     const a0 = alongX ? c.x0 : c.z0, a1 = alongX ? c.x1 : c.z1;
     const h0 = alongX ? t0 : t0, h1 = alongX ? t1 : t3; // height at a0 and at a1
     const n = Math.max(1, Math.ceil((hi - lo) / 0.2));
+    // Movement collides with the true slope (see query), so walking a ramp is smooth instead of 0.2 m steps that
+    // jolt the camera and gun. The steps below stay for shots, sight lines and bot navigation.
+    const ramp = { min: new THREE.Vector3(c.x0, c.b, c.z0), max: new THREE.Vector3(c.x1, hi, c.z1), alongX, a0, a1, h0, h1 };
+    this.ramps.push(ramp);
     for (let k = 0; k < n; k++) {
       const s0 = a0 + ((a1 - a0) * k) / n, s1 = a0 + ((a1 - a0) * (k + 1)) / n;
       const top = h0 + ((h1 - h0) * (k + 0.5)) / n;
       const min = alongX ? new THREE.Vector3(s0, c.b, c.z0) : new THREE.Vector3(c.x0, c.b, s0);
       const max = alongX ? new THREE.Vector3(s1, top, c.z1) : new THREE.Vector3(c.x1, top, s1);
-      this.boxes.push(new THREE.Box3(min, max));
+      const box = new THREE.Box3(min, max); box.ramp = ramp;
+      this.boxes.push(box);
     }
   }
 
@@ -182,10 +192,25 @@ export class World {
   }
 
   // ---------- collision queries
+  // A ramp answers as a box whose top is the slope's height under the middle of the query, so anything standing
+  // on it (players, grenades, ragdolls) rises and falls smoothly with the slope.
   query(minx, miny, minz, maxx, maxy, maxz) {
     const out = this._q; out.length = 0;
     for (const b of this.boxes) {
+      if (b.ramp) continue;
       if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+    }
+    let used = 0;
+    for (const r of this.ramps) {
+      if (!(r.max.x > minx && r.min.x < maxx && r.max.y > miny && r.min.y < maxy && r.max.z > minz && r.min.z < maxz)) continue;
+      const a = r.alongX ? (minx + maxx) / 2 : (minz + maxz) / 2;
+      const t = Math.min(1, Math.max(0, (a - r.a0) / (r.a1 - r.a0)));
+      const top = r.h0 + (r.h1 - r.h0) * t;
+      if (top <= miny || r.min.y >= maxy) continue;
+      const box = this._rampBoxes[used] || (this._rampBoxes[used] = new THREE.Box3());
+      used++;
+      box.min.copy(r.min); box.max.set(r.max.x, top, r.max.z);
+      out.push(box);
     }
     return out;
   }

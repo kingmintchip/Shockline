@@ -82224,7 +82224,7 @@ export class World {
     this.scene = scene;
     this.name = level.name; this.title = level.title;
     this.size = level.size; this.look = LOOK[level.name] || LOOK.relay;
-    this.boxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
+    this.boxes = []; this.ramps = []; this._rampBoxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
     this._q = [];
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
@@ -82255,6 +82255,11 @@ export class World {
       const name = o.material.name || '';
       o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
       o.receiveShadow = true;
+      // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
+      // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.
+      if (/M_Team_|M_Grey_Metal|M_Glass|M_Grey_Ramp/.test(name) && !o.material.polygonOffset) {
+        o.material.polygonOffset = true; o.material.polygonOffsetFactor = -1; o.material.polygonOffsetUnits = -4;
+      }
       if (/Grey|Prop/.test(name) && !o.material.map) {
         if (!done.has(o.material)) { const m = o.material.clone(); m.map = tex; done.set(o.material, m); }
         o.material = done.get(o.material);
@@ -82285,12 +82290,17 @@ export class World {
     const a0 = alongX ? c.x0 : c.z0, a1 = alongX ? c.x1 : c.z1;
     const h0 = alongX ? t0 : t0, h1 = alongX ? t1 : t3; // height at a0 and at a1
     const n = Math.max(1, Math.ceil((hi - lo) / 0.2));
+    // Movement collides with the true slope (see query), so walking a ramp is smooth instead of 0.2 m steps that
+    // jolt the camera and gun. The steps below stay for shots, sight lines and bot navigation.
+    const ramp = { min: new THREE.Vector3(c.x0, c.b, c.z0), max: new THREE.Vector3(c.x1, hi, c.z1), alongX, a0, a1, h0, h1 };
+    this.ramps.push(ramp);
     for (let k = 0; k < n; k++) {
       const s0 = a0 + ((a1 - a0) * k) / n, s1 = a0 + ((a1 - a0) * (k + 1)) / n;
       const top = h0 + ((h1 - h0) * (k + 0.5)) / n;
       const min = alongX ? new THREE.Vector3(s0, c.b, c.z0) : new THREE.Vector3(c.x0, c.b, s0);
       const max = alongX ? new THREE.Vector3(s1, top, c.z1) : new THREE.Vector3(c.x1, top, s1);
-      this.boxes.push(new THREE.Box3(min, max));
+      const box = new THREE.Box3(min, max); box.ramp = ramp;
+      this.boxes.push(box);
     }
   }
 
@@ -82312,10 +82322,25 @@ export class World {
   }
 
   // ---------- collision queries
+  // A ramp answers as a box whose top is the slope's height under the middle of the query, so anything standing
+  // on it (players, grenades, ragdolls) rises and falls smoothly with the slope.
   query(minx, miny, minz, maxx, maxy, maxz) {
     const out = this._q; out.length = 0;
     for (const b of this.boxes) {
+      if (b.ramp) continue;
       if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+    }
+    let used = 0;
+    for (const r of this.ramps) {
+      if (!(r.max.x > minx && r.min.x < maxx && r.max.y > miny && r.min.y < maxy && r.max.z > minz && r.min.z < maxz)) continue;
+      const a = r.alongX ? (minx + maxx) / 2 : (minz + maxz) / 2;
+      const t = Math.min(1, Math.max(0, (a - r.a0) / (r.a1 - r.a0)));
+      const top = r.h0 + (r.h1 - r.h0) * t;
+      if (top <= miny || r.min.y >= maxy) continue;
+      const box = this._rampBoxes[used] || (this._rampBoxes[used] = new THREE.Box3());
+      used++;
+      box.min.copy(r.min); box.max.set(r.max.x, top, r.max.z);
+      out.push(box);
     }
     return out;
   }
@@ -82437,12 +82462,178 @@ export class World {
   }
 }
 </script>
+<script type="text/plain" data-module="shk/ragdoll">// Cosmetic ragdolls for Spaceman Mk2. Purely visual and run on every screen (host and clients alike), so it never
+// touches game state or the network. A small Verlet skeleton (13 points held together by distance rules) falls under
+// the map's gravity, collides with the level boxes, and drives the model's existing body groups (legs, torso, head, arms).
+import * as THREE from 'three';
+
+const V3 = THREE.Vector3;
+const DOWN = new V3(0, -1, 0), UP = new V3(0, 1, 0);
+const tA = new V3(), tB = new V3(), tC = new V3(), tM = new THREE.Matrix4(), tQ = new THREE.Quaternion(), tQi = new THREE.Quaternion();
+
+// point names
+const PELVIS = 0, NECK = 1, SL = 2, SR = 3, TL = 4, TR = 5, HEAD = 6, EL = 7, ER = 8, HL = 9, HR = 10, FL = 11, FR = 12;
+const RADIUS = [0.16, 0.16, 0.12, 0.12, 0.12, 0.12, 0.16, 0.08, 0.08, 0.08, 0.08, 0.1, 0.1];
+
+// Remember the standing pose of every group once, so a respawn puts the body back exactly.
+function rest(u) {
+  if (u.rest) return u.rest;
+  const groups = [u.torso, u.head, u.legL, u.legR, ...u.arms, ...u.arms.map((a) => a.userData.fore)];
+  u.rest = groups.map((g) => [g, g.position.clone(), g.quaternion.clone()]);
+  return u.rest;
+}
+
+export function restorePose(mesh) {
+  const u = mesh.userData;
+  if (!u.rest) return;
+  for (const [g, p, q] of u.rest) { g.position.copy(p); g.quaternion.copy(q); }
+  if (u.gunHold) u.gunHold.visible = true;
+}
+
+// mesh: the spaceman, already placed where the player died. vel: the player's velocity at death.
+// pushes: [{ from: Vector3, strength, up, radius }] for blasts, and { dir, strength } style kicks for the killing shot.
+export function startRagdoll(mesh, vel, pushes = []) {
+  const u = mesh.userData;
+  rest(u);
+  mesh.updateMatrixWorld(true);
+  const w = (obj, x = 0, y = 0, z = 0) => obj.localToWorld(new V3(x, y, z));
+  const [armL, armR] = u.arms;
+  const footY = -u.legL.position.y + 0.08;
+  const p = [
+    w(u.torso), w(u.head), w(armL), w(armR), w(u.legL), w(u.legR),
+    w(u.head, 0, 0.3, 0),
+    w(armL.userData.fore), w(armR.userData.fore),
+    w(armL.userData.fore, 0, -armL.userData.L2, 0), w(armR.userData.fore, 0, -armR.userData.L2, 0),
+    w(u.legL, 0, footY, 0), w(u.legR, 0, footY, 0),
+  ];
+  const prev = p.map((q) => q.clone());
+  const rules = []; // [a, b, length, kind] kind 0 = exact, 1 = minimum only
+  const link = (a, b, kind = 0, scale = 1) => rules.push([a, b, p[a].distanceTo(p[b]) * scale, kind]);
+  const core = [PELVIS, NECK, SL, SR, TL, TR];
+  for (let i = 0; i < core.length; i++) for (let j = i + 1; j < core.length; j++) link(core[i], core[j]); // rigid torso
+  link(NECK, HEAD); link(SL, HEAD, 1, 0.9); link(SR, HEAD, 1, 0.9); link(PELVIS, HEAD, 1, 0.95);
+  link(SL, EL); link(EL, HL); link(SR, ER); link(ER, HR);
+  rules.push([SL, HL, (armL.userData.L1 + armL.userData.L2) * 0.55, 1], [SR, HR, (armR.userData.L1 + armR.userData.L2) * 0.55, 1]);
+  link(TL, FL); link(TR, FR); link(PELVIS, FL, 1, 0.92); link(PELVIS, FR, 1, 0.92);
+  link(NECK, FL, 1, 0.7); link(NECK, FR, 1, 0.7); link(FL, FR, 1, 0.5);
+  link(HL, PELVIS, 1, 0.35); link(HR, PELVIS, 1, 0.35);
+
+  // starting velocity: what the body was already doing, plus blasts and the killing shot
+  const dt0 = 1 / 60;
+  const v = p.map(() => vel.clone());
+  for (const k of pushes) {
+    if (k.from) {
+      const center = tC.copy(p[PELVIS]);
+      const d = center.distanceTo(k.from), f = Math.max(0, 1 - d / k.radius);
+      if (f <= 0) continue;
+      p.forEach((q, i) => {
+        const dir = tA.subVectors(q, k.from); dir.y = Math.max(dir.y, 0.15); dir.normalize();
+        const s = k.strength * f * (0.75 + Math.random() * 0.5);
+        v[i].addScaledVector(dir, s); v[i].y += k.up * f;
+      });
+    } else if (k.dir) {
+      // a shot or melee knocks the upper body more than the feet, so the body topples away from the killer
+      p.forEach((q, i) => {
+        const h = THREE.MathUtils.clamp((q.y - p[FL].y) / 1.6, 0, 1);
+        v[i].addScaledVector(k.dir, k.strength * (0.3 + h));
+      });
+    }
+  }
+  p.forEach((q, i) => prev[i].copy(q).addScaledVector(v[i], -dt0));
+  u.gunHold.visible = false;
+  mesh.scale.set(1, 1, 1);
+  return { p, prev, rules, touch: new Uint8Array(p.length), still: 0, asleep: false, center: p[PELVIS] };
+}
+
+function collide(q, r, world) {
+  const hits = world.query(q.x - r, q.y - r, q.z - r, q.x + r, q.y + r, q.z + r);
+  let floor = false;
+  for (const b of hits) {
+    // push out along the shallowest axis
+    const dx1 = b.max.x - (q.x - r), dx2 = (q.x + r) - b.min.x;
+    const dy1 = b.max.y - (q.y - r), dy2 = (q.y + r) - b.min.y;
+    const dz1 = b.max.z - (q.z - r), dz2 = (q.z + r) - b.min.z;
+    const m = Math.min(dx1, dx2, dy1, dy2, dz1, dz2);
+    if (m <= 0) continue;
+    if (m === dy1) { q.y += dy1; floor = true; } else if (m === dy2) q.y -= dy2;
+    else if (m === dx1) q.x += dx1; else if (m === dx2) q.x -= dx2;
+    else if (m === dz1) q.z += dz1; else q.z -= dz2;
+  }
+  return floor;
+}
+
+// Advance the skeleton and pose the model. world: { query, gravityScale, inWater }
+export function stepRagdoll(rd, mesh, world, gravity, dt) {
+  if (!rd.asleep) {
+    const sub = 2, h = Math.min(dt, 1 / 30) / sub;
+    for (let s = 0; s < sub; s++) {
+      let moved = 0;
+      for (let i = 0; i < rd.p.length; i++) {
+        const q = rd.p[i], o = rd.prev[i];
+        const g = gravity * world.gravityScale(q) * h * h;
+        const damp = world.inWater(q) ? 0.9 : 0.995;
+        tA.subVectors(q, o).multiplyScalar(damp);
+        o.copy(q);
+        q.add(tA); q.y -= g;
+        moved = Math.max(moved, tA.lengthSq());
+      }
+      for (let it = 0; it < 8; it++) {
+        for (const [a, b, len, kind] of rd.rules) {
+          const A = rd.p[a], B = rd.p[b];
+          tA.subVectors(B, A);
+          const d = tA.length() || 1e-6;
+          if (kind === 1 && d >= len) continue;
+          tA.multiplyScalar((d - len) / d * 0.5);
+          A.add(tA); B.sub(tA);
+        }
+        for (let i = 0; i < rd.p.length; i++) if (collide(rd.p[i], RADIUS[i], world)) rd.touch[i] = 1;
+      }
+      // ground friction: a point resting on the floor keeps only part of its sliding speed
+      for (let i = 0; i < rd.p.length; i++) {
+        if (!rd.touch[i]) continue;
+        rd.touch[i] = 0;
+        const q = rd.p[i], o = rd.prev[i];
+        o.x = q.x + (o.x - q.x) * 0.6; o.z = q.z + (o.z - q.z) * 0.6;
+      }
+      rd.still = moved < 4e-6 ? rd.still + h : 0;
+    }
+    if (rd.still > 0.6 || rd.p[PELVIS].y < -40) rd.asleep = true;
+  }
+  pose(rd, mesh);
+}
+
+function pose(rd, mesh) {
+  const u = mesh.userData, P = rd.p;
+  // torso frame from the rigid core
+  const up = tA.subVectors(P[NECK], P[PELVIS]).normalize();
+  const right = tB.subVectors(P[SR], P[SL]);
+  right.addScaledVector(up, -right.dot(up)).normalize();
+  const back = tC.crossVectors(right, up);
+  tM.makeBasis(right, up, back);
+  tQ.setFromRotationMatrix(tM);
+  tQi.copy(tQ).invert();
+  const restTorso = u.rest[0][1];
+  mesh.quaternion.copy(tQ);
+  mesh.position.copy(restTorso).applyQuaternion(tQ).negate().add(P[PELVIS]);
+  u.torso.position.copy(restTorso); u.torso.quaternion.identity();
+  const local = (a, b) => tA.subVectors(P[b], P[a]).applyQuaternion(tQi).normalize();
+  u.head.quaternion.setFromUnitVectors(UP, local(NECK, HEAD));
+  u.legL.quaternion.setFromUnitVectors(DOWN, local(TL, FL));
+  u.legR.quaternion.setFromUnitVectors(DOWN, local(TR, FR));
+  for (const [arm, s, e, hnd] of [[u.arms[0], SL, EL, HL], [u.arms[1], SR, ER, HR]]) {
+    arm.quaternion.setFromUnitVectors(DOWN, local(s, e));
+    const qF = new THREE.Quaternion().setFromUnitVectors(DOWN, local(e, hnd));
+    arm.userData.fore.quaternion.copy(arm.quaternion).invert().multiply(qF);
+  }
+}
+</script>
 <script type="text/plain" data-module="shk/game">// SHOCKLINE (working title) - web feel-test.
 import * as THREE from 'three';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from 'shk/config';
 import { World, makeSky, paintSky } from 'shk/world';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from 'shk/mk2';
 import { instance } from 'shk/glb';
+import { startRagdoll, stepRagdoll, restorePose } from 'shk/ragdoll';
 import { LEVELS } from 'shk/assets_data';
 import { Sfx } from 'shk/audio';
 import { HostNet, ClientNet, makeCode, cleanCode } from 'shk/net';
@@ -82514,6 +82705,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 35, bottom: -35, near: 1, far: 120 });
 sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.03; // stops shadow acne (striped, crawling patterns) on ramps and slanted faces
 scene.add(sun);
 const boomLight = new THREE.PointLight(0xffa040, 0, 18, 1.5);
 const muzzleLight = new THREE.PointLight(0xffa040, 0, 9, 1.6);
@@ -82559,6 +82751,24 @@ function loadMap(name) {
   hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); sun.color.setHex(L.sunColor); paintSky(sky, L);
   scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
   window.__world = world;
+  warmGpu();
+}
+// Compile every shader and upload every texture up front. Otherwise the browser does it the first time each surface,
+// gun or effect comes into view, and each one costs a visible hitch mid-match (worst on Windows, where Chrome
+// translates shaders to Direct3D).
+function warmGpu() {
+  const seen = new Set();
+  const up = (t) => {
+    if (!t || seen.has(t)) return; seen.add(t);
+    const img = t.image;
+    if (img && img.complete === false) img.addEventListener('load', () => renderer.initTexture(t), { once: true });
+    else renderer.initTexture(t);
+  };
+  for (const root of [scene, vmScene]) root.traverse((o) => {
+    if (!o.material) return;
+    for (const m of [].concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) up(m[k]);
+  });
+  try { renderer.compile(scene, camera); renderer.compile(vmScene, vmCamera); } catch (err) { console.warn('shader warm-up skipped', err); }
 }
 if (params.get('map')) settings.map = params.get('map');
 loadMap(settings.map);
@@ -82696,7 +82906,7 @@ const makeWeapon = (id) => ({ def: WEAPONS[id], mag: WEAPONS[id].mag, reserve: W
 const G = {
   state: 'menu', time: 0, matchTime: 0, entities: [], player: null, focus: null,
   pickups: [], grenades: [], orbs: [], fx: [], shake: 0, zoomed: false, feed: [], multi: { count: 0, until: 0 },
-  usingPad: false, lastBeep: 0,
+  usingPad: false, lastBeep: 0, blasts: [],
   // multiplayer: net = null (solo) or { role: 'host' | 'client', ... }
   net: null, smooth: new V3(), mode: 'ffa', teamScore: [0, 0], events: [], hist: [], nextObj: 1, rewindTo: null, cosmetic: false, replaying: false,
   kickP: 0, kickY: 0, kickRecover: 10, roll: 0, fovPunch: 0, vmKick: 0, vmRot: 0, pumpT: 9, meleeT: 9, hitStop: 0,
@@ -82720,7 +82930,9 @@ function moveEntity(e, dt) {
       top = Math.max(top, b.max.y);
       face = d > 0 ? Math.min(face, b.min[axis]) : Math.max(face, b.max[axis]);
     }
-    if (wasGround && top - p.y <= T.stepHeight && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R).length) {
+    // Step up onto anything low. A falling player can also land on a low edge or a ramp mid-move instead of
+    // losing all forward speed against it.
+    if ((wasGround ? top - p.y <= T.stepHeight : e.vel.y <= 0 && top - p.y <= 0.3) && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R).length) {
       e.viewOffset -= top - p.y; p.y = top; continue;
     }
     p[axis] = d > 0 ? face - R - 0.001 : face + R + 0.001;
@@ -82868,6 +83080,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
   } else { victim.kills = Math.max(0, victim.kills - 1); }
   const killer = attacker && attacker !== victim ? attacker.name : null;
   addFeed(killer, victim.name, weaponLabel, head);
+  noteKill(victim, attacker !== victim ? attacker : null, weaponLabel);
   emit({ e: 'feed', k: killer, v: victim.name, w: weaponLabel, h: head ? 1 : 0, p: v3a(victim.pos), id: victim.id });
   sfx.play('death', victim === G.player ? 0.8 : volAt(victim.pos) * 0.6);
   // drop the weapon in hand with its ammo
@@ -82877,6 +83090,12 @@ function killEntity(victim, attacker, weaponLabel, head) {
   }
   if (victim === G.player) { G.zoomed = false; }
   if (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit) endMatch();
+}
+// Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
+const KICK = { 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
+function noteKill(victim, attacker, label) {
+  if (!victim) return;
+  victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6 };
 }
 function killConfirm(victimName) {
   sfx.play('kill', 0.8);
@@ -83152,6 +83371,7 @@ function orbBurst(o) {
   }
 }
 function orbBurstFx(c) {
+  G.blasts.push({ from: c.clone(), time: G.time, strength: 4, up: 2, radius: 4.5 });
   sfx.play('explosion', volAt(c)); sfx.play('shieldPop', volAt(c) * 0.8);
   boomLight.position.copy(c); boomLight.color.setHex(0x3ff6ff); boomLight.intensity = 50;
   burst(c.x, c.y, c.z, 0x7ff6ff, 28, 8);
@@ -83198,6 +83418,7 @@ function explode(g) {
   }
 }
 function explodeFx(c) {
+  G.blasts.push({ from: c.clone(), time: G.time, strength: 6, up: 3, radius: T.grenadeRadius + 1 });
   sfx.play('explosion', volAt(c) * 1.2);
   boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = 60;
   burst(c.x, c.y, c.z, 0xffa040, 30, 9);
@@ -83332,17 +83553,46 @@ function swapFor(e, p, slot) {
 }
 
 // ---------------------------------------------------------------- entity update
-function spawnEntity(e) {
-  let best = [], others = G.entities.filter((o) => foes(e, o) && o.alive);
-  const side = TEAM_NAMES[e.team];
-  const spawns = G.mode === 'team' && world.spawns.some((s) => s.team === side) ? world.spawns.filter((s) => s.team === side) : world.spawns;
-  for (const s of spawns) {
-    let md = 999;
-    for (const o of others) md = Math.min(md, o.pos.distanceTo(s.pos));
-    best.push({ s, md });
+// Spawn choice: score every spawn point and take the safest, with a little randomness among near-equals.
+// Enemies who are close or can see the point count heavily against it; anyone standing right on it, a point someone
+// just used, or a live grenade nearby rule it out. In Team Slayer, being near (not on top of) teammates is a small plus.
+const SPAWN = { danger: 11, sight: 35, crowd: 4, reuse: 5, tie: 5 };
+function spawnScore(e, s, team) {
+  const eye = tA.set(s.pos.x, s.pos.y + 1.5, s.pos.z);
+  let nearest = 60, seen = 0, score = 0;
+  for (const o of G.entities) {
+    if (o === e || !o.alive) continue;
+    const d = o.pos.distanceTo(s.pos);
+    if (d < SPAWN.crowd) score -= 150; // never on top of anyone, friend or foe
+    if (!foes(e, o)) { if (team && d < 14) score += 3; continue; }
+    nearest = Math.min(nearest, d);
+    if (d < SPAWN.sight && world.los(tB.set(o.pos.x, o.pos.y + 1.5, o.pos.z), eye)) seen += 1 - d / (SPAWN.sight * 1.3);
   }
-  best.sort((a, b) => b.md - a.md);
-  const s = best[Math.floor(Math.random() * Math.min(3, best.length))].s;
+  score += 2.5 * Math.min(nearest, 30);           // the further the closest enemy, the better
+  if (nearest < SPAWN.danger) score -= 120;        // an enemy right there rules it out
+  score -= 22 * Math.min(seen, 2.5);               // enemies who would see you appear
+  for (const g of G.grenades) if (g.pos.distanceTo(s.pos) < T.grenadeRadius + 2) score -= 100;
+  if (s.usedAt !== undefined && G.time >= s.usedAt && G.time - s.usedAt < SPAWN.reuse) score -= 60 * (1 - (G.time - s.usedAt) / SPAWN.reuse);
+  return score;
+}
+function pickSpawn(e) {
+  const team = G.mode === 'team';
+  const side = TEAM_NAMES[e.team];
+  const own = team ? world.spawns.filter((s) => s.team === side) : [];
+  const rank = (list) => list.map((s) => ({ s, v: spawnScore(e, s, team) + rand(0, 3) })).sort((a, b) => b.v - a.v);
+  let ranked = rank(own.length ? own : world.spawns);
+  // in Team Slayer, if the enemy has pushed onto every one of our spawns, fall back to the whole map
+  if (team && own.length && ranked[0].v < 0) {
+    const all = rank(world.spawns);
+    if (all[0].v > ranked[0].v + 20) ranked = all;
+  }
+  const near = ranked.filter((r) => r.v >= ranked[0].v - SPAWN.tie);
+  const s = near[Math.floor(Math.random() * near.length)].s;
+  s.usedAt = G.time;
+  return s;
+}
+function spawnEntity(e) {
+  const s = pickSpawn(e);
   e.pos.copy(s.pos); e.vel.set(0, 0, 0); e.yaw = s.yaw; e.pitch = 0;
   e.alive = true; e.shield = T.maxShield; e.health = T.maxHealth; e.charging = false;
   e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.cur = 0; e.grenades = T.grenadeStart;
@@ -83825,11 +84075,12 @@ function updateMeshes(dt) {
     const m = e.mesh, u = m.userData;
     if (!e.weapon) continue;
     if (!e.alive) {
-      const k = clamp((G.time - (e.deathTime || 0)) / 0.5, 0, 1);
-      m.rotation.x = k * -Math.PI / 2; m.position.y = e.pos.y + k * 0.2;
+      if (!e.rag) e.rag = beginRagdoll(e);
+      else stepRagdoll(e.rag, m, world, T.gravity, dt);
       m.visible = G.time - e.deathTime < T.respawnTime - 0.3;
       continue;
     }
+    if (e.rag) { restorePose(m); e.rag = null; }
     m.visible = e !== G.focus;
     m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
     m.scale.y = e.crouch ? 0.7 : 1;
@@ -83848,6 +84099,23 @@ function updateMeshes(dt) {
   }
 }
 
+// The body goes limp where it died, carrying its momentum, thrown by any blast from the last moment and
+// knocked away from the killer. Cosmetic only: each screen runs its own.
+function beginRagdoll(e) {
+  const m = e.mesh;
+  m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0); m.scale.set(1, 1, 1);
+  G.blasts = G.blasts.filter((b) => G.time - b.time < 0.6);
+  const pushes = G.blasts.slice();
+  const kk = e.killKick;
+  if (kk && G.time - kk.time < 0.6 && kk.from) {
+    const dir = new V3().subVectors(e.pos, kk.from).setY(0);
+    if (dir.lengthSq() > 1e-4) pushes.push({ dir: dir.normalize().setY(0.25), strength: kk.strength });
+  }
+  const vel = e.vel.clone();
+  if (vel.lengthSq() > 900) vel.setLength(30);
+  return startRagdoll(m, vel, pushes);
+}
+
 function updateCamera(dt) {
   const f = G.focus;
   G.shake = Math.max(0, G.shake - dt * 0.8);
@@ -83864,8 +84132,9 @@ function updateCamera(dt) {
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   } else {
     const k = clamp((G.time - f.deathTime) / 1.2, 0, 1);
-    camera.position.set(f.pos.x + Math.sin(G.time * 0.3) * 4 * k, f.pos.y + 1.6 + k * 3.5, f.pos.z + Math.cos(G.time * 0.3) * 4 * k);
-    camera.lookAt(f.pos.x, f.pos.y + 0.5, f.pos.z);
+    const c = f.rag ? f.rag.center : tA.copy(f.pos).setY(f.pos.y + 0.5); // follow the body as it falls
+    camera.position.set(c.x + Math.sin(G.time * 0.3) * 4 * k, c.y + 1.1 + k * 3.5, c.z + Math.cos(G.time * 0.3) * 4 * k);
+    camera.lookAt(c.x, c.y, c.z);
     if (camera.fov !== settings.fov) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
   }
 }
@@ -83892,6 +84161,7 @@ function beginPlay() {
   G.state = 'playing';
   for (const id of ['menu', 'results', 'lobby']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden');
+  warmGpu(); // the players and their guns are in the scene now
 }
 
 function startMatch() { // solo against bots
@@ -84341,7 +84611,7 @@ function clientEvent(ev) {
     case 'dmg': flash(ev.sh ? 'shield-flash' : 'vignette', ev.sh ? 0.5 : 0.7); G.zoomed = false; G.shake = Math.max(G.shake, 0.06); break;
     case 'pop': { const c = at(ev.p); burst(c.x, c.y + 1.2, c.z, 0x8ff8ff, 22, 5); sfx.play('shieldPop', ev.id === me ? 1 : volAt(c) * 0.8); break; }
     case 'kill': killConfirm(ev.v); break;
-    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
+    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
     case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p)); break;
