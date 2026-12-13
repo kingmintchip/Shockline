@@ -52,7 +52,8 @@ Everything you see now comes from the Blender production assets in `art/`: the s
 - Jump pads throw you onto the catwalk beside them. Lifts throw you straight up; step off and back on to ride one again.
 - Team Slayer uses the decided teams, **Ember** (orange) vs **Tide** (blue), and each team spawns on its own side of the map.
 - How it is wired: `src/glb.js` reads the glTF files, `src/mk2.js` builds the spaceman and guns from them, and `src/world.js` builds collision, spawns, pickups, pads and zones from `art/export/web/<map>_level.json` (written by `build_map.py`).
-- After any Blender change: run the `build_*.py` script (see `art/blender/scripts`), then `node tools/make_assets.mjs`, then `node tools/bundle.mjs` (writes `dist/shockline.html`).
+- Maps are textured (v0.6): `art/blender/scripts/make_textures.py` draws a tileable 512 px albedo + normal set (floor, walls, ramps, catwalk grating, decks, bunkers, crates, pit, metal, ceiling) into `art/textures`, and `build_map.py` lays them out in metres and embeds them in the map glTF. The web build stores each texture once.
+- After any Blender change: run the `build_*.py` script (see `art/blender/scripts`), then `node tools/make_assets.mjs`, `node tools/bundle.mjs` (writes `dist/shockline.html`) and `node tools/stamp.js`.
 - Guesses to tune: pad and lift strength, low gravity (0.38x), water slow-down (65%), and pickup respawn times (`src/world.js`, `padStep` in `src/game.js`).
 
 ## v0.2: weapon and melee feel
