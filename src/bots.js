@@ -296,7 +296,8 @@ function fight(b, t, D, m, P, eye, dt) {
 
   // shooting: start once the aim is close, not perfect, so the opening shots often miss
   // the Ion Cleaver only swings once a lunge can land; nobody fires a rocket at their own feet
-  const holdFire = (def.melee && dist > def.lungeRange) || (def.projectile === 'rocket' && dist < 4);
+  const holdFire = (def.melee && dist > def.lungeRange) || (def.projectile === 'rocket' && dist < 4)
+    || (def.projectile === 'swarm' && (dist < 5 || b.lockT < def.lockTime)); // the Swarm Pod waits for its lock
   if (err < D.fireCone && dist < hi * 1.4 && g.time >= m.pauseUntil && !holdFire) {
     if (def.mode === 'auto' && dist > 10) { // tap-fire at range instead of holding the trigger
       if (!m.burstUntil) m.burstUntil = g.time + rand(0.35, 0.8);
