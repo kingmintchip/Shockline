@@ -4,7 +4,9 @@
   "spindle": "laser",
   "cistern": "cassette",
   "confetti": "memphis",
-  "halcyon": "y2k"
+  "halcyon": "y2k",
+  "starlite": "googie",
+  "coralline": "nouveau"
  },
  "tile": {
   "ultra": {
@@ -215,6 +217,98 @@
    "ceiling": [
     4,
     4
+   ]
+  },
+  "googie": {
+   "floor": [
+    6,
+    6
+   ],
+   "wall": [
+    8,
+    8
+   ],
+   "ramp": [
+    3,
+    3
+   ],
+   "catwalk": [
+    3,
+    3
+   ],
+   "deck": [
+    6,
+    3
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    2.6,
+    2.6
+   ],
+   "pit": [
+    4,
+    4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ],
+   "deckb": [
+    6,
+    3
+   ]
+  },
+  "nouveau": {
+   "floor": [
+    4,
+    4
+   ],
+   "wall": [
+    7.5,
+    7.5
+   ],
+   "ramp": [
+    2.5,
+    2.5
+   ],
+   "catwalk": [
+    3,
+    3
+   ],
+   "deck": [
+    6,
+    6
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    1.5,
+    1.5
+   ],
+   "pit": [
+    3,
+    3
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ],
+   "glass": [
+    3.5,
+    3.5
    ]
   }
  }

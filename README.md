@@ -52,12 +52,20 @@ The sixth map, at step 2 of mood board, greybox, synthesis: opening night 1958 a
 - `make_maps.py` draws the plan; `build_map.py -- starlite` builds it. Two new map options there: `pad_side_by_mark` (a pad goes on the side of a platform its plan mark is on, so the star gets one each side) and `catwalk_pickups` (a pickup drawn on a catwalk sits on top of it).
 
 ## v0.11: Coralline (Nouveau Organic map, greybox)
-The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and verdigris copper. Pick **Coralline** in the map menu, or open `?map=coralline`. Plain grey for now; the dressing comes next.
+The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and verdigris copper. Pick **Coralline** in the map menu, or open `?map=coralline`. Dressed in v0.12.
 - The kelp atrium is the multi-floor centre room: a flooded pit, the ring floor and a 2.5 m tower top under a glass dome, with a porthole ring that loops all the way round. Every atrium wall has two openings.
 - Mirror-symmetric for 2v2 (Coral grotto west, Abalone grotto east) and square enough for FFA. The Scatter sits in the flooded pit; the Rail and Orb sit in dead-end grottos on the centre line; a Marksman waits on the tower top.
 - Underwater: the pit halves your speed (other maps' water stays at 65%) and muffles every sound while you are in it. Level JSON gains `waterSpeed` and `underwater`.
 - Current tubes are jump pads from the pit to the tower top; spiral ramps are the slow way up.
 - `build_map.py` now finds the plan's edge from the floor rect instead of a fixed x of 860, so bigger plans don't pick up the legend.
+
+## v0.12: Starlite and Coralline dressed (step 3, synthesis)
+Both new maps now wear their mood boards. Same layouts and collision as the greyboxes, so they play exactly as before.
+- **Starlite Motor Court** (Googie, late dusk): stacked-flagstone walls under a cream frieze with pink neon, pebble-concrete lot, boomerang terrazzo in the lounge, motel facades with tangerine (Ember) or turquoise (Tide) doors and lit windows. Four upswept arches carry the rocket sign over the star; tail-fin cars, atomic gas pumps, diner booths, ball returns, breeze-block screens, kidney pools and a neon vacancy arrow replace the grey cover.
+- **Searchlights**: two beams sweep the sky from the rocket sign. Each one drags a light pool round the canopy ring, so anyone on a canopy roof lights up as it passes. Stars come out overhead.
+- **Coralline** (Nouveau Organic, deep sea): wavy pearl plaster over a broken-tile mosaic dado, nacre floors, mosaic ramps and tower top, a stained-glass skylight, verdigris rails. Bone columns, whale-rib arches in every atrium opening, shell booths (coral and abalone in the grottos), clam fountains, urchin planters, kelp, brass portholes onto the deep and jellyfish lamps.
+- **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
+- New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
