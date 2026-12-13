@@ -133,6 +133,12 @@ const PADS = {
     [0, 21, ['orb', 'rocket']],     // Orb Grotto
     [-20, -10, 'health'], [20, -10, 'health'],     // beside each base grotto
   ],
+  kosmograd: [
+    [0, 4.5, ['scatter', 'blade']], // bottom of the test trench: low, exposed, and smoked out every 90 s
+    [0, 0, 'rail'],                 // saucer roof, only reached by the rim jump pads
+    [0, -17, ['orb', 'rocket']],    // gantry top over the engine, only reached by jump pad
+    [-26, 0, 'grenade'], [26, 0, 'grenade'],       // lab decks
+  ],
 };
 
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
@@ -162,6 +168,11 @@ const LOOK = {
     skyGrad: [0x071820, 0x0b2a3a, 0x2a8c8c], sunDisc: 0,
     lamps: [[-10, -10, 0xffc79a], [10, -10, 0xffc79a], [-10, 10, 0xffc79a], [10, 10, 0xffc79a], [-20, 0, 0xff7a5c], [20, 0, 0x1f8a8a]],
     caustics: 0.2, tubeBubbles: 3.2, env: 0.2 },   // env: weaker sunset reflections, so the sea light wins
+  // Kosmograd (cosmic modernism): cold winter dusk, a low pale sun, sodium lamps in the labs and under the saucer.
+  // Every 90 s the test engine fills the trench with smoke (see smokeAt). GUESS: greybox values, the dressing pass tunes them.
+  kosmograd: { hemi: 1.0, sun: 1.5, sky: 0xb8c8e8, ground: 0x3a3c48, sunColor: 0xffc8a0, fog: [0x56607a, 45, 150],
+    skyGrad: [0x141c34, 0x4a5a82, 0xe0a07a], sunDisc: 1, lamps: [[-26, 0, 0xff963c], [26, 0, 0xff963c], [0, 0, 0xff963c]],
+    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] } },
 };
 
 export class World {
@@ -194,6 +205,8 @@ export class World {
     if (this.look.stars) this.addStars(this.look.stars);
     if (this.look.caustics) this.addCaustics(visual, this.look.caustics);
     if (this.look.tubeBubbles) this.addTubeBubbles(this.look.tubeBubbles);
+    this.clock = 0;   // match time (G.time), set by the game every tick so the smoke runs the same for everyone
+    if (this.look.smoke) this.addSmoke(this.look.smoke);
     this.buildNav();
   }
 
@@ -294,6 +307,59 @@ export class World {
       }
       g.attributes.position.needsUpdate = true;
     });
+  }
+
+  // Kosmograd's engine test. Every `every` seconds of match time a siren warns for `warn` seconds, then the engine fires
+  // and smoke fills the trench box for `lasts` seconds: 1 when thick, 0 when clear. Smoke blocks sight (see sight()),
+  // not bullets or blasts, so you can still spray into it.
+  smokeAt(t) {
+    const S = this.look.smoke; if (!S) return 0;
+    const ph = t % S.every, start = S.every - S.lasts;
+    if (ph < start) return 0;
+    const k = ph - start;
+    return Math.min(1, k / 1.5, (S.lasts - k) / 2.5);
+  }
+  sirenAt(t) { const S = this.look.smoke; if (!S) return false; const ph = t % S.every; return ph > S.every - S.lasts - S.warn && ph < S.every - S.lasts; }
+
+  addSmoke(S) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const n = 150, P = new Float32Array(n * 3);
+    const seed = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random(), Math.random() * 6.28]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xe4e2dc, size: 5.5, map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false });
+    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.visible = false; this.root.add(pts);
+    const [x0, y0, z0] = S.min, [x1, y1, z1] = S.max;
+    this.fx.push(() => {
+      const t = this.clock, d = this.smokeAt(t);
+      pts.visible = d > 0.01; if (!pts.visible) return;
+      mat.opacity = 0.9 * d;
+      const age = (t % S.every) - (S.every - S.lasts);
+      for (let i = 0; i < n; i++) {
+        const [u, v, w, a] = seed[i];
+        // the cloud rolls south from the engine at the north end and fills the trench
+        const reach = Math.min(1, age / 2.2);
+        P[i * 3] = x0 + 0.5 + u * (x1 - x0 - 1) + Math.sin(a + t * 0.6) * 0.6;
+        P[i * 3 + 1] = y0 + 0.6 + v * (y1 - y0) * Math.min(1, 0.4 + age / 3) + Math.sin(a * 2 + t * 0.4) * 0.3;
+        P[i * 3 + 2] = z0 + w * (z1 - z0) * reach;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+
+  // Can a pair of eyes at a see b? Walls block it, and so does thick smoke.
+  sight(a, b) {
+    if (!this.los(a, b)) return false;
+    const S = this.look.smoke;
+    if (!S || this.smokeAt(this.clock) < 0.5) return true;
+    const box = this._smokeBox || (this._smokeBox = new THREE.Box3(new THREE.Vector3(...S.min), new THREE.Vector3(...S.max)));
+    const ray = this._ray, d = a.distanceTo(b), hit = this._hp;
+    ray.origin.copy(a); ray.direction.subVectors(b, a).normalize();
+    // inside the cloud you see a couple of metres; through it, nothing
+    if (box.containsPoint(a) || box.containsPoint(b)) return d < 2.5;
+    return !(ray.intersectBox(box, hit) && hit.distanceTo(a) < d);
   }
 
   // The maps come textured from Blender (art/textures). Any grey material without a texture falls back to a tiled panel.

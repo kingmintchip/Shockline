@@ -2249,10 +2249,22 @@ refreshMenu();
 $('restart').onclick = () => { sfx.init(); startMatch(); if (!DEMO) lockPointer(); };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && G.state === 'playing' && !document.pointerLockElement) pause(); });
 
+// Kosmograd: a siren and a warning before the engine test, then the roar as the smoke rolls down the trench.
+let engineCue = 0;
+function engineTestCues() {
+  if (!world.look.smoke || (G.state !== 'playing' && G.state !== 'paused')) { engineCue = 0; return; }
+  const cue = world.sirenAt(G.time) ? 1 : world.smokeAt(G.time) > 0 ? 2 : 0;
+  if (cue === engineCue) return;
+  engineCue = cue;
+  if (cue === 1) { sfx.play('siren'); centerMsg('Engine test: clear the trench'); }
+  if (cue === 2) sfx.play('engineTest');
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 function update(dt) {
   G.time += dt; G.matchTime += dt;
+  if (world) world.clock = G.time;   // map timers (Kosmograd's engine test) run on match time, so clients agree
   if (!DEMO && G.state === 'playing') readPlayerInput(dt);
   else { pressed.clear(); mouseDX = mouseDY = 0; if (G.player && !G.player.isBot) Object.assign(G.player.input, blankInput()); }
   updateBots(dt);
@@ -2281,6 +2293,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
+  if (world) { world.clock = G.time; engineTestCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);

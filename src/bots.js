@@ -184,7 +184,7 @@ function scan(b, D, m, eye) {
       if (!busy && g.time - o.lastFired < 0.4 && dist < 35) hear(m, o.pos, dist);
       continue;
     }
-    if (!world.los(eye, chest)) continue;
+    if (!world.sight(eye, chest)) continue;   // walls and Kosmograd's engine smoke
     const grudge = o === m.grudge && g.time < m.grudgeUntil;
     const score = dist - (isTarget ? 12 : 0) - (o.shield <= 0 ? 5 : 0) - (grudge ? 8 : 0) + (cos < 0.5 ? 6 : 0);
     if (score < bestScore) { bestScore = score; best = o; }

@@ -9,6 +9,7 @@ H = {  # height colour key
     'mid': ('#9b8fb8', 'Tower top or catwalk, 2.5 to 3 m'),
     'high': ('#d9cfb8', 'Base deck, 3 m'),
     'top': ('#f2e6cc', 'Bunker roof, 6.5 m'),
+    'upper': ('#c4b8dc', 'Saucer roof, 6 m'),
     'wall': ('#160c24', 'Wall, full height'),
 }
 EMBER, TIDE = '#e8642a', '#2f7fd6'
@@ -465,3 +466,62 @@ s.legend(['pit', 'floor', 'low', 'mid', 'wall'], ['scatter', 'rail', 'orb', 'mar
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-coralline.svg')
 print('coralline ok')
+
+# ------------------------------------------------------------------ KOSMOGRAD (cosmic modernism, added after the mood board)
+# Mirror-symmetric (Red Sun lab west, Orbit lab east) for 4v4 and CTF. Quake / Skulltag ideas: the saucer hall is the
+# multi-floor centre room (test trench at -2 m, the hall floor, the saucer rim at 3 m, the saucer roof at 6 m) with a
+# loop round it through the dish yard (north) and the statue court (south); each lab has three ways in (two front ramps
+# and a bridge to the rim); the trench holds a power weapon and fills with engine smoke every 90 s (rapture1's Quad in
+# slime); the gantry top and the saucer roof are reached only by jump pads in full view (the zed trick).
+s = Sheet(60, 40, 13, 'Map 8: Kosmograd (4v4, Slayer, CTF, King of the Hill)', 'A 1970s space-research campus at winter dusk. Saucer hall, test trench, two lab blocks, rocket gantry. 60 x 40 m. Greybox plan.')
+s.rect(-30, -20, 30, 20, 'floor')
+# the test trench (2 m down) under the saucer: the test engine closes its north end, a ramp climbs out of the south end
+s.rect(-3, -14, 3, 14, 'pit')
+s.rect(-2, -14, 2, -13, 'wall')                            # test engine (smoke source)
+s.ramp(-2.5, 14, 2.5, 18, 'z+')
+s.mirror_ramp(-7, -12, -3, -9, 'x-'); s.mirror_ramp(-7, 9, -3, 12, 'x-')
+s.rect(-0.8, -0.8, 0.8, 0.8, 'wall')                       # the saucer's single stem, down in the trench
+# the saucer: rim at 3 m round the trench, roof at 6 m over the stem; ramps from the hall floor up to the rim
+s.rect(-9, -8, 9, -5.5, 'mid', op=.9); s.rect(-9, 5.5, 9, 8, 'mid', op=.9)
+s.mirror_rect(-9, -5.5, -5.5, 5.5, 'mid', op=.9)
+s.rect(-4.5, -3.5, 4.5, 3.5, 'upper', op=.95)
+s.pick(-4.2, 2, 'lift'); s.pick(4.2, -2, 'lift')           # rim pads up onto the roof, one each side
+s.mirror_rect(-7.85, -0.6, -6.65, 0.6, 'wall')             # rim columns: break the lab-to-lab line
+s.mirror_ramp(-14, -8, -9, -5.5, 'x+'); s.mirror_ramp(-14, 5.5, -9, 8, 'x+')
+# lab blocks (team bases, 3 m decks): two front ramps and a bridge to the saucer rim each
+s.mirror_rect(-30, -10, -22, 10, 'high')
+s.rect(-22.4, -10, -22, 10, fill=EMBER, stroke='none'); s.rect(22, -10, 22.4, 10, fill=TIDE, stroke='none')
+s.mirror_ramp(-22, -10, -17, -7.5, 'x-'); s.mirror_ramp(-22, 7.5, -17, 10, 'x-')
+s.mirror_rect(-22, -1, -9, 1, 'mid', op=.9)
+s.mirror_rect(-27, -3, -26.4, 3, 'low')
+# the rocket gantry over the trench's north end: a 3 m platform reached only by jump pads
+s.rect(-2, -19, 2, -15, 'mid', op=.9)
+s.pick(-1.5, -17, 'lift'); s.pick(1.5, -17, 'lift')
+# dish yard (north): antenna dishes, capsule mock-ups and instrument benches break the long east-west line
+s.mirror_rect(-10, -18, -8, -16, 'wall')
+s.mirror_rect(-14, -15.5, -12.5, -14, 'low'); s.mirror_rect(-20, -18.5, -17.5, -17.5, 'low'); s.mirror_rect(-10, -12.5, -8.5, -11, 'low')
+# statue court (south): cosmonaut statues and benches
+s.mirror_rect(-10, 16, -8.5, 17.5, 'wall')
+s.mirror_rect(-14, 14, -12.5, 15.5, 'low'); s.mirror_rect(-20, 17.5, -17.5, 18.5, 'low'); s.mirror_rect(-10, 11, -8.5, 12.5, 'low')
+# courtyards between each lab and the saucer, under the bridge
+s.mirror_rect(-16, -4, -15, -2.5, 'low'); s.mirror_rect(-16, 2.5, -15, 4, 'low')
+# pickups
+s.pick(0, 4.5, 'scatter'); s.pick(0, 0, 'rail'); s.pick(0, -17, 'orb')
+s.mpick(-14, -17, 'arc'); s.mpick(-14, 17, 'marks'); s.mpick(-25, -15, 'hp'); s.mpick(-26, 0, 'gren')
+for x, z in ((-27, -6), (-27, 6), (-29, 0), (-24.5, -8.5), (-26, -16), (-26, 16), (-21, -18), (-21, 18)):
+    s.spawn(x, z, EMBER); s.spawn(-x, z, TIDE)
+# callouts
+s.callout(0, 10.5, 'Test trench', 10); s.callout(0, -12, 'Engine', 9)
+s.callout(0, -2.2, 'Saucer roof', 9, '#160c24'); s.callout(-7.2, -8.6, 'Rim', 9, '#160c24')
+s.callout(-26, -10.8, 'Red Sun lab', 11, EMBER); s.callout(26, -10.8, 'Orbit lab', 11, TIDE)
+s.callout(0, -19.6, 'Gantry', 10); s.callout(-15, -19, 'Dish yard', 11); s.callout(15, 19.6, 'Statue court', 11)
+s.callout(-15.5, -0.2, 'Bridge', 9, '#160c24'); s.callout(15.5, -0.2, 'Bridge', 9, '#160c24')
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'upper', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'hp', 'gren', 'lift'], [
+    'Mirror-symmetric for 4v4 and CTF: Red Sun lab (Ember) west, Orbit lab (Tide) east, flags in each lab.',
+    'Quake idea: the saucer hall is one multi-floor room (test trench -2 m, hall floor, rim 3 m, roof 6 m) with the dish yard and statue court looping round it.',
+    'The Scatter waits at the bottom of the trench. Every 90 s the test engine fills the trench with smoke for 10 s: time your push with it.',
+    'Jump pads on the rim throw you onto the saucer roof (Rail); pads under the gantry throw you onto it (Orb). You fly in full view.',
+    'Each lab has three ways in: two front ramps and a bridge to the rim. Rim columns break the lab-to-lab line.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-kosmograd.svg')
+print('kosmograd ok')

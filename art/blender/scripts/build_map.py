@@ -26,11 +26,11 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
-          "wall": 9.0, "pillar": 4.5, "tall_crate": 2.2, "step": 1.0}
+          "wall": 9.0, "pillar": 4.5, "tall_crate": 2.2, "step": 1.0, "upper": 6.0}
 MAPS = {
     "relay": {"title": "Relay", "H": {}, "props": "canyon", "tall_crates": True, "kit": "relay"},
     # Docks are drawn as decks but no ramp reaches them, so they are a 1 m step (jumpable) instead of 3 m.
@@ -56,6 +56,10 @@ MAPS = {
                   "glass_over_pit": True, "water": -0.2, "water_speed": 0.5, "underwater": True,
                   "ramps_to_catwalks": True, "zones": {"pit": "Water"}, "pad_side_by_mark": True, "catwalk_pickups": True,
                   "dress": "nouveau"},
+    # Cosmic-modernist space campus: a 2 m test trench under a saucer whose rim (3 m) and roof (6 m) make the centre
+    # room's upper floors; 3 m lab decks and a 3 m gantry. Pillars run up to the underside of the saucer roof.
+    "kosmograd": {"title": "Kosmograd", "H": {"pit": -2.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 5.7},
+                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -63,7 +67,7 @@ SVG = os.path.join(ROOT, "reference", f"map-{NAME}.svg")
 
 FILL = {"#3b3550": "ground", "#1d2a44": "pit", "#857aa0": "ramp", "#9b8fb8": "catwalk",
         "#d9cfb8": "deck", "#f2e6cc": "bunker", "#6c6488": "cover", "#160c24": "wall",
-        "#e8642a": "trim_ember", "#2f7fd6": "trim_tide"}
+        "#e8642a": "trim_ember", "#2f7fd6": "trim_tide", "#c4b8dc": "upper"}
 PICKUPS = {"#ff4fd8": "Rail", "#ffb36b": "Scatter", "#3ff6ff": "Orb", "#c87a3a": "Marksman", "#7ff6ff": "Arc",
            "#ffd27a": "Carbine", "#ff3f5a": "Health", "#a0e060": "Grenades"}
 POWER = ("Rail", "Scatter", "Orb")
@@ -268,7 +272,7 @@ def cells_without(outer, holes):
 
 
 def surface_height(rects, x, y, kinds=("tower", "deck", "pit", "ground")):
-    level = {"tower": H["tower"], "deck": H["deck"], "catwalk": H["catwalk"], "pit": H["pit"], "ground": 0.0}
+    level = {"tower": H["tower"], "deck": H["deck"], "catwalk": H["catwalk"], "upper": H["upper"], "pit": H["pit"], "ground": 0.0}
     for k in kinds:
         for r in rects:
             if r.kind == k and r.contains(x, y, 0.01):
@@ -1321,8 +1325,8 @@ def main():
             lv.slab("Bunkers-col", mat["bunker"], x0, y0, x1, y1, t, t + 1.0)
 
     # ---- catwalks and bridges
-    for r in by("catwalk"):
-        t = H["catwalk"]
+    for r in by("catwalk") + by("upper"):      # upper: a second, higher catwalk level (Kosmograd's saucer roof)
+        t = H[r.kind]
         lv.slab("Catwalks-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, t - 0.3, t)
         along_x = r.w > r.h
         if t > 0.5:
@@ -1475,7 +1479,16 @@ def main():
         return any(r.kind == k and r.contains(x, y) for r in rects)
     for kind, sub, x, y in marks:
         push = None
-        if kind == "Lift":
+        up = next((r for r in by("upper") if r.contains(x, y)), None) if kind == "Lift" else None
+        if up:   # a pad drawn on an upper deck: a jump pad just outside its nearest edge, throwing you onto it
+            gap = {"w": x - up.x0, "e": up.x1 - x, "n": y - up.y0, "s": up.y1 - y}
+            side = min(gap, key=gap.get)
+            x = {"w": up.x0 - 1.4, "e": up.x1 + 1.4}.get(side, x)
+            y = {"n": up.y0 - 1.4, "s": up.y1 + 1.4}.get(side, y)
+            push = {"w": [1, 0], "e": [-1, 0], "n": [0, 1], "s": [0, -1]}[side]
+            kind = "JumpPad"
+            z = surface_height(rects, x, y, ("tower", "deck", "catwalk", "pit", "ground")) or 0.0
+        elif kind == "Lift":
             cw = next((r for r in by("catwalk") if r.contains(x, y)), None)
             if cw:   # a pad drawn on a catwalk becomes a jump pad below it, just clear of the catwalk edge
                 by_mark = CFG.get("pad_side_by_mark")
@@ -1489,6 +1502,8 @@ def main():
                     push = [-1 if x > cw.cx else 1, 0]
                 kind = "JumpPad"
             z = surface_height(rects, x, y) or 0.0
+        elif in_kind("upper", x, y):
+            z = H["upper"]
         elif CFG.get("catwalk_pickups") and in_kind("catwalk", x, y):
             z = H["catwalk"]
         elif in_kind("tower", x, y) or in_kind("deck", x, y):
