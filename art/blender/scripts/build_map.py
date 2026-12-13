@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -60,6 +60,12 @@ MAPS = {
     # room's upper floors; 3 m lab decks and a 3 m gantry. Pillars run up to the underside of the saucer roof.
     "kosmograd": {"title": "Kosmograd", "H": {"pit": -2.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 5.7},
                   "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True},
+    # Metalheart server core: a 3 m shaft with a floating platform (3 m) reached by jump pads from the shaft floor, galleries
+    # and bridges at 3 m, upper decks and high bridges at 6 m. Racks (pillars) stop at 2.7 m so they fit under a gallery.
+    # pad_rise: each jump pad throws you high enough for the platform it serves, whatever floor it stands on.
+    "gunmetal": {"title": "Gunmetal", "H": {"pit": -3.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 2.7},
+                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
+                 "pad_rise": True},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -1233,7 +1239,7 @@ def main():
         else:
             hi_pt = (r.cx, r.y1 + 0.5 if uy > 0 else r.y0 - 0.5)
             lo_pt = (r.cx, r.y0 - 0.5 if uy > 0 else r.y1 + 0.5)
-        ends = ("tower", "deck", "catwalk", "pit", "ground") if CFG.get("ramps_to_catwalks") else ("tower", "deck", "pit", "ground")
+        ends = ("upper", "tower", "deck", "catwalk", "pit", "ground") if CFG.get("ramps_to_catwalks") else ("tower", "deck", "pit", "ground")
         hi = surface_height(rects, *hi_pt, ends) or 0.0
         lo = surface_height(rects, *lo_pt, ends) or 0.0
         if hi == lo == 0.0:
@@ -1516,6 +1522,8 @@ def main():
             z = surface_height(rects, x, y) or 0.0
         web["markers"].append({"kind": kind, "sub": sub, "x": round(x - W / 2, 3), "y": round(z, 3),
                                "z": round(y - D / 2, 3), "push": push})
+        if push and CFG.get("pad_rise"):   # how far up the pad's platform is, so the game can throw you that high
+            web["markers"][-1]["rise"] = round((H["upper"] if up else H["catwalk"]) - z, 3)
         key = f"{kind}_{sub}" if sub else kind
         counts[key] = counts.get(key, 0) + 1
         e = bpy.data.objects.new(f"{key}_{counts[key]:02d}", None)

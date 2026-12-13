@@ -9,7 +9,7 @@ H = {  # height colour key
     'mid': ('#9b8fb8', 'Tower top or catwalk, 2.5 to 3 m'),
     'high': ('#d9cfb8', 'Base deck, 3 m'),
     'top': ('#f2e6cc', 'Bunker roof, 6.5 m'),
-    'upper': ('#c4b8dc', 'Saucer roof, 6 m'),
+    'upper': ('#c4b8dc', 'Upper deck or roof, 6 m'),
     'wall': ('#160c24', 'Wall, full height'),
 }
 EMBER, TIDE = '#e8642a', '#2f7fd6'
@@ -525,3 +525,57 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'upper', 'wall'], ['scatter', 'r
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-kosmograd.svg')
 print('kosmograd ok')
+
+# ------------------------------------------------------------------ GUNMETAL (Metalheart, added after the mood board)
+# Point-symmetric (turn it 180 degrees and the Yellow bay becomes the Blue bay), small and vertical for any player
+# count. Quake / Skulltag ideas: the core shaft is the multi-floor centre room with four floors you can see at once
+# (shaft floor -3 m, ground ring, galleries and bridges at 3 m, upper decks and bridges at 6 m); the spiral (ramp up
+# to a gallery, gallery to the upper deck, bridge across) loops all the way round it; the Orb hangs on a floating
+# platform in the shaft, reached only by the jump pads on the shaft floor (the zed trick).
+s = Sheet(32, 32, 20, 'Map 9: Gunmetal (any size, Slayer, King of the Hill)', 'Inside a broadcast server, 2001. Four floors round a core shaft, a floating platform, timed speed lanes. 32 x 32 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+s.rect(-16, -16, 16, 16, 'floor')
+# the core shaft (3 m down), ramps down into it, the floating platform (3 m) over its middle
+s.rect(-6, -6, 6, 6, 'pit')
+rramp(-11, 3, -6, 6, 'x-')
+s.rect(-1.5, -1.5, 1.5, 1.5, 'mid')
+s.pick(-1, -0.8, 'lift'); s.pick(1, 0.8, 'lift')
+# galleries (3 m) on two sides, joined by two bridges across the shaft
+rrect(-16, -10, 7, -6, 'mid', op=.9)
+rrect(-5, -6, -3.5, 6, 'mid', op=.9)
+# upper decks (6 m) along the bays, joined by two high bridges across the shaft
+rrect(-16, -16, -12, 16, 'upper', op=.95)
+rrect(-12, -4.5, 12, -3, 'upper', op=.95)
+# the spiral: ground up to a gallery, the gallery up to the far upper deck
+rramp(-12, -15, -9.5, -10, 'z+')
+rramp(7, -10, 12, -7.5, 'x+')
+# speed lanes (drawn as outlines; World turns them on and off): one on the ground, one on each gallery
+for x0, z0, x1, z1 in ((-11.6, -9.4, -9.6, 2), (-14, -9, 6, -7)):
+    s.rect(x0, z0, x1, z1, fill='none', stroke='#ffc21a', sw=2, dash='6 3')
+    s.rect(-x0, -z0, -x1, -z1, fill='none', stroke='#ffc21a', sw=2, dash='6 3')
+# Yellow bay (Ember, west) and Blue bay (Tide, east): ground under the upper decks
+s.rect(-12.4, -16, -12, 16, fill=EMBER, stroke='none'); s.rect(12, -16, 12.4, 16, fill=TIDE, stroke='none')
+# data pylons (2.7 m racks) and cable cages (low) break the ground ring's sightlines
+rrect(-9, -2, -8, -1, 'wall'); rrect(-6, 11, -4.5, 12.5, 'wall'); rrect(-15, -3, -14, -2, 'wall')
+rrect(-14.5, 5.5, -13.5, 7.5, 'low'); rrect(-2, 11, 0, 12, 'low'); rrect(-15, 11.5, -13.5, 12.5, 'low')
+# pickups: Orb on the floating platform, two on the shaft floor, Marksman on the high bridges, Arc on the galleries
+s.pick(0, 0, 'orb'); s.pick(-2.5, 5.2, 'scatter'); s.pick(2.5, -5.2, 'rail')
+rpick(0, -3.75, 'marks'); rpick(-10, -8, 'arc'); rpick(-8, 13, 'hp'); rpick(-14, 0, 'gren')
+for x, z in ((-14, 3), (-14, 9), (-14, 14.5), (-9, 14.5), (-3, 14.5), (-13.5, -5), (-3, -13.5), (-14, -13)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 7.4, 'Core shaft', 10); s.callout(0, 2.6, 'Platform', 9, '#160c24')
+s.callout(-14, -14.6, 'Yellow bay', 10, EMBER); s.callout(14, 15.4, 'Blue bay', 10, TIDE)
+s.callout(-5, -10.6, 'North gallery', 9); s.callout(5, 11.2, 'South gallery', 9)
+s.callout(-8.5, -4.9, 'High bridge', 9, '#160c24'); s.callout(8.5, 5.6, 'High bridge', 9, '#160c24')
+s.legend(['pit', 'floor', 'low', 'mid', 'upper', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and the Yellow bay becomes the Blue bay. Small on purpose: chaotic with 2 players or 8.',
+    'Quake idea: the core shaft is one room with four floors (shaft floor -3 m, ground, galleries and bridges 3 m, upper decks and high bridges 6 m).',
+    'The spiral loops all the way up: ramp to a gallery, gallery ramp to the far upper deck, high bridge back across.',
+    'The Orb hangs on the floating platform, reached only by the jump pads on the shaft floor. You fly in full view of every floor.',
+    'Speed lanes (yellow outlines) on the ground and both galleries switch on for 20 s, off for 20 s: they push you along and double your pace.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-gunmetal.svg')
+print('gunmetal ok')

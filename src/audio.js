@@ -13,6 +13,7 @@ const SPACES = {
   confetti: { seconds: 2.8, decay: 2.2, bright: 0.7, echo: 0.0, echoGain: 0, wet: 0.5, amb: 0.3 },     // tiled indoor fun-plex atrium: bright, roomy
   halcyon: { seconds: 3.2, decay: 2.0, bright: 0.8, echo: 0.16, echoGain: 0.18, wet: 0.5, amb: 0.3 },   // glossy expo hall: bright tail, soft slap off the dome
   kosmograd: { seconds: 2.8, decay: 2.0, bright: 0.45, echo: 0.14, echoGain: 0.32, wet: 0.5, amb: 0.3 },  // poured-concrete campus: long hard tail, strong slap
+  gunmetal: { seconds: 1.2, decay: 2.6, bright: 0.9, echo: 0.05, echoGain: 0.3, wet: 0.45, amb: 0.3 },  // tight chrome shaft: short, bright, ringing flutter
   coralline: { seconds: 2.4, decay: 2.4, bright: 0.3, echo: 0.0, echoGain: 0, wet: 0.6, amb: 0.3 },     // tiled grotto under the sea: dark, wet, rolled-off highs
   starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
 };
@@ -66,7 +67,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;
@@ -229,6 +230,13 @@ export class Sfx {
         this.noise(8, 'lowpass', 900, 0.7 * v, { to: 200, attack: 0.4, verb: 0.8, dist: true });
         this.noise(6, 'bandpass', 2400, 0.18 * v, { to: 800, attack: 0.3, q: 0.6 });
         this.tone('sine', 55, 38, 7, 0.6 * v, { attack: 0.5 });
+        break;
+      case 'lanesOn': // Gunmetal speed lanes power up
+        this.tone('sawtooth', 110, 880, 0.9, 0.08 * v, { attack: 0.3, verb: 0.5 });
+        this.tone('sine', 220, 1760, 0.9, 0.06 * v, { attack: 0.3 });
+        break;
+      case 'lanesOff':
+        this.tone('sawtooth', 660, 90, 0.7, 0.06 * v, { verb: 0.4 });
         break;
       // ---- weapons
       case 'pistol': // a pistol that sounds like a shotgun

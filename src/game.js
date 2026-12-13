@@ -1231,6 +1231,8 @@ function moveStep(e, inp, dt) {
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
   const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1);
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
+  const lane = e.onGround ? world.laneAt(e.pos) : null;   // Gunmetal speed lane: a strong push along the lane
+  if (lane) { target.x += lane.dir[0] * T.walkSpeed * 0.95; target.z += lane.dir[1] * T.walkSpeed * 0.95; }
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
@@ -1244,8 +1246,10 @@ function padStep(e) {
   if (e.onGround) {
     const pad = world.padAt(e.pos);
     if (pad && pad !== e.lastPad) {
-      e.vel.set(0, (pad.kind === 'Lift' ? 12.2 : 11.2) * Math.sqrt(orbit()), 0); e.onGround = false; // same height in Low Orbit
-      e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + 3.0 } : null;
+      // pad.rise (Gunmetal): the platform is that far up, so throw 1.2 m higher than it
+      const v = pad.rise ? Math.sqrt(2 * T.gravity * (pad.rise + 1.2)) : pad.kind === 'Lift' ? 12.2 : 11.2;
+      e.vel.set(0, v * Math.sqrt(orbit()), 0); e.onGround = false; // same height in Low Orbit
+      e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + (pad.rise ?? 3.0) } : null;
       if (e === G.player && !G.replaying) sfx.play('land', 0.5);
     } else e.padPush = null;
     e.lastPad = pad;
@@ -2259,6 +2263,15 @@ function engineTestCues() {
   if (cue === 1) { sfx.play('siren'); centerMsg('Engine test: clear the trench'); }
   if (cue === 2) sfx.play('engineTest');
 }
+// Gunmetal: a rising swell when the speed lanes switch on, a falling one when they switch off.
+let laneCue = null;
+function laneCues() {
+  if (!world.look.lanes || (G.state !== 'playing' && G.state !== 'paused')) { laneCue = null; return; }
+  const on = world.lanesOn(G.time);
+  if (on === laneCue) return;
+  if (laneCue !== null) sfx.play(on ? 'lanesOn' : 'lanesOff');
+  laneCue = on;
+}
 
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
@@ -2293,7 +2306,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
-  if (world) { world.clock = G.time; engineTestCues(); }
+  if (world) { world.clock = G.time; engineTestCues(); laneCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);
