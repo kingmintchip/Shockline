@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -45,6 +45,15 @@ MAPS = {
     # Y2K launch-night pavilion: 1.5 m sunken dome floor, 2 m display pods, 3 m base decks and S-catwalks that meet them.
     "halcyon": {"title": "Halcyon Expo", "H": {"pit": -1.5, "deck": 3.0, "catwalk": 3.0, "tower": 2.0, "wall": 9.0, "pillar": 4.5},
                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "dress": "y2k"},
+    # Googie motor court: 1.5 m lounge trench, 3 m motel decks, canopies and the rocket sign's star. Greybox only so far.
+    # Jump pads go on the side of the star their plan mark is on, and pickups drawn on a canopy or the star sit on it.
+    "starlite": {"title": "Starlite Motor Court", "H": {"pit": -1.5, "deck": 3.0, "catwalk": 3.0, "wall": 8.0, "pillar": 3.0},
+                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True},
+    # Nouveau Organic undersea resort: a 1 m flooded pit (half speed, muffled sound), a 2.5 m tower top over it reached by
+    # current tubes (jump pads) and spiral ramps, under a 7.5 m ceiling with a glass dome over the pit. Greybox only so far.
+    "coralline": {"title": "Coralline", "H": {"pit": -1.0, "catwalk": 2.5, "wall": 7.5, "pillar": 4.0}, "ceiling": 7.5,
+                  "glass_over_pit": True, "water": -0.2, "water_speed": 0.5, "underwater": True,
+                  "ramps_to_catwalks": True, "zones": {"pit": "Water"}, "pad_side_by_mark": True, "catwalk_pickups": True},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -80,8 +89,9 @@ def parse_plan():
         at = dict(re.findall(r'(\w[\w-]*)="([^"]*)"', a.group(1)))
         if "x" in at and at.get("fill") in FILL:
             raw.append((FILL[at["fill"]], *(float(at[k]) for k in ("x", "y", "width", "height"))))
-    raw = [r for r in raw if r[1] < 860]                      # legend lives to the right of the plan
     g = max((r for r in raw if r[0] == "ground"), key=lambda r: r[3] * r[4])
+    lim = g[1] + g[3] + 1                                      # the legend lives to the right of the plan
+    raw = [r for r in raw if r[1] < lim]
     bar = re.search(r'<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2" stroke="#f2e6cc"', s)
     px = (float(bar.group(3)) - float(bar.group(1))) / 10.0   # the plan's 10 m scale bar
     ox, oy = g[1], g[2]
@@ -103,11 +113,11 @@ def parse_plan():
                     break
     marks = []
     for a in re.finditer(r'<polygon points="[^"]*" fill="(#\w+)"[^>]*transform="rotate\(45 ([\d.]+) ([\d.]+)\)"', s):
-        if a.group(1) in PICKUPS and float(a.group(2)) < 860:
+        if a.group(1) in PICKUPS and float(a.group(2)) < lim:
             marks.append(("Pickup", PICKUPS[a.group(1)], mx(a.group(2)), my(a.group(3))))
     for a in re.finditer(r'<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+|none)"', s):
         cx, cy, fill = float(a.group(1)), float(a.group(2)), a.group(4)
-        if cx > 860:
+        if cx > lim:
             continue
         if fill in PICKUPS:
             marks.append(("Pickup", PICKUPS[fill], mx(cx), my(cy)))
@@ -117,7 +127,7 @@ def parse_plan():
         xs = [float(a.group(i)) for i in (1, 3, 5)]
         ys = [float(a.group(i)) for i in (2, 4, 6)]
         team = {"#e8642a": "Ember", "#2f7fd6": "Tide"}.get(a.group(7))
-        if team and xs[0] < 860:
+        if team and xs[0] < lim:
             marks.append(("Spawn", team, mx(sum(xs) / 3), my(sum(ys) / 3)))
     return rects, marks, R("ground", 0, 0, g[3] / px, g[4] / px)
 
@@ -990,7 +1000,8 @@ def main():
     mk = L.new_collection("Markers")
     counts = {}
     web = {"name": NAME, "title": CFG["title"], "size": [W, D], "wall": H["wall"], "ceiling": CFG.get("ceiling"),
-           "water": CFG.get("water"), "markers": [], "zones": []}
+           "water": CFG.get("water"), "waterSpeed": CFG.get("water_speed"), "underwater": CFG.get("underwater", False),
+           "markers": [], "zones": []}
 
     def in_kind(k, x, y):
         return any(r.kind == k and r.contains(x, y) for r in rects)
@@ -999,14 +1010,19 @@ def main():
         if kind == "Lift":
             cw = next((r for r in by("catwalk") if r.contains(x, y)), None)
             if cw:   # a pad drawn on a catwalk becomes a jump pad below it, just clear of the catwalk edge
+                by_mark = CFG.get("pad_side_by_mark")
                 if cw.w > cw.h:
-                    y = cw.y1 + 1.4 if cw.cy <= D / 2 else cw.y0 - 1.4
+                    south = (y > cw.cy) if by_mark and abs(y - cw.cy) > 0.01 else cw.cy <= D / 2
+                    y = cw.y1 + 1.4 if south else cw.y0 - 1.4
                     push = [0, -1 if y > cw.cy else 1]
                 else:
-                    x = cw.x1 + 1.4 if cw.cx < W / 2 else cw.x0 - 1.4
+                    east = (x > cw.cx) if by_mark and abs(x - cw.cx) > 0.01 else cw.cx < W / 2
+                    x = cw.x1 + 1.4 if east else cw.x0 - 1.4
                     push = [-1 if x > cw.cx else 1, 0]
                 kind = "JumpPad"
             z = surface_height(rects, x, y) or 0.0
+        elif CFG.get("catwalk_pickups") and in_kind("catwalk", x, y):
+            z = H["catwalk"]
         elif in_kind("tower", x, y) or in_kind("deck", x, y):
             z = surface_height(rects, x, y)
         elif in_kind("pit", x, y):
@@ -1068,11 +1084,11 @@ def main():
 
 def render_views(sc, mk, objs):
     # lighting per theme: Relay a 70s amber sunset, Spindle a dark station lit by neon, Cistern plant fluorescents
-    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4, "confetti": 0xF4F0FF, "halcyon": 0xCFE9F7}[NAME])
+    L.setup_render(sc, 1800, 1220, bg={"relay": 0xD9946A, "spindle": 0x0A0814, "cistern": 0xB4C0C4, "confetti": 0xF4F0FF, "halcyon": 0xCFE9F7, "starlite": 0x7A3A78, "coralline": 0x0B2A3A}[NAME])
     sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
     sun = bpy.data.lights.new("Sun", "SUN")
     sun.energy = 4.5 if NAME != "spindle" else 2.0
-    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF, "confetti": 0xFFF6EA, "halcyon": 0xF4FAFF}[NAME])
+    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF, "confetti": 0xFFF6EA, "halcyon": 0xF4FAFF, "starlite": 0xFFC89A, "coralline": 0xB9E6D6}[NAME])
     sun.angle = math.radians(3)
     if NAME == "confetti":       # flat, bright mall light: softer sun and shadows, less fill so pastels keep their colour
         sun.energy, sun.angle = 2.8, math.radians(12)
@@ -1125,6 +1141,8 @@ def render_views(sc, mk, objs):
         "cistern": [("intake", (-W / 2 + 4, 1.0, 4.7), (0, 0, 0.5)), ("channel", (-5.0, -8.0, 1.6), (0, 3.0, -0.8))],
         "confetti": [("stage", (-W / 2 + 3, 1.5, 3.7), (0, 0, 1.2)), ("pink_steps", (-6.0, 12.5, 1.65), (-14.0, 14.0, 1.5))],
         "halcyon": [("ember_pod", (-W / 2 + 3, 1.5, 4.7), (0, 0, 1.2)), ("dome_floor", (-9.0, -9.0, 1.65), (0, 0, 0))],
+        "starlite": [("ember_wing", (-W / 2 + 3, 1.5, 4.7), (0, 0, 1.5)), ("lounge", (-9.0, -7.0, 1.65), (0, 0, 1.0))],
+        "coralline": [("coral_grotto", (-W / 2 + 3, 0.5, 1.7), (0, 0, 1.0)), ("pool", (-9.0, -9.0, 1.65), (0, 0, 0))],
     }[NAME]
     cam.data.lens = 22
     for tag, loc, tgt in views:
