@@ -34,5 +34,17 @@
   "carbine": {
     "tris": 2000,
     "length_m": 0.908
+  },
+  "blade": {
+    "tris": 1836,
+    "length_m": 0.951
+  },
+  "rocket": {
+    "tris": 2504,
+    "length_m": 1.105
+  },
+  "rocket_round": {
+    "tris": 628,
+    "length_m": 0.364
   }
 }

@@ -12,7 +12,7 @@ if (!ex) throw new Error('no art/export/godot folder: run the Blender build scri
 const glbs = {
   spaceman_mk2: 'godot/spaceman_mk2.glb',
   ...Object.fromEntries(['slot', 'dome', 'porthole', 'mast', 'bulwark', 'hare'].map((k) => [`helmet_${k}`, `godot/helmets/helmet_${k}.glb`])),
-  ...Object.fromEntries(['carbine', 'pistol', 'arc', 'marksman', 'scatter', 'rail', 'orb', 'grenade_frag', 'grenade_pulse'].map((k) => [k, `godot/weapons/${k}.glb`])),
+  ...Object.fromEntries(['carbine', 'pistol', 'arc', 'marksman', 'scatter', 'rail', 'orb', 'blade', 'rocket', 'rocket_round', 'grenade_frag', 'grenade_pulse'].map((k) => [k, `godot/weapons/${k}.glb`])),
   ...Object.fromEntries(['relay', 'spindle', 'cistern', 'confetti', 'halcyon', 'starlite', 'coralline'].map((k) => [`map_${k}`, `godot/maps/${k}_blockout.glb`])),
 };
 

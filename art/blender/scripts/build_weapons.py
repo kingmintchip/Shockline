@@ -33,6 +33,9 @@ def materials():
         "Lens": m("M_GunLens", 0x9FF8FF, emissive=1.5),
         "Bore": m("M_GunBore", 0x050505, rough=0.9),
         "Glass": m("M_GunGlass", 0x9FE8FF, rough=0.05, metal=0.2, alpha=0.35),
+        "Edge": m("M_BladeEdge", 0xFF6A1A, emissive=2.2),       # Ion Cleaver hard-light slab
+        "Hot": m("M_BladeCore", 0xFFC48A, emissive=3.0),        # its white-hot cutting line
+        "Flame": m("M_RocketFlame", 0x3FF6FF, emissive=3.5),    # Comet rocket tail glow
     })
     return G
 
@@ -247,7 +250,113 @@ def frag_grenade(G, coll):
     return g.build("Grenade_Frag", coll)
 
 
+def _slab(bm, pts, t):
+    """Flat prism: a 2D outline in proto (y, z), t thick along x. Used for the hard-light cleaver."""
+    import bmesh as _bm
+    lo = [bm.verts.new((-t / 2, y, z)) for y, z in pts]
+    hi = [bm.verts.new((t / 2, y, z)) for y, z in pts]
+    bm.faces.new(list(reversed(lo)))
+    bm.faces.new(hi)
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+
+
+# hilt end at z=-0.19; spine runs along the top (y~0.05); the edge sweeps down and forward to a hooked point
+CLEAVER = [(0.045, -0.19), (0.045, -0.74), (0.03, -0.8), (-0.005, -0.79), (-0.05, -0.72), (-0.075, -0.6),
+           (-0.08, -0.45), (-0.07, -0.32), (-0.045, -0.22), (-0.03, -0.19)]
+
+
+def blade(G, coll):
+    """Ion Cleaver: a toy-like ceramic hilt that projects a flat hard-light cleaver slab
+    along a chrome spine. Held like a sword pointing down proto -Z; the slab is its own node
+    (Blade_Edge) so it can flicker and go dark when the battery is flat."""
+    C, C2, D, K, Or, Cy = (G[k] for k in ("C", "C2", "D", "K", "Or", "Cy"))
+    g = L.MeshBuilder()
+    g.cylZ(0.024, 0.17, D, 0, 0, 0.02, n=14)                                       # grip
+    for i in range(3):
+        g.torus(0.025, 0.006, Or, 0, 0, -0.03 + i * 0.045, n=16, m=6)              # orange wraps
+    g.sph(0.036, C, 0, 0, 0.125, n=16, rings=10)                                   # pommel
+    g.torus(0.03, 0.006, Cy, 0, 0, 0.105, n=16, m=4)                               # charge ring
+    g.rbox(0.075, 0.11, 0.075, 0.022, C, 0, 0.01, -0.1)                            # emitter housing
+    g.rbox(0.077, 0.022, 0.06, 0.008, Or, 0, 0.045, -0.1, seg=1)                   # orange stripe
+    for i in range(3):                                                            # battery pips
+        g.box(0.079, 0.012, 0.012, Cy, 0, -0.025, -0.12 + i * 0.02)
+    g.torus(0.075, 0.009, D, 0, -0.03, 0.02, 0, PI / 2, PI, arc=PI, n=16, m=6)     # knuckle guard loop
+    g.rbox(0.05, 0.05, 0.05, 0.012, D, 0, 0.0, -0.165)                             # emitter neck
+    g.rbox(0.022, 0.03, 0.62, 0.008, K, 0, 0.055, -0.48, seg=1)                    # chrome spine
+    for i in range(3):
+        g.rbox(0.03, 0.028, 0.022, 0.006, D, 0, 0.08, -0.26 - i * 0.12, seg=1)    # spine vents
+    g.rbox(0.03, 0.02, 0.06, 0.006, D, 0, -0.045, -0.2, seg=1)                     # lower tine
+    body = g.build("Blade", coll)
+
+    def edge(b):
+        b.add(_slab, (CLEAVER, 0.01), G["Edge"], L.trs())                          # flat hard-light cleaver
+        inner = [(y * 0.38 + 0.012, z) for y, z in CLEAVER[:2]] + [(y * 0.38 + 0.012, z) for y, z in CLEAVER[2:]]
+        inner = [(y, z * 0.97 - 0.006) for y, z in inner]
+        b.add(_slab, (inner, 0.016), G["Hot"], L.trs())                            # white-hot core
+    part("Blade_Edge", coll, body, (0, 0, -0.45), edge)
+    sockets(coll, body, {"Tip": (0, 0, -0.78), "Muzzle": (0, 0, -0.2), "Sight": (0, 0.1, -0.1)})
+    return body
+
+
+def rocket(G, coll):
+    """Comet Launcher: a fat ceramic shoulder tube with a flared Googie bell, kitsch tail fins
+    and a porthole sight. The loaded round peeks out of the bell (Rocket_Round node)."""
+    C, C2, D, K, Or, Cy = (G[k] for k in ("C", "C2", "D", "K", "Or", "Cy"))
+    fwd = L.trs(rx=-PI / 2)
+    g = L.MeshBuilder()
+    g.cylZ(0.075, 0.86, C, 0, 0.12, -0.14, n=24)                                   # main tube
+    g.cylZ(0.077, 0.16, C2, 0, 0.12, -0.02, n=24)                                  # shoulder pad section
+    g.lathe([(0.07, 0.0), (0.085, 0.04), (0.13, 0.12), (0.135, 0.14), (0.12, 0.145), (0.068, 0.06), (0.066, 0.0)],
+            Or, L.trs(0, 0.12, -0.56) @ fwd, n=28)                                  # flared bell muzzle
+    g.disk(0.066, G["Bore"], 0, 0.12, -0.58)
+    g.lathe([(0.075, 0.0), (0.09, -0.05), (0.095, -0.1), (0.085, -0.11), (0.06, -0.06), (0.058, 0.0)],
+            D, L.trs(0, 0.12, 0.29) @ fwd, n=24)                                    # rear venturi
+    g.disk(0.06, G["Bore"], 0, 0.12, 0.395)
+    for z in (-0.38, 0.12):                                                       # stripe bands
+        g.torus(0.077, 0.01, Or, 0, 0.12, z, n=28, m=6)
+    for a in range(3):                                                            # tail fins
+        ang = a * 2 * PI / 3 + PI / 2
+        g.rbox(0.012, 0.07, 0.16, 0.005, Or, 0.1 * math.cos(ang), 0.12 + 0.1 * math.sin(ang), 0.22,
+               0, 0, ang - PI / 2, seg=1)
+    g.cylY(0.03, 0.03, 0.06, D, 0.0, 0.22, -0.2, n=14)                              # porthole sight post
+    g.cylZ(0.035, 0.05, D, 0, 0.26, -0.2, n=16)
+    g.disk(0.028, G["Lens"], 0, 0.26, -0.226)
+    g.torus(0.035, 0.006, Cy, 0, 0.26, -0.226, n=16, m=4)
+    for i in range(2):                                                            # rounds-left lights
+        g.rbox(0.03, 0.018, 0.008, 0.004, Cy, -0.025 + i * 0.05, 0.21, 0.06, -0.6, seg=1)
+    g.rbox(0.05, 0.13, 0.06, 0.015, D, 0, -0.03, 0.0, -0.25, seg=1)                # grip
+    g.torus(0.034, 0.005, D, 0, 0.01, -0.05, 0, PI / 2, PI, arc=PI, n=10, m=6)
+    g.rbox(0.05, 0.12, 0.06, 0.015, D, 0, -0.02, -0.36, 0.1, seg=1)                # fore grip
+    body = g.build("Rocket", coll)
+    part("Rocket_Round", coll, body, (0, 0.12, -0.52), lambda b: (
+        b.lathe([(0.0, 0.0), (0.04, 0.03), (0.055, 0.07), (0.058, 0.1)], C, L.trs(0, 0.12, -0.6) @ fwd, n=20),
+        b.lathe([(0.058, -0.1), (0.058, 0.0)], Or, L.trs(0, 0.12, -0.6) @ L.trs(rx=PI / 2), n=20)))
+    sockets(coll, body, {"Muzzle": (0, 0.12, -0.7), "Sight": (0, 0.26, -0.2), "SupportHand": (0, -0.02, -0.36),
+                         "Exhaust": (0, 0.12, 0.4)})
+    return body
+
+
+def rocket_round(G, coll):
+    """The flying Comet round: cream body, orange nose and fins, teal tail glow. Nose down proto -Z."""
+    C, D, Or = G["C"], G["D"], G["Or"]
+    fwd = L.trs(rx=-PI / 2)
+    g = L.MeshBuilder()
+    g.lathe([(0.0, 0.0), (0.05, 0.0), (0.055, 0.06), (0.055, 0.2)], C, L.trs(0, 0, 0.1) @ L.trs(rx=-PI / 2), n=20)
+    g.lathe([(0.055, 0.0), (0.045, 0.05), (0.025, 0.1), (0.0, 0.13)], Or, L.trs(0, 0, -0.1) @ fwd, n=20)  # nose
+    g.torus(0.056, 0.008, D, 0, 0, -0.05, n=20, m=4)
+    for a in range(3):
+        ang = a * 2 * PI / 3 + PI / 2
+        g.rbox(0.01, 0.06, 0.1, 0.004, Or, 0.07 * math.cos(ang), 0.07 * math.sin(ang), 0.06, 0, 0, ang - PI / 2, seg=1)
+    g.cylZ(0.035, 0.03, D, 0, 0, 0.115, n=14)
+    g.disk(0.03, G["Flame"], 0, 0, 0.132)
+    return g.build("Rocket_Projectile", coll)
+
+
 BUILDERS = {"pistol": pistol, "arc": arc, "marksman": marksman, "scatter": scatter, "rail": rail, "orb": orb,
+            "blade": blade, "rocket": rocket, "rocket_round": rocket_round,
             "grenade_pulse": pulse_grenade, "grenade_frag": frag_grenade}
 
 
@@ -285,6 +394,8 @@ def main():
     with open(os.path.join(ROOT, "export", "weapons_stats.json"), "w") as fh:
         json.dump(stats, fh, indent=2)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "source", "weapons.blend"))
+    if "norender" in sys.argv:   # headless machines without a GPU: export only, preview in the browser
+        return
 
     # lineup: side profiles at the same scale, seen from the model's right, barrels pointing right
     L.setup_render(sc, 1800, 1500)

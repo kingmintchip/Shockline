@@ -283,7 +283,9 @@ function fight(b, t, D, m, P, eye, dt) {
   if (def.zoom >= 3 && dist > 15 && standing) inp.zoom = true;
 
   // shooting: start once the aim is close, not perfect, so the opening shots often miss
-  if (err < D.fireCone && dist < hi * 1.4 && g.time >= m.pauseUntil) {
+  // the Ion Cleaver only swings once a lunge can land; nobody fires a rocket at their own feet
+  const holdFire = (def.melee && dist > def.lungeRange) || (def.projectile === 'rocket' && dist < 4);
+  if (err < D.fireCone && dist < hi * 1.4 && g.time >= m.pauseUntil && !holdFire) {
     if (def.mode === 'auto' && dist > 10) { // tap-fire at range instead of holding the trigger
       if (!m.burstUntil) m.burstUntil = g.time + rand(0.35, 0.8);
       if (g.time < m.burstUntil) inp.fire = true;

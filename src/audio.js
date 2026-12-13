@@ -274,6 +274,23 @@ export class Sfx {
         this.noise(0.2, 'bandpass', 700, 0.4 * v, { to: 300, q: 2 });
         this.tone('triangle', 420, 260, 0.5, 0.12 * v, { delay: 0.05 });
         break;
+      case 'blade': // Ion Cleaver swing: a hard-light hum that sweeps past, with an electric edge
+        this.noise(0.22, 'bandpass', 600, 0.45 * v, { to: 2600, q: 1.4, attack: 0.04 });
+        this.tone('sawtooth', 160, 340, 0.22, 0.12 * v, { dist: true, attack: 0.03 });
+        this.tone('sine', 82, 120, 0.3, 0.25 * v, { verb: 0.2 });
+        this.noise(0.12, 'highpass', 5000, 0.12 * v, { delay: 0.05 });
+        break;
+      case 'bladeKill': // the cut: a sizzle and a deep searing thump
+        this.noise(0.4, 'highpass', 3500, 0.35 * v, { to: 8000, verb: 0.3 });
+        this.tone('sawtooth', 420, 90, 0.3, 0.2 * v, { dist: true });
+        this.tone('sine', 60, 30, 0.45, 0.9 * v, { verb: 0.4 });
+        break;
+      case 'rocket': // Comet launch: a hollow cough, then the motor's roar tearing away
+        this.noise(0.06, 'highpass', 1500, 0.7 * v, { dist: true });
+        this.tone('sine', 95, 35, 0.35, 1.1 * v, { verb: 0.4 });
+        this.noise(0.9, 'bandpass', 900, 0.8 * v, { to: 2600, q: 0.8, attack: 0.03, verb: 0.6 });
+        this.noise(0.6, 'lowpass', 500, 0.5 * v, { to: 150, delay: 0.05 });
+        break;
       case 'orbBounce': this.tone('sine', 520, 300, 0.12, 0.2 * v); this.tone('triangle', 900, 700, 0.08, 0.06 * v); break;
       // ---- melee
       case 'whoosh': this.noise(0.18, 'bandpass', 500, 0.35 * v, { to: 1800, q: 1.5, attack: 0.05 }); break;
