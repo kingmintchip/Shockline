@@ -90,11 +90,49 @@ export const WEAPONS = {
   },
 };
 
+// Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
+// they see the world a beat late, re-react when you change direction, and aim with a springy
+// "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.
 export const DIFFICULTY = {
-  easy:   { reaction: 0.7,  turnRate: 2.6, aimError: 0.07, headChance: 0.05, semiDelay: 0.4,  strafe: 0.6, grenadeChance: 0.15, jumpChance: 0.1,  fireCone: 0.12 },
-  normal: { reaction: 0.42, turnRate: 4.2, aimError: 0.04, headChance: 0.2,  semiDelay: 0.18, strafe: 1.0, grenadeChance: 0.3,  jumpChance: 0.25, fireCone: 0.09 },
-  hard:   { reaction: 0.25, turnRate: 6.5, aimError: 0.02, headChance: 0.45, semiDelay: 0.06, strafe: 1.0, grenadeChance: 0.45, jumpChance: 0.4,  fireCone: 0.06 },
+  easy: {
+    perceive: 0.30,          // seconds behind real time that a bot sees other players
+    react: [0.8, 1.1],       // first reaction to a newly spotted enemy (s)
+    surprise: 0.35,          // re-reaction when the target reverses, jumps or launches (s)
+    aimFreq: 9, aimDamp: 0.48, aimMaxSpeed: 7, // aim spring: stiffness (rad/s), damping ratio (lower = bigger overshoot: ~15% easy, 10% normal, 5% hard), top turn speed
+    tremor: 0.07,            // hand wobble while tracking (~4 deg)
+    fireCone: 0.14,          // starts shooting once the aim is this close (~8 deg)
+    vision: 1.57,            // forward field of view (~90 deg)
+    headChance: 0.05, lead: 0, spread: 0.025, semiDelay: 0.4,
+    strafe: 0.25, stopToFire: 1.0, jumpChance: 0.04, grenadeChance: 0.12, memory: 3, swapDelay: [4, 7],
+  },
+  normal: {
+    perceive: 0.22, react: [0.5, 0.7], surprise: 0.22,
+    aimFreq: 13, aimDamp: 0.53, aimMaxSpeed: 10, tremor: 0.04, fireCone: 0.105, vision: 1.75,
+    headChance: 0.12, lead: 0.3, spread: 0.012, semiDelay: 0.2,
+    strafe: 0.5, stopToFire: 0.75, jumpChance: 0.08, grenadeChance: 0.25, memory: 4, swapDelay: [3, 5],
+  },
+  hard: {
+    perceive: 0.15, react: [0.3, 0.45], surprise: 0.12,
+    aimFreq: 18, aimDamp: 0.62, aimMaxSpeed: 14, tremor: 0.02, fireCone: 0.07, vision: 2.1,
+    headChance: 0.25, lead: 0.6, spread: 0.005, semiDelay: 0.08,
+    strafe: 0.7, stopToFire: 0.45, jumpChance: 0.12, grenadeChance: 0.4, memory: 6, swapDelay: [2, 3.5],
+  },
 };
+
+// Each named bot plays a little differently on top of its tier (the Quake III / UT2004 approach).
+// aggression: pushes in and hunts vs holds back; strafe/react/aim scale the tier numbers
+// (aim > 1 = shakier hand, overshoot > 1 = bigger flicks); range scales the distance it likes to fight at;
+// camper: chance to hold an angle after reaching a spot; fav: weapon it goes out of its way for.
+export const BOT_PROFILES = {
+  Bishop:  { aggression: 0.5,  strafe: 1.0, react: 1.0,  aim: 0.9, overshoot: 0.8, range: 1.0, camper: 0.2,  fav: 'marksman' },
+  Kestrel: { aggression: 0.75, strafe: 1.4, react: 0.9,  aim: 1.1, overshoot: 1.2, range: 0.8, camper: 0.05, fav: 'arc' },
+  Nomad:   { aggression: 0.4,  strafe: 0.8, react: 1.1,  aim: 1.0, overshoot: 1.0, range: 1.1, camper: 0.25, fav: 'carbine' },
+  Rook:    { aggression: 0.25, strafe: 0.5, react: 1.05, aim: 0.8, overshoot: 0.7, range: 1.4, camper: 0.6,  fav: 'rail' },
+  Talon:   { aggression: 0.95, strafe: 1.3, react: 0.95, aim: 1.2, overshoot: 1.3, range: 0.6, camper: 0,    fav: 'scatter' },
+  Vesper:  { aggression: 0.55, strafe: 1.1, react: 1.0,  aim: 1.0, overshoot: 1.0, range: 1.0, camper: 0.15, fav: 'orb' },
+  Cinder:  { aggression: 0.7,  strafe: 0.9, react: 1.15, aim: 1.15, overshoot: 1.1, range: 0.9, camper: 0.1, fav: 'pistol' },
+};
+export const DEFAULT_PROFILE = { aggression: 0.5, strafe: 1, react: 1, aim: 1, overshoot: 1, range: 1, camper: 0.15, fav: null };
 
 export const BOT_NAMES = ['Bishop', 'Kestrel', 'Nomad', 'Rook', 'Talon', 'Vesper', 'Cinder'];
 export const BOT_COLORS = [0xd94f3d, 0xe0a030, 0x8fbf3a, 0xb05cd6, 0xe86fa8, 0xd8d8d0, 0x5a8fd9];
