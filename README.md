@@ -71,7 +71,7 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 Pick them in the menu (solo) or the party lobby (host). Every mode has a free-for-all and a team version (**Teams**: Ember vs Tide), and solo now has team games with bots too.
 - **Slayer**: most kills, as before. With Teams on it's Team Slayer.
 - **Hill Hop**: a glowing zone sits on the map and hops somewhere new every 60 s. Stand in it with no enemies inside to score a point a second. First to 60 (teams: 100). A waypoint and the radar diamond show where it is; it flashes when contested.
-- **Live Wire**: grab the charged core and hold it to score a point a second. The carrier can't shoot or throw grenades; fire swings the core (a one-hit kill up close). Drop it by dying; a dropped core goes home after 15 s. First to 60 (teams: 100).
+- **Live Wire**: grab the charged core and hold it to score a point a second. The carrier holds the crackling core in hand instead of a gun (you see it in first person, others see it in your hand) and can't shoot or throw grenades; fire swings it, and a hit shocks the target with a burst of lightning (a one-hit kill up close). Drop it by dying; a dropped core goes home after 15 s. First to 60 (teams: 100).
 - **Low Orbit** (Gravity option): works with any mode. Gravity is 45% and jumps go roughly three times as high. Lifts and jump pads still land you in the same places.
 - Bots play the objectives: they head for the hill or the core, fight their way onto the hill, escort a teammate carrying the core and hunt an enemy one.
 - Tuning: `MODES` and `LOW_ORBIT` in `src/config.js`; the rules live in `src/modes.js`.

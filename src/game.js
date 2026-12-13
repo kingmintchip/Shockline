@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
-import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
+import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
@@ -675,6 +675,7 @@ function melee(e) {
   e.meleeCooldown = T.meleeCooldown; e.reloading = false; e.burstLeft = 0;
   e.meleeStrikeAt = G.cosmetic ? 0 : G.time + 0.08; // clients only animate; the host decides the hit
   if (e === G.player) { G.meleeT = 0; sfx.play('whoosh', 0.7); }
+  if (carrying(e)) { e.swingAt = G.time; sfx.play('arc', e === G.player ? 0.6 : volAt(e.pos) * 0.5, { spin: 1 }); }
 }
 function meleeStrike(e) {
   const eye = e.eyePos(tA), aim = e.aimDir(tB);
@@ -702,6 +703,7 @@ function meleeHit(e, o) {
   meleeFx(e === G.player, o === G.player, behind, o.pos, o.shield > 0);
   emit({ e: 'melee', a: e.id, v: o.id, b: behind ? 1 : 0, p: v3a(o.pos), s: o.shield > 0 ? 1 : 0 });
   const swing = carrying(e);
+  if (swing) { const a = e.eyePos(new V3()).addScaledVector(e.aimDir(new V3()), 0.6).setY(e.eyeY() - 0.25), b = new V3(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z); zapFx(a, b, e === G.player, o === G.player); emit({ e: 'zap', a: v3a(a), b: v3a(b), id: e.id, v: o.id }); }
   applyDamage(o, swing ? MODES.wire.swingDamage : T.meleeDamage, { attacker: e, bleed: true, instakill: behind, weapon: swing ? 'Live Wire' : behind ? 'Melee (from behind)' : 'Melee' });
   const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5);
   o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2);
@@ -1344,7 +1346,8 @@ function readPlayerInput(dt) {
     }
     pad.buttons.forEach((x, i) => (padPrev[i] = x.pressed));
   }
-  if (zoomToggle && p.alive && p.weapon?.def.zoom) G.zoomed = !G.zoomed;
+  if (zoomToggle && p.alive && p.weapon?.def.zoom && !carrying(p)) G.zoomed = !G.zoomed;
+  if (carrying(p)) G.zoomed = false; // no scope while holding the Live Wire
   inp.zoom = G.zoomed; inp.pad = G.usingPad;
   $('scoreboard').style.display = scoreboard ? 'block' : 'none';
   if (scoreboard) renderScoreboard();
@@ -1381,6 +1384,14 @@ function tracer(a, b, color, life, width) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(width, width, len), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
   m.position.lerpVectors(a, b, 0.5); m.lookAt(b); scene.add(m);
   G.fx.push({ obj: m, life, max: life, kind: 'fade' });
+}
+// Live Wire hit: a fistful of bolts from the core into the victim, a shower of sparks and a crackle.
+function zapFx(a, b, mine, victim) {
+  for (let i = 0; i < 4; i++) lightning(a, b, i % 2 ? 0xffffff : MODES.wire.color);
+  burst(b.x, b.y, b.z, MODES.wire.color, 22, 6);
+  sfx.play('arc', mine || victim ? 1 : volAt(b), { spin: 1 }); sfx.play('arcEnd', mine || victim ? 0.8 : volAt(b) * 0.7);
+  boomLight.position.copy(b); boomLight.color.setHex(MODES.wire.color); boomLight.intensity = 25;
+  if (victim) { flash('vignette', 0.9); G.shake = Math.max(G.shake, 0.12); }
 }
 function lightning(a, b, color) { // crooked electric bolt
   const len = a.distanceTo(b); if (len < 0.5) return;
@@ -1510,7 +1521,9 @@ function updateHud() {
   $('health-fill').style.width = `${(Math.max(0, p.health) / T.maxHealth) * 100}%`;
   $('health-bar').classList.toggle('low', p.health < T.maxHealth * 0.4);
   const w = p.weapon;
-  if (w) {
+  if (w && carrying(p)) { // guns are holstered while you hold the core
+    $('w-name').textContent = 'Live Wire'; $('w-mag').textContent = ''; $('w-res').textContent = ''; $('w-alt').textContent = 'Fire: swing';
+  } else if (w) {
     $('w-name').textContent = w.def.name;
     $('w-mag').textContent = p.reloading ? '--' : w.mag;
     $('w-res').textContent = ` / ${w.reserve}`;
@@ -1542,8 +1555,11 @@ let vmGunId = null, vmGun = null;
 function updateViewModel(dt) {
   const p = G.player, w = p.weapon;
   if (!w) return;
-  vmRoot.visible = !carrying(p); // the Live Wire carrier has no gun out
-  if (vmGunId !== w.def.id) {
+  const vmId = carrying(p) ? 'core' : w.def.id; // the Live Wire carrier holds the core instead of a gun
+  if (vmGunId !== vmId && vmId === 'core') {
+    if (vmGun) vmRoot.remove(vmGun);
+    vmGun = coreModel(0.17, false); vmGun.position.set(0.0, 0.07, -0.2); vmGun.userData.halo.material.opacity = 0.05; vmRoot.add(vmGun); vmGunId = 'core';
+  } else if (vmGunId !== vmId) {
     if (vmGun) vmRoot.remove(vmGun);
     vmGun = gunModelMk2(w.def.id); vmGun.traverse((o) => (o.castShadow = false)); if (w.def.id === 'orb') { vmGun.scale.setScalar(0.62); vmGun.position.set(0.06, -0.06, 0.04); }
     if (w.def.id === 'blade') { vmGun.rotation.set(0.5, 0.15, -0.5); vmGun.position.set(0.05, -0.08, 0.1); }
@@ -1557,6 +1573,10 @@ function updateViewModel(dt) {
   muzzleLight.intensity *= Math.exp(-30 * dt);
   // melee keyframes: [time, x, y, z, rotX, rotY, rotZ] offsets
   const M = meleePose(G.meleeT);
+  if (vmGunId === 'core') { // the core crackles in your hand and flares through a swing
+    animateCore(vmGun, dt, G.time, G.meleeT < 0.35 ? 1 - G.meleeT / 0.35 * 0.7 : 0.3);
+    M[2] -= Math.sin(Math.PI * clamp(G.meleeT / 0.3, 0, 1)) * 0.12; // shove it forward into them
+  }
   // scatter pump: rack the gun between 0.36 and 0.62 s after the shot
   const pump = w.def.id === 'scatter' ? Math.sin(Math.PI * clamp((G.pumpT - 0.34) / 0.28, 0, 1)) : 0;
   // arc jitter while spun up
@@ -1596,10 +1616,12 @@ function updateMeshes(dt) {
     u.shell.material.opacity = Math.min(0.6, e.shieldFlash * 0.45);
     u.shell.material.color.setHex(e.shield > 0 ? 0x8ff8ff : 0xff8040);
     u.setShield(e.shield / T.maxShield, G.time);
-    if (e.heldGunId !== e.weapon?.def.id) {
+    const holdId = carrying(e) ? 'core' : e.weapon?.def.id;
+    if (e.heldGunId !== holdId) {
       if (e.heldGun) u.gunHold.remove(e.heldGun);
-      e.heldGun = gunModelMk2(e.weapon.def.id); u.gunHold.add(e.heldGun); e.heldGunId = e.weapon.def.id;
+      e.heldGun = holdId === 'core' ? coreModel(0.55, true) : gunModelMk2(holdId); u.gunHold.add(e.heldGun); e.heldGunId = holdId;
     }
+    if (holdId === 'core') animateCore(e.heldGun, dt, G.time, G.time - (e.swingAt || -9) < 0.35 ? 1 : 0.3);
   }
 }
 
@@ -2139,6 +2161,7 @@ function clientEvent(ev) {
     case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
+    case 'zap': zapFx(at(ev.a), at(ev.b), ev.id === me, ev.v === me); break;
     case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p), ev.k === 'rocket' ? WEAPONS.rocket.rocketRadius : undefined); break;
     case 'snd': if (ev.id !== me) sfx.play(ev.s, volAt(at(ev.p))); break;
     case 'got': sfx.play('pickup'); if (ev.m) centerMsg(ev.m); if (ev.swap) { G.zoomed = false; G.swapAnim = 1; } break;
