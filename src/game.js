@@ -1,8 +1,9 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
+import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
@@ -24,6 +25,8 @@ if (params.has('seed')) {
   let s = (Number(params.get('seed')) >>> 0) || 1; // mulberry32
   Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+const WEAPONS_RULE = params.get('weapons'), GAME_RULE = params.get('game'), GRAVITY_RULE = params.get('gravity'); // ?game=hill|wire&gravity=low
+ // ?weapons=grabbag forces Grab Bag (QA and testing)
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
 // Team colours are the decided design: Ember orange vs Tide blue. Team 0 uses the maps' Ember spawns, team 1 the Tide spawns.
@@ -34,7 +37,7 @@ const INTERP = 0.1;        // clients draw other players this many seconds in th
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', fill: true, map: 'relay' };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fill: true, map: 'relay' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -256,7 +259,7 @@ class Entity {
     this.name = name; this.color = color; this.isBot = isBot;
     this.pos = new V3(); this.vel = new V3();
     this.yaw = 0; this.pitch = 0; this.onGround = false; this.crouch = false; this.height = T.height;
-    this.alive = false; this.kills = 0; this.deaths = 0; this.respawnAt = 0;
+    this.alive = false; this.kills = 0; this.deaths = 0; this.score = 0; this.respawnAt = 0;
     this.weapons = []; this.cur = 0; this.grenades = 0;
     this.shield = T.maxShield; this.health = T.maxHealth; this.lastDamage = -99; this.lastAttacker = null;
     this.fireCooldown = 0; this.burstLeft = 0; this.burstTimer = 0; this.reloadUntil = 0; this.reloading = false;
@@ -320,7 +323,7 @@ function moveEntity(e, dt) {
     if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R).length) p[axis] = old;
     e.vel[axis] = 0;
   }
-  e.vel.y -= T.gravity * world.gravityScale(p) * dt;
+  e.vel.y -= T.gravity * gravAt(p) * dt;
   if (world.inWater(p) && e.vel.y < -3) e.vel.y = -3; // coolant slows a fall
   const dy = e.vel.y * dt;
   p.y += dy;
@@ -403,6 +406,9 @@ function rewindOthers(shooter, t) {
 // Host -> clients effect events (sounds, tracers, hit markers, kill feed), sent with the next snapshot.
 const isHost = () => G.net?.role === 'host';
 const isClient = () => G.net?.role === 'client';
+// Low Orbit lowers gravity everywhere; a map's own low-gravity zone stays as it is if that's lower still.
+const orbit = () => (G.lowOrbit ? LOW_ORBIT.gravity : 1);
+const gravAt = (p) => Math.min(world.gravityScale(p), orbit());
 function emit(ev) { if (isHost()) G.events.push(ev); }
 const v3a = (v) => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)];
 
@@ -465,7 +471,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
   victim.health = 0; victim.burstLeft = 0; victim.lungeT = 0; victim.lungeBlade = false;
   if (attacker && attacker !== victim) {
     attacker.kills++;
-    if (G.mode === 'team') G.teamScore[attacker.team]++;
+    if (G.mode === 'team' && G.game === 'slayer') G.teamScore[attacker.team]++;
     if (attacker === G.player) killConfirm(victim.name);
     if (attacker.remote) emit({ e: 'kill', to: attacker.id, v: victim.name });
   } else { victim.kills = Math.max(0, victim.kills - 1); }
@@ -480,7 +486,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
     spawnPickup({ kind: 'weapon', weapon: w.def.id, pos: dropPos(victim.pos), respawn: null }, { mag: w.mag, reserve: w.reserve });
   }
   if (victim === G.player) { G.zoomed = false; }
-  if (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit) endMatch();
+  if (G.game === 'slayer' && (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit)) endMatch();
 }
 // Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
 const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
@@ -613,6 +619,13 @@ function updateWeapon(e, dt) {
   const def = w.def;
   e.fireCooldown -= dt; e.meleeCooldown -= dt; e.grenadeCooldown -= dt;
   const firePressed = inp.fire && !e.prevFire; e.prevFire = inp.fire;
+  if (carrying(e)) { // Live Wire carrier: no guns or grenades, fire swings the core
+    e.reloading = false; e.burstLeft = 0; e.spin = 0;
+    if (e.meleeStrikeAt && G.time >= e.meleeStrikeAt) { e.meleeStrikeAt = 0; meleeStrike(e); }
+    if ((inp.fire || inp.melee) && e.meleeCooldown <= 0) { melee(e); e.meleeCooldown = MODES.wire.swingCooldown; }
+    if (e === G.player) sfx.arc(false, 0, 0.9);
+    return;
+  }
   if (e.reloading && G.time >= e.reloadUntil) {
     const take = Math.min(def.mag - w.mag, w.reserve); w.mag += take; w.reserve -= take; e.reloading = false;
   }
@@ -688,7 +701,8 @@ function meleeHit(e, o) {
   const behind = oFwd.dot(toAttacker) < -0.45;
   meleeFx(e === G.player, o === G.player, behind, o.pos, o.shield > 0);
   emit({ e: 'melee', a: e.id, v: o.id, b: behind ? 1 : 0, p: v3a(o.pos), s: o.shield > 0 ? 1 : 0 });
-  applyDamage(o, T.meleeDamage, { attacker: e, bleed: true, instakill: behind, weapon: behind ? 'Melee (from behind)' : 'Melee' });
+  const swing = carrying(e);
+  applyDamage(o, swing ? MODES.wire.swingDamage : T.meleeDamage, { attacker: e, bleed: true, instakill: behind, weapon: swing ? 'Live Wire' : behind ? 'Melee (from behind)' : 'Melee' });
   const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5);
   o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2);
 }
@@ -785,7 +799,7 @@ function updateOrbs(dt) {
     let burstNow = o.life <= 0;
     const sub = 4, h = dt / sub;
     for (let s = 0; s < sub && !burstNow; s++) {
-      o.vel.y -= d.orbGravity * h;
+      o.vel.y -= d.orbGravity * orbit() * h;
       for (const axis of ['x', 'y', 'z']) {
         const old = o.pos[axis]; o.pos[axis] += o.vel[axis] * h;
         if (world.query(o.pos.x - r, o.pos.y - r, o.pos.z - r, o.pos.x + r, o.pos.y + r, o.pos.z + r).length) {
@@ -908,7 +922,7 @@ function updateGrenades(dt) {
     g.fuse -= dt;
     const sub = 4, h = dt / sub;
     for (let s = 0; s < sub; s++) {
-      g.vel.y -= T.gravity * h;
+      g.vel.y -= T.gravity * orbit() * h;
       for (const axis of ['x', 'y', 'z']) {
         const old = g.pos[axis]; g.pos[axis] += g.vel[axis] * h;
         if (world.query(g.pos.x - r, g.pos.y - r, g.pos.z - r, g.pos.x + r, g.pos.y + r, g.pos.z + r).length) {
@@ -1124,11 +1138,40 @@ function pickSpawn(e) {
   s.usedAt = G.time;
   return s;
 }
+// Grab Bag: two different guns drawn by weight, extra spare ammo, a random handful of frags.
+function grabBagLoadout(e) {
+  const pool = Object.entries(GRAB_BAG.pool).filter(([id]) => WEAPONS[id]);
+  const draw = () => {
+    let r = Math.random() * pool.reduce((t, [, o]) => t + o.weight, 0);
+    const i = pool.findIndex(([, o]) => (r -= o.weight) < 0);
+    return pool.splice(i < 0 ? pool.length - 1 : i, 1)[0];
+  };
+  e.weapons = [draw(), draw()].map(([id, o]) => { const w = makeWeapon(id); w.reserve = Math.round(w.reserve * o.reserve); return w; });
+  const [lo, hi] = GRAB_BAG.grenades;
+  e.grenades = lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+// Map pickups for this match: Grab Bag leaves the map's guns out.
+function spawnMapPickups() {
+  for (const s of world.pickupSpots) if (!(G.grabBag && !GRAB_BAG.mapWeapons && s.kind === 'weapon')) spawnPickup(s);
+}
+// Every rule of a match in one place, so solo, host and the start message agree.
+function applyRules(r) {
+  G.mode = r.mode === 'team' ? 'team' : 'ffa';
+  G.game = MODES[r.game] ? r.game : 'slayer';
+  G.grabBag = r.weapons === 'grabbag';
+  G.lowOrbit = r.gravity === 'low';
+}
+const rulesMsg = () => ({ mode: G.mode, gm: G.game, gb: G.grabBag ? 1 : 0, lo: G.lowOrbit ? 1 : 0 });
+const modeName = (mode, game, gb, lo) => [gb && GRAB_BAG.name, lo && LOW_ORBIT.name].filter(Boolean).join(' ') + (gb || lo ? ' ' : '') + modeTitle(game || 'slayer', mode === 'team');
+const curModeName = () => modeName(G.mode, G.game, G.grabBag, G.lowOrbit);
+const pointsOf = (e) => (G.game === 'slayer' ? e.kills : Math.floor(e.score));
 function spawnEntity(e) {
   const s = pickSpawn(e);
   e.pos.copy(s.pos); e.vel.set(0, 0, 0); e.yaw = s.yaw; e.pitch = 0;
   e.alive = true; e.spawnTime = G.time; e.spawnPos = s.pos; e.shield = T.maxShield; e.health = T.maxHealth; e.charging = false;
-  e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.cur = 0; e.grenades = T.grenadeStart;
+  if (G.grabBag) grabBagLoadout(e);
+  else { e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.grenades = T.grenadeStart; }
+  e.cur = 0;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
   e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.fireCooldown = 0.3;
@@ -1188,7 +1231,7 @@ function moveStep(e, inp, dt) {
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
-  if (inp.jump && e.onGround) { e.vel.y = T.jumpVel; e.onGround = false; }
+  if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
   moveEntity(e, dt);
   padStep(e);
 }
@@ -1199,19 +1242,20 @@ function padStep(e) {
   if (e.onGround) {
     const pad = world.padAt(e.pos);
     if (pad && pad !== e.lastPad) {
-      e.vel.set(0, pad.kind === 'Lift' ? 12.2 : 11.2, 0); e.onGround = false;
+      e.vel.set(0, (pad.kind === 'Lift' ? 12.2 : 11.2) * Math.sqrt(orbit()), 0); e.onGround = false; // same height in Low Orbit
       e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + 3.0 } : null;
       if (e === G.player && !G.replaying) sfx.play('land', 0.5);
     } else e.padPush = null;
     e.lastPad = pad;
   } else if (e.padPush && e.pos.y > e.padPush.y) { // clear of the catwalk edge: now drift over it
-    e.vel.x = e.padPush.push[0] * 3.6; e.vel.z = e.padPush.push[1] * 3.6; e.padPush = null;
+    e.vel.x = e.padPush.push[0] * 3.6 * Math.sqrt(orbit()); e.vel.z = e.padPush.push[1] * 3.6 * Math.sqrt(orbit()); e.padPush = null;
   }
 }
 
 // ---------------------------------------------------------------- bots
 // The bot brain lives in bots.js.
 initBots({ G, settings, world: () => world, foes, blankInput, scene });
+initModes({ G, scene, world: () => world, foes, dropPos, teamColors: TEAM_COLORS, announce: (text) => { emit({ e: 'ann', t: text }); if (!G.cosmetic) centerMsg(text); } });
 
 // ---------------------------------------------------------------- input
 const keys = {}, pressed = new Set();
@@ -1392,14 +1436,37 @@ function addFeed(killer, victim, weapon, head) {
   setTimeout(() => el.remove(), 5000);
   while ($('killfeed').children.length > 6) $('killfeed').lastChild.remove();
 }
+// Objective waypoint (projected onto the screen, pinned to the edge when off-screen) and status line.
+const _mk = new V3();
+function drawObjectiveHud() {
+  const el = $('obj-marker'), st = $('obj-status');
+  const mk = G.focus && objectiveMarker(G.focus);
+  st.textContent = objectiveStatus(G.focus);
+  if (!mk) { el.style.display = 'none'; return; }
+  _mk.set(mk.pos.x, mk.pos.y + mk.up, mk.pos.z);
+  const dist = Math.round(_mk.distanceTo(camera.position));
+  _mk.project(camera);
+  const behind = _mk.z > 1;
+  let x = _mk.x, y = _mk.y;
+  if (behind) { x = -x; y = -y; }
+  const edge = behind || Math.abs(x) > 0.92 || Math.abs(y) > 0.85;
+  if (edge) { const k = Math.max(Math.abs(x) / 0.92, Math.abs(y) / 0.85, 1e-6); x /= k; y /= k; if (behind) y = Math.min(y, -0.6); }
+  el.style.display = 'block';
+  el.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`; el.style.top = `${(-y * 0.5 + 0.5) * innerHeight}px`;
+  const col = `#${mk.color.toString(16).padStart(6, '0')}`;
+  el.style.color = col; el.style.borderColor = col;
+  el.innerHTML = `${mk.label ? `<b>${mk.label}</b>` : ''}<span>${dist} m</span>${mk.sub ? `<i>${mk.sub}</i>` : ''}`;
+}
 function renderScoreboard() {
-  const rows = [...G.entities].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-  const tr = (e) => `<tr class="${e === G.player ? 'you' : ''}"><td><span class="swatch" style="background:#${e.color.toString(16).padStart(6, '0')}"></span>${esc(e.name)}</td><td>${e.kills}</td><td>${e.deaths}</td></tr>`;
-  const head = '<tr><th>Player</th><th>Kills</th><th>Deaths</th></tr>';
+  const obj = G.game !== 'slayer';
+  const rows = [...G.entities].sort((a, b) => pointsOf(b) - pointsOf(a) || b.kills - a.kills || a.deaths - b.deaths);
+  const tr = (e) => `<tr class="${e === G.player ? 'you' : ''}"><td><span class="swatch" style="background:#${e.color.toString(16).padStart(6, '0')}"></span>${esc(e.name)}</td>${obj ? `<td>${Math.floor(e.score)}</td>` : ''}<td>${e.kills}</td><td>${e.deaths}</td></tr>`;
+  const head = `<tr><th>Player</th>${obj ? '<th>Points</th>' : ''}<th>Kills</th><th>Deaths</th></tr>`;
+  const teamLim = obj ? objLimit(true) : TEAM_LIMIT, ffaLim = obj ? objLimit(false) : T.scoreLimit;
   if (G.mode === 'team') {
-    $('scoreboard').innerHTML = `<h2>Team Slayer · first to ${TEAM_LIMIT}</h2>` + [0, 1].map((t) =>
-      `<h3 style="color:#${TEAM_COLORS[t].toString(16)}">${TEAM_NAMES[t]} · ${G.teamScore[t]}</h3><table>${head}${rows.filter((e) => e.team === t).map(tr).join('')}</table>`).join('');
-  } else $('scoreboard').innerHTML = `<h2>Free-for-all · first to ${T.scoreLimit}</h2><table>${head}${rows.map(tr).join('')}</table>`;
+    $('scoreboard').innerHTML = `<h2>${curModeName()} · first to ${teamLim}</h2>` + [0, 1].map((t) =>
+      `<h3 style="color:#${TEAM_COLORS[t].toString(16)}">${TEAM_NAMES[t]} · ${Math.floor(G.teamScore[t])}</h3><table>${head}${rows.filter((e) => e.team === t).map(tr).join('')}</table>`).join('');
+  } else $('scoreboard').innerHTML = `<h2>${curModeName()} · first to ${ffaLim}</h2><table>${head}${rows.map(tr).join('')}</table>`;
 }
 
 const sensorCtx = $('sensor').getContext('2d');
@@ -1423,6 +1490,16 @@ function drawSensor() {
     c.beginPath(); c.arc(cx + lr * sc, cy - lf * sc, Math.abs(e.pos.y - f.pos.y) > 2 ? 3.5 : 5, 0, Math.PI * 2); c.fill();
     c.shadowBlur = 0;
   }
+  const mk = objectiveMarker(f); // the objective always shows, pinned to the rim when it's out of range
+  if (mk) {
+    const dx = mk.pos.x - f.pos.x, dz = mk.pos.z - f.pos.z;
+    let lr = (dx * cyw - dz * sy) * sc, lf = (-dx * sy - dz * cyw) * sc;
+    const d = Math.hypot(lr, lf), rim = S / 2 - 10; if (d > rim) { lr *= rim / d; lf *= rim / d; }
+    const col = `#${mk.color.toString(16).padStart(6, '0')}`;
+    c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 10;
+    c.beginPath(); c.moveTo(cx + lr, cy - lf - 7); c.lineTo(cx + lr + 6, cy - lf); c.lineTo(cx + lr, cy - lf + 7); c.lineTo(cx + lr - 6, cy - lf); c.fill();
+    c.shadowBlur = 0;
+  }
   c.fillStyle = '#3ff6ff'; c.beginPath(); c.moveTo(cx, cy - 6); c.lineTo(cx - 4, cy + 4); c.lineTo(cx + 4, cy + 4); c.fill();
 }
 
@@ -1441,14 +1518,15 @@ function updateHud() {
     $('w-alt').textContent = alt ? `${G.usingPad ? 'Y' : 'Q'}: ${alt.def.name} (${alt.mag + alt.reserve})` : '';
   }
   $('nades').textContent = '◆'.repeat(p.grenades) + '◇'.repeat(Math.max(0, T.grenadeMax - p.grenades));
-  const sorted = [...G.entities].sort((a, b) => b.kills - a.kills);
+  const sorted = [...G.entities].sort((a, b) => pointsOf(b) - pointsOf(a));
   const leader = sorted[0];
   const left = Math.max(0, T.timeLimit - G.matchTime);
   const clock = `<div class="time">${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}</div>`;
   if (G.mode === 'team') {
     const mine = p.team, ts = G.teamScore;
-    $('score').innerHTML = `<div><b style="color:#${TEAM_COLORS[mine].toString(16)}">${ts[mine]}</b> ${TEAM_NAMES[mine]} (you)</div><div class="lead">${TEAM_NAMES[1 - mine]} ${ts[1 - mine]}</div>${clock}`;
-  } else $('score').innerHTML = `<div><b>${p.kills}</b> you</div><div class="lead">${leader === p ? 'You lead' : `${esc(leader.name)} ${leader.kills}`}</div>${clock}`;
+    $('score').innerHTML = `<div><b style="color:#${TEAM_COLORS[mine].toString(16)}">${Math.floor(ts[mine])}</b> ${TEAM_NAMES[mine]} (you)</div><div class="lead">${TEAM_NAMES[1 - mine]} ${Math.floor(ts[1 - mine])}</div>${clock}`;
+  } else $('score').innerHTML = `<div><b>${pointsOf(p)}</b> you</div><div class="lead">${leader === p ? 'You lead' : `${esc(leader.name)} ${pointsOf(leader)}`}</div>${clock}`;
+  drawObjectiveHud();
   $('net-info').textContent = isHost() ? `Hosting party ${G.net.code} · ${G.net.net.links.size + 1} players` : isClient() ? `Party ${G.net.code} · ${G.net.net.ping} ms` : '';
   $('crosshair').classList.toggle('on-target', aimOverEnemy());
   $('crosshair').className = `${$('crosshair').classList.contains('on-target') ? 'on-target ' : ''}w-${w?.def.id || ''}`;
@@ -1464,6 +1542,7 @@ let vmGunId = null, vmGun = null;
 function updateViewModel(dt) {
   const p = G.player, w = p.weapon;
   if (!w) return;
+  vmRoot.visible = !carrying(p); // the Live Wire carrier has no gun out
   if (vmGunId !== w.def.id) {
     if (vmGun) vmRoot.remove(vmGun);
     vmGun = gunModelMk2(w.def.id); vmGun.traverse((o) => (o.castShadow = false)); if (w.def.id === 'orb') { vmGun.scale.setScalar(0.62); vmGun.position.set(0.06, -0.06, 0.04); }
@@ -1501,7 +1580,7 @@ function updateMeshes(dt) {
     if (!e.weapon) continue;
     if (!e.alive) {
       if (!e.rag) e.rag = beginRagdoll(e);
-      else stepRagdoll(e.rag, m, world, T.gravity, dt);
+      else stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
       m.visible = G.time - e.deathTime < T.respawnTime - 0.3;
       continue;
     }
@@ -1577,6 +1656,7 @@ function clearMatch() {
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
+  clearObjective();
 }
 function makeEntity(spec) {
   const e = new Entity(spec.n, spec.c, !!spec.b, spec.h || 'slot');
@@ -1593,7 +1673,8 @@ function beginPlay() {
 
 function startMatch() { // solo against bots
   loadMap(settings.map);
-  clearMatch(); G.mode = DEMO && params.get('mode') === 'team' ? 'team' : 'ffa'; // ?demo&mode=team: bot-only Team Slayer
+  clearMatch(); // URL rules (?mode=team&game=hill&weapons=grabbag&gravity=low) win over the menu, for QA and testing
+  applyRules({ mode: params.get('mode') || settings.mode, game: GAME_RULE || settings.game, weapons: WEAPONS_RULE || settings.weapons, gravity: GRAVITY_RULE || settings.gravity });
   const team = G.mode === 'team';
   const player = new Entity('You', team ? TEAM_COLORS[0] : PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
@@ -1604,8 +1685,9 @@ function startMatch() { // solo against bots
     const tm = team ? (i + 1) % 2 : 0;
     const b = new Entity(BOT_NAMES[i], team ? TEAM_COLORS[tm] : BOT_COLORS[i], true, helms[i % helms.length]); b.id = 100 + i; b.team = tm; G.entities.push(b);
   }
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
   for (const e of G.entities) spawnEntity(e);
+  setupObjective(G.game);
   beginPlay();
 }
 
@@ -1623,13 +1705,13 @@ function resume() {
 }
 
 function resultRows() {
-  return [...G.entities].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
-    .map((e) => ({ id: e.id, n: e.name, k: e.kills, d: e.deaths, tm: e.team, c: e.color }));
+  return [...G.entities].sort((a, b) => pointsOf(b) - pointsOf(a) || b.kills - a.kills || a.deaths - b.deaths)
+    .map((e) => ({ id: e.id, n: e.name, k: e.kills, d: e.deaths, sc: Math.floor(e.score), tm: e.team, c: e.color }));
 }
 function endMatch() {
   if (G.state !== 'playing' && G.state !== 'paused') return;
   G.state = 'over';
-  const r = { mode: G.mode, ts: G.teamScore, rows: resultRows() };
+  const r = { ...rulesMsg(), ts: G.teamScore.map((x) => Math.floor(x)), rows: resultRows() };
   if (isHost()) G.net.net.broadcast('r', { ty: 'over', ...r });
   showResults(r);
 }
@@ -1639,12 +1721,13 @@ function showResults(r) {
   if (r.mode === 'team') title = r.ts[0] === r.ts[1] ? 'Tie game' : `${TEAM_NAMES[r.ts[0] > r.ts[1] ? 0 : 1]} team wins`;
   else title = r.rows[0].id === meId ? 'You win' : `${esc(r.rows[0].n)} wins`;
   const sw = (c) => `<span class="swatch" style="background:#${c.toString(16).padStart(6, '0')}"></span>`;
-  const score = r.mode === 'team' ? `<div class="subtitle">${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}</div>` : '';
+  const obj = r.gm && r.gm !== 'slayer';
+  const score = `<div class="subtitle">${modeName(r.mode, r.gm, r.gb, r.lo)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
   let actions = '<button id="again">Play again</button>';
   if (isHost()) actions = '<button id="again">Back to lobby</button>';
   else if (isClient()) actions = '<div class="subtitle">Waiting for the host to start the next match</div><button id="leave2" class="secondary">Leave party</button>';
   $('results').innerHTML = `<h1>${title}</h1>${score}
-    <table><tr><th>#</th><th>Player</th><th>Kills</th><th>Deaths</th></tr>${r.rows.map((e, i) => `<tr class="${e.id === meId ? 'you' : ''}"><td>${i + 1}</td><td>${sw(e.c)}${esc(e.n)}</td><td>${e.k}</td><td>${e.d}</td></tr>`).join('')}</table>
+    <table><tr><th>#</th><th>Player</th>${obj ? '<th>Points</th>' : ''}<th>Kills</th><th>Deaths</th></tr>${r.rows.map((e, i) => `<tr class="${e.id === meId ? 'you' : ''}"><td>${i + 1}</td><td>${sw(e.c)}${esc(e.n)}</td>${obj ? `<td>${e.sc}</td>` : ''}<td>${e.k}</td><td>${e.d}</td></tr>`).join('')}</table>
     <div>${actions}</div>`;
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden');
@@ -1691,7 +1774,7 @@ function renderLobby() {
       ${team ? `<span class="swatch" style="background:#${TEAM_COLORS[p.team].toString(16)}"></span>` : ''}${esc(p.name)}${p.id === 0 ? ' <i>host</i>' : ''}
       <span class="ping">${p.id === 0 ? '' : p.ping ? `${p.ping} ms` : ''}</span></div>`;
   const mapName = LEVELS[host ? settings.map : L.map]?.title || 'Relay';
-  $('lb-players').innerHTML = `<h3>${team ? 'Team Slayer' : 'Free-for-all'} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
+  $('lb-players').innerHTML = `<h3>${(() => { const r = host ? settings : L; return modeName(r.mode, r.game, r.weapons === 'grabbag', r.gravity === 'low'); })()} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
     + (bots ? `<div class="lb-row bots">+ ${bots} bot${bots > 1 ? 's' : ''} to fill</div>` : '')
     + (host && team ? '<div class="lb-hint">Click a player to switch teams</div>' : '');
   if (host && team) for (const el of $('lb-players').querySelectorAll('.lb-row[data-id]')) {
@@ -1701,7 +1784,7 @@ function renderLobby() {
 const myId = () => (isHost() ? 0 : G.net?.myId);
 function broadcastLobby() {
   if (!isHost()) return;
-  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
+  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, game: settings.game, gravity: settings.gravity, weapons: settings.weapons, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
 }
 function smallerTeam(list) { const n = [0, 0]; for (const p of list) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
 function uniqueName(name) {
@@ -1747,7 +1830,7 @@ function hostOnJoin(link) {
     }
     const spec = { id: p.id, n: p.name, tm: p.team, h: helmetFor(G.entities.length), b: 0, c: colorFor(p.team, G.entities.length) };
     const e = makeEntity(spec); e.remote = true; G.entities.push(e); spawnEntity(e);
-    link.send('r', { ty: 'start', you: p.id, mode: G.mode, map: world.name, roster: roster() });
+    link.send('r', { ty: 'start', you: p.id, ...rulesMsg(), map: world.name, roster: roster() });
     G.net.net.broadcast('r', { ty: 'roster', roster: roster() });
   }
 }
@@ -1777,7 +1860,7 @@ const roster = () => G.entities.map((e) => ({ id: e.id, n: e.name, c: e.color, t
 
 function hostStartMatch() {
   loadMap(settings.map);
-  clearMatch(); G.mode = settings.mode;
+  clearMatch(); applyRules(settings);
   const humans = L.players.map((p) => ({ ...p, team: G.mode === 'team' ? p.team : 0 }));
   const specs = humans.map((p) => ({ id: p.id, n: p.name, tm: p.team, b: 0 }));
   if (settings.fill) {
@@ -1793,10 +1876,11 @@ function hostStartMatch() {
     if (sp.id === 0) { G.player = e; G.focus = e; } else if (!sp.b) e.remote = true;
     G.entities.push(e);
   }
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
   for (const e of G.entities) spawnEntity(e);
+  setupObjective(G.game);
   const r = roster();
-  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, mode: G.mode, map: world.name, roster: r });
+  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, ...rulesMsg(), map: world.name, roster: r });
   beginPlay();
   lockPointer();
 }
@@ -1837,7 +1921,7 @@ function entState(e) {
     id: e.id, a: e.alive ? 1 : 0, x: r2(e.pos.x), y: r2(e.pos.y), z: r2(e.pos.z), vx: r2(e.vel.x), vy: r2(e.vel.y), vz: r2(e.vel.z),
     yw: Math.round(e.yaw * 1000) / 1000, p: Math.round(e.pitch * 1000) / 1000,
     f: (e.onGround ? 1 : 0) | (e.crouch ? 2 : 0) | (e.reloading ? 4 : 0) | (e.charging ? 8 : 0),
-    sh: Math.round(e.shield), hp: Math.round(e.health), k: e.kills, d: e.deaths, ra: r2(e.respawnAt), dt: r2(e.deathTime || -99),
+    sh: Math.round(e.shield), hp: Math.round(e.health), k: e.kills, sc: Math.floor(e.score), d: e.deaths, ra: r2(e.respawnAt), dt: r2(e.deathTime || -99),
     lf: r2(e.lastFired), sf: r2(e.shieldFlash), w: e.weapons.map((w) => [w.def.id, w.mag, w.reserve]), cu: e.cur, gr: e.grenades, sp: r2(e.spin),
   };
 }
@@ -1848,7 +1932,7 @@ function hostSend(dt) {
   n.snapAcc = 0;
   const statics = G.pickups.filter((p) => !p.dropped);
   const base = {
-    ty: 'snap', t: Math.round(G.time * 1000) / 1000, mt: Math.round(G.matchTime), ts: G.teamScore, ents: G.entities.map(entState),
+    ty: 'snap', t: Math.round(G.time * 1000) / 1000, mt: Math.round(G.matchTime), ts: G.teamScore.map((x) => Math.floor(x)), oj: objSnap(), ents: G.entities.map(entState),
     gr: G.grenades.map((g) => [g.id, ...v3a(g.pos)]), ob: G.orbs.map((o) => [o.id, ...v3a(o.pos)]), rk: G.rockets.map((k) => [k.id, ...v3a(k.pos), ...v3a(k.vel)]),
     pk: statics.map((p) => (p.available ? 1 : 0)).join(''),
     pw: statics.map((p) => (p.rotation ? p.weapon : '')).join(','),
@@ -1876,7 +1960,7 @@ function joinParty(code) {
 }
 function clientOnMessage(msg) {
   switch (msg.ty) {
-    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
+    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, game: msg.game, gravity: msg.gravity, weapons: msg.weapons, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
     case 'full': leaveParty('That party is full (8 players).'); break;
     case 'start': clientStart(msg); break;
     case 'roster': syncRoster(msg.roster); break;
@@ -1888,10 +1972,11 @@ function clientOnMessage(msg) {
 }
 function clientStart(msg) {
   loadMap(msg.map || 'relay'); // the host's arena, so pickups and spawns line up
-  clearMatch(); G.mode = msg.mode;
+  clearMatch(); applyRules({ mode: msg.mode, game: msg.gm, weapons: msg.gb ? 'grabbag' : 'standard', gravity: msg.lo ? 'low' : 'normal' });
   const n = G.net; n.myId = msg.you; n.pending = []; n.snaps = []; n.off = null; n.latest = -1;
   syncRoster(msg.roster);
-  for (const s of world.pickupSpots) spawnPickup(s);
+  spawnMapPickups();
+  setupObjective(G.game);
   beginPlay();
   centerMsg('Click to play');
 }
@@ -1918,7 +2003,8 @@ function clientSnap(s) {
   if (s.t <= n.latest) return; // arrived out of order: use it for smoothing only
   n.latest = s.t;
   G.matchTime = s.mt; G.teamScore = s.ts;
-  for (const e of G.entities) { const st = s.map.get(e.id); if (st) { e.kills = st.k; e.deaths = st.d; } }
+  for (const e of G.entities) { const st = s.map.get(e.id); if (st) { e.kills = st.k; e.deaths = st.d; e.score = st.sc || 0; } }
+  applyObjSnap(s.oj);
   // pickups
   const statics = G.pickups.filter((p) => !p.dropped);
   const pw = s.pw ? s.pw.split(',') : [];
@@ -2036,6 +2122,7 @@ function clientEvent(ev) {
   const at = (a) => new V3(a[0], a[1], a[2]);
   if (ev.to !== undefined && ev.to !== me) return;
   switch (ev.e) {
+    case 'ann': centerMsg(ev.t); return;
     case 'fire': {
       if (ev.id === me) return; // you already saw your own shot
       const e = G.entities.find((x) => x.id === ev.id), def = WEAPONS[ev.w]; if (!e || !def) return;
@@ -2100,14 +2187,19 @@ bindSetting('opt-diff', 'difficulty', (v) => v);
 bindSetting('opt-invert', 'invertY');
 bindSetting('opt-vol', 'volume', parseFloat, (v) => `${Math.round(v * 100)}%`);
 bindSetting('opt-name', 'name', (v) => v);
-bindSetting('lb-mode', 'mode', (v) => v);
 bindSetting('lb-fill', 'fill');
+// Match rules have a menu copy (solo) and a lobby copy (party host); keep the two in step.
+for (const [key, name] of [['mode', 'mode'], ['game', 'game'], ['weapons', 'weapons'], ['gravity', 'gravity']]) {
+  bindSetting(`opt-${name}`, key, (v) => v); bindSetting(`lb-${name}`, key, (v) => v);
+  $(`opt-${name}`).addEventListener('input', () => { $(`lb-${name}`).value = settings[key]; });
+  $(`lb-${name}`).addEventListener('input', () => { $(`opt-${name}`).value = settings[key]; });
+}
 bindSetting('lb-diff', 'difficulty', (v) => v);
 bindSetting('opt-map', 'map', (v) => v);
 bindSetting('lb-map', 'map', (v) => v);
 $('opt-map').addEventListener('input', () => { $('lb-map').value = settings.map; if (G.state === 'paused' && !G.net) { G.state = 'menu'; $('play').textContent = 'Play solo'; } });
 $('lb-map').addEventListener('input', () => { $('opt-map').value = settings.map; });
-for (const id of ['lb-mode', 'lb-fill', 'lb-map']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
+for (const id of ['lb-mode', 'lb-game', 'lb-weapons', 'lb-gravity', 'lb-fill', 'lb-map']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
 $('play').onclick = () => {
   sfx.init();
   if (G.state === 'paused') resume();
@@ -2146,6 +2238,7 @@ function update(dt) {
   updateOrbs(dt);
   updateRockets(dt);
   updatePickups(dt);
+  if (G.game !== 'slayer' && updateObjective(dt)) endMatch();
   if (G.matchTime >= T.timeLimit) endMatch();
   if (isHost()) { recordHistory(); hostSend(dt); }
 }
@@ -2160,7 +2253,7 @@ function frame(now) {
   else if (live) update(dt);
   updateFx(dt);
   if (G.focus && G.state !== 'lobby') {
-    updateMeshes(dt); updateCamera(dt); updateViewModel(dt); updateHud();
+    updateMeshes(dt); updateObjectiveVisuals(dt, G.focus); updateCamera(dt); updateViewModel(dt); updateHud();
   } else { // menu backdrop: slow orbit
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);

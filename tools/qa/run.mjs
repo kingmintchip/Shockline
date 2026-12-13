@@ -4,6 +4,8 @@
 //   node tools/qa/run.mjs --seeds 4 --seconds 600 the nightly run
 //   node tools/qa/run.mjs --only spindle:ffa:3    replay one match exactly (same seed, same result)
 //
+// Modes: ffa or team, plus any rules joined with +: hill, wire (objective modes), grabbag (random guns), low (Low Orbit).
+//   e.g. --modes ffa,team,ffa+hill,team+wire,ffa+grabbag+low
 // Options: --maps relay,spindle  --modes ffa,team  --seeds N  --seed-start N  --seconds S  --out dir  --fail-on-crash
 // Writes <out>/report.json, <out>/report.md and <out>/shots/*.jpg. Needs Playwright (`npm i playwright`).
 import http from 'node:http';
@@ -53,6 +55,16 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const monitor = fs.readFileSync(path.join(root, 'tools/qa/monitor.js'), 'utf8');
 
 const results = [];
+// A mode string is a team setting plus optional rules: ffa, team+hill, ffa+wire+grabbag, team+low ...
+const modeQuery = (m) => {
+  const parts = m.split('+'), q = [`mode=${parts.includes('team') ? 'team' : 'ffa'}`];
+  for (const x of parts) {
+    if (x === 'hill' || x === 'wire') q.push(`game=${x}`);
+    else if (x === 'grabbag') q.push('weapons=grabbag');
+    else if (x === 'low') q.push('gravity=low');
+  }
+  return q.join('&');
+};
 for (const r of runs) {
   const label = `${r.map}:${r.mode}:${r.seed}`;
   process.stdout.write(`${label} ... `);
@@ -64,7 +76,7 @@ for (const r of runs) {
   page.on('pageerror', (e) => consoleErrors.push(String(e.stack || e)));
   let res;
   try {
-    await page.goto(`${base}/index.html?qa&map=${r.map}&mode=${r.mode}&seed=${r.seed}&bots=7`, { waitUntil: 'load' });
+    await page.goto(`${base}/index.html?qa&map=${r.map}&${modeQuery(r.mode)}&seed=${r.seed}&bots=7`, { waitUntil: 'load' });
     await page.waitForFunction(() => typeof window.__step === 'function' && window.__world, null, { timeout: 60000 });
     await page.addScriptTag({ content: monitor });
     res = await page.evaluate(([s, limit]) => window.__qaRun({ seconds: s, timeLimit: limit }), [seconds, T.timeLimit]);
@@ -80,7 +92,7 @@ for (const r of runs) {
   for (const f of res.findings) if (hasSpot(f) && !wanted.has(f.fp) && wanted.size < 6) wanted.set(f.fp, f);
   if (wanted.size) {
     try {
-      await page.goto(`${base}/index.html?qa&map=${r.map}&mode=${r.mode}&seed=${r.seed}&bots=7`, { waitUntil: 'load' });
+      await page.goto(`${base}/index.html?qa&map=${r.map}&${modeQuery(r.mode)}&seed=${r.seed}&bots=7`, { waitUntil: 'load' });
       await page.waitForFunction(() => typeof window.__step === 'function' && window.__world, null, { timeout: 60000 });
       let at = 0;
       for (const f of [...wanted.values()].sort((a, b) => a.tick - b.tick)) {

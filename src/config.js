@@ -114,6 +114,40 @@ export const WEAPONS = {
   },
 };
 
+// Grab Bag: a weapons rule that works on top of Free-for-all or Team Slayer.
+// Everyone spawns with two different random guns and there are no guns on the map, so you
+// fight with what you're dealt or scavenge what others drop. weight = how often a gun comes up
+// (power weapons rarer: Rail, Orb, Cleaver, Comet); reserve multiplies its spare ammo. GUESS: all numbers, tune by feel.
+export const GRAB_BAG = {
+  name: 'Grab Bag',
+  pool: {
+    carbine:  { weight: 1.0, reserve: 1.5 },
+    pistol:   { weight: 0.8, reserve: 1.5 },
+    arc:      { weight: 1.0, reserve: 1.5 },
+    marksman: { weight: 1.0, reserve: 1.5 },
+    scatter:  { weight: 0.7, reserve: 1.5 },
+    rail:     { weight: 0.45, reserve: 1.5 },
+    orb:      { weight: 0.45, reserve: 2 },
+    blade:    { weight: 0.45, reserve: 1 },   // Ion Cleaver (power weapon)
+    rocket:   { weight: 0.45, reserve: 1.5 }, // Comet Launcher (power weapon)
+  },
+  grenades: [1, 3],   // random frag count on spawn (inclusive)
+  mapWeapons: false,  // weapon pickups on the map stay out; health and grenade pickups stay in
+};
+
+// Objective modes. Each one has a free-for-all and a team version. Points tick up once a second.
+// GUESS: all numbers, tune by feel.
+export const MODES = {
+  slayer: { name: 'Slayer' },
+  // Hill Hop: stand in the zone alone (or with only teammates) to score. The zone hops to a new spot every so often.
+  hill: { name: 'Hill Hop', radius: 3.6, height: 3.2, moveEvery: 60, minHop: 14, ffaLimit: 60, teamLimit: 100, color: 0x3ff6ff },
+  // Live Wire: grab the charged core and hold it to score. The carrier can't shoot or throw grenades; fire swings the
+  // core instead (a hard hit). Dropped on death; goes back home if nobody touches it for returnAfter seconds.
+  wire: { name: 'Live Wire', ffaLimit: 60, teamLimit: 100, returnAfter: 15, reach: 1.4, swingDamage: 120, swingCooldown: 0.75, color: 0xfff04a },
+};
+// Low Orbit: a gravity rule that works with every mode. Lower gravity, slightly softer jump, so jumps go higher and hang.
+export const LOW_ORBIT = { name: 'Low Orbit', gravity: 0.45, jump: 0.85 };
+
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
 // they see the world a beat late, re-react when you change direction, and aim with a springy
 // "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.
