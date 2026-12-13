@@ -21,13 +21,18 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
-THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k"}
+THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k",
+                "starlite": "googie", "coralline": "nouveau"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
 TILE["cassette"]["wall"] = (6, 6)
 TILE["memphis"].update({"wall": (6, 6), "floor": (3, 3), "cover": (2, 2)})
 TILE["y2k"].update({"wall": (9, 9), "floor": (6, 6), "pit": (6, 6), "catwalk": (2, 2)})
+TILE["googie"].update({"wall": (8, 8), "floor": (6, 6), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3), "catwalk": (3, 3),
+                       "ramp": (3, 3)})
+TILE["nouveau"].update({"wall": (7.5, 7.5), "floor": (4, 4), "pit": (3, 3), "ramp": (2.5, 2.5), "catwalk": (3, 3),
+                        "glass": (3.5, 3.5), "cover": (1.5, 1.5)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
 RNG = np.random.default_rng(11)
@@ -427,6 +432,193 @@ def y2k():
     ceiling_plain(T, 0xEEF2F6, SEA)
 
 
+# ================================================================== googie (Starlite Motor Court)
+G_TANG, G_TURQ, G_PINK, G_GOLD, G_CREAM, G_CHROME, G_STONE, G_INDIGO = (0xFF7A3D, 0x2BB3B1, 0xF27BA5, 0xF2B53A, 0xF6EBD2,
+                                                                        0xC9CED6, 0x6B5E55, 0x2A2457)
+
+
+def chips(base, cols, count, make, seed):
+    """Scatter shapes over a base colour, tiling (drawn 3x3 and cropped). make(draw, x, y, colour, rng)."""
+    im = Image.new("RGB", (N * 3, N * 3), tuple(int(v * 255) for v in C(base))); d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        x, y = rng.random(2) * N; col = tuple(int(v * 255) for v in C(int(rng.choice(cols))))
+        for ox in (0, N, 2 * N):
+            for oy in (0, N, 2 * N):
+                make(d, x + ox, y + oy, col, rng)
+    return np.asarray(im.crop((N, N, 2 * N, 2 * N)), np.float32) / 255.0
+
+
+def boomerang(d, x, y, col, rng, s=1.0):
+    a = rng.random() * 2 * np.pi; L = rng.uniform(9, 14) * s; w = 2.4 * s
+    for sgn in (-1, 1):                                   # two arms meeting at a bent elbow
+        b = a + sgn * 0.55
+        d.line([(x, y), (x + L * np.cos(b), y + L * np.sin(b))], fill=col, width=int(w * 2))
+    d.ellipse([x - w, y - w, x + w, y + w], fill=col)
+
+
+def ledgestone(courses=18, seed=3):
+    """Stacked flagstone: uneven horizontal courses of stones in warm greys (tiles). Returns (albedo, height)."""
+    rng = np.random.default_rng(seed)
+    alb = np.zeros((N, N, 3), np.float32); h = np.zeros((N, N), np.float32)
+    edges = np.cumsum(rng.uniform(0.6, 1.4, courses)); edges = np.concatenate([[0], edges / edges[-1]])
+    tones = [0x9A8C80, 0x7D7068, 0x8E8378, 0x6E655E, 0xA69888, 0x857A72, 0xB0A08C, 0x77695C]
+    for a, b in zip(edges, edges[1:]):
+        rows = (yy[:, 0] >= a) & (yy[:, 0] < b)
+        cuts = np.sort(rng.random(rng.integers(9, 15)))
+        seg = np.searchsorted(cuts, xx[0]) % len(cuts)
+        for k in range(len(cuts)):
+            m = rows[:, None] & (seg == k)[None, :]
+            alb[m] = C(int(rng.choice(tones))) * rng.uniform(0.9, 1.08)
+            h[m] = rng.uniform(0.6, 1.0)
+        g = rows[:, None] & ((np.abs(yy - a) < 0.006) | (np.abs(yy - b) < 0.004))
+        for c in cuts:                                        # vertical joints between stones
+            g |= rows[:, None] & (np.abs(xx - c) < 0.0035)
+        alb[g] = C(0x4A403A); h[g] = 0
+    alb *= (0.88 + 0.24 * noise(40, 3))[..., None]
+    return alb, h * (0.8 + 0.2 * noise(30, 2))
+
+
+def googie():
+    T = "googie"
+    # floor: pebble concrete (exposed aggregate) in 3 m slabs with soft joints
+    h0, sm = seams(2, 2, 0.002, 0.006)
+    peb = chips(0xC8BFB5, [0xA79C92, 0x7E746B, 0xE2DAD0, 0x8A7B70], 2600,
+                lambda d, x, y, c, r: d.ellipse([x - 1.6, y - 1.3, x + 1.6, y + 1.3], fill=c), 21)
+    alb = peb * ((0.93 + 0.07 * h0) * (1 - sm * 0.35) * grime(0.05))[..., None]
+    save(T, "floor", alb, h0 + 0.15 * noise(60, 2), 3)
+    # pit (the diner's lounge trench): boomerang terrazzo on cream with brass divider strips
+    h0, sm = seams(2, 2, 0.0018, 0.003)
+    tz = chips(G_CREAM, [G_TANG, G_TURQ, G_GOLD, G_PINK], 300, boomerang, 7)
+    alb = paint(tz, 1.0 + 0 * xx, (sm, 0xC98C16))
+    save(T, "pit", alb, 0.5 + 0.3 * h0, 2)
+    # wall (8 m): stacked flagstone up to 5 m, a cream stucco frieze with a turquoise band and pink neon line, stone cap
+    st, sh = ledgestone(30, 3)
+    Hh = (1 - yy) * 8.0
+    fr = band(5.0, 7.6, Hh)
+    stucco = C(G_CREAM)[None, None, :] * (0.92 + 0.08 * noise(50, 3))[..., None]
+    alb = st * (1 - fr[..., None]) + stucco * fr[..., None]
+    alb = paint(alb, 1.0 + 0 * xx, (band(5.5, 5.9, Hh), G_TURQ), (band(6.6, 6.68, Hh), G_PINK), (band(7.6, 8.0, Hh), 0x8A7B70))
+    neon = band(6.58, 6.70, Hh)
+    save(T, "wall", alb, sh * (1 - fr) + fr * 0.7, 5, emissive=soft(neon, 1.5)[..., None] * C(G_PINK))
+    # ramp: pebble concrete with tangerine chevrons pointing uphill
+    chev = band(0.0, 0.14, ((1 - yy) * 4 - np.abs(xx - 0.5) * 1.2) % 1.0)
+    save(T, "ramp", paint(peb * grime(0.04)[..., None], 1.0 + 0 * xx, (soft(chev, 0.7), G_TANG)), 0.5 + 0.3 * chev, 3)
+    # catwalk (boomerang canopy roofs): cream standing-seam roof with a turquoise underline every seam
+    seam = band(0.0, 0.03, (xx * 6) % 1.0)
+    save(T, "catwalk", paint(G_CREAM, (0.9 + 0.1 * np.cos(((xx * 6) % 1.0) * 2 * np.pi)) * grime(0.03), (soft(seam, 0.6), 0xBFC6CE)),
+         0.5 + 0.2 * np.cos(((xx * 6) % 1.0) * 2 * np.pi), 4)
+    # deck (motel facade, 6 m x 3 m): cream stucco, a door, a glowing window, stone plinth (Ember tangerine, Tide turquoise)
+    Hh = (1 - yy) * 3.0; Wd = xx * 6.0
+    door = band(0.6, 1.6, Wd) * band(0.25, 2.3, Hh)
+    win = band(2.4, 5.2, Wd) * band(1.0, 2.1, Hh)
+    mull = win * ((np.abs(Wd - 3.8) < 0.04) | (np.abs(Hh - 1.55) < 0.03)).astype(np.float32)
+    knob = ((Wd - 1.45) ** 2 + (Hh - 1.2) ** 2 < 0.004).astype(np.float32)
+    plinth = band(0.0, 0.25, Hh); cap = band(2.75, 3.0, Hh)
+    for key, col in (("deck", G_TANG), ("deckb", G_TURQ)):
+        alb = paint(G_CREAM, (0.9 + 0.1 * noise(50, 3)), (plinth, G_STONE), (cap, G_PINK), (door, col), (knob, G_GOLD),
+                    (win, 0xFFD69A), (mull, G_CHROME))
+        save(T, key, alb, 0.6 - 0.3 * door - 0.2 * win + 0.2 * plinth, 4, emissive=(win * (1 - mull) * 0.85)[..., None] * C(0xFFC070))
+    # cover: starburst laminate, turquoise with small gold sparkle bursts and a chrome edge band
+    def burst(d, x, y, c, r):
+        s = r.uniform(5, 9)
+        for k in range(4):
+            a = k * np.pi / 4
+            d.line([(x - s * np.cos(a), y - s * np.sin(a)), (x + s * np.cos(a), y + s * np.sin(a))], fill=c, width=2)
+    lam = chips(0x9EE3E0, [G_GOLD, 0xFFFFFF], 120, burst, 4)
+    save(T, "cover", paint(lam, 1.0 + 0 * xx, (band(0.0, 0.06, yy), G_CHROME), (band(0.94, 1.0, yy), G_CHROME)), 0.5 + 0 * xx, 1)
+    # bunker: glass curtain wall, warm amber behind thin chrome mullions
+    mull = ((xx * 5) % 1.0 < 0.04).astype(np.float32)
+    glow = np.stack([1.0 + 0 * yy, 0.84 - 0.2 * (1 - yy), 0.6 - 0.35 * (1 - yy)], -1)
+    save(T, "bunker", paint(glow, 1.0 + 0 * xx, (mull, G_CHROME)), 1 - mull * 0.5, 3, emissive=((1 - mull) * 0.6)[..., None] * C(0xFFB050))
+    brushed(T, 0xD6DBE2)
+    ceiling_plain(T, G_INDIGO, G_PINK)
+
+
+# ================================================================== nouveau (Coralline)
+N_CORAL, N_TEAL, N_GLASS, N_VERD, N_GOLD, N_PEARL, N_DEEP, N_AMBER = (0xFF7A5C, 0x1F8A8A, 0x8FD3B6, 0x5FA38C, 0xC9A23A,
+                                                                      0xF3EDE2, 0x0B2A3A, 0xFFC79A)
+
+
+def cells(n, seed, jitter=0.85):
+    """Tiling Voronoi on an n x n jittered grid: (cell id, distance to the nearest edge in cell units)."""
+    rng = np.random.default_rng(seed)
+    pts = 0.5 + (rng.random((n, n, 2)) - 0.5) * jitter
+    gx, gy = xx * n, yy * n
+    ix, iy = np.floor(gx).astype(int), np.floor(gy).astype(int)
+    d1 = np.full((N, N), 9.0, np.float32); d2 = np.full((N, N), 9.0, np.float32); cid = np.zeros((N, N), np.int32)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            cx, cy = ix + dx, iy + dy
+            p = pts[cy % n, cx % n]
+            d = np.sqrt((cx + p[..., 0] - gx) ** 2 + (cy + p[..., 1] - gy) ** 2)
+            closer = d < d1
+            d2 = np.where(closer, d1, np.minimum(d2, d)); cid = np.where(closer, (cy % n) * n + cx % n, cid)
+            d1 = np.minimum(d1, d)
+    return cid, (d2 - d1) * 0.5
+
+
+def trencadis(n, cols, seed, grout=0x2C3A3E, gw=0.045):
+    """Broken-tile mosaic: Voronoi shards in the given colours with dark grout. Returns (albedo, height)."""
+    cid, edge = cells(n, seed)
+    rng = np.random.default_rng(seed + 1)
+    pal = np.array([C(c) for c in cols])[rng.integers(0, len(cols), n * n)] * rng.uniform(0.86, 1.08, (n * n, 1))
+    alb = pal[cid] * (0.94 + 0.06 * noise(30, 2))[..., None]
+    g = np.clip(1 - (edge - gw * 0.5) / (gw * 0.5), 0, 1)
+    alb = alb * (1 - g[..., None]) + C(grout)[None, None, :] * g[..., None]
+    return alb, 1 - g
+
+
+def nouveau():
+    T = "nouveau"
+    # floor: nacre (mother-of-pearl) tiles with thin gold grout and a soft rainbow sheen that drifts across each tile
+    h0, sm = seams(4, 4, 0.002, 0.006)
+    sheen = noise(6, 3, 0.55)
+    alb = np.stack([0.95 + 0.05 * np.cos(2 * np.pi * (sheen + s)) for s in (0.0, 0.33, 0.66)], -1) * C(N_PEARL)[None, None, :] / C(N_PEARL).max()
+    alb = paint(alb * (0.92 + 0.08 * h0)[..., None], 1.0 + 0 * xx, (sm, N_GOLD))
+    save(T, "floor", alb, h0 + 0.1 * sheen, 3)
+    # wall (7.5 m): wavy hand plaster in pearl, a broken-tile mosaic dado to 1.2 m under a gold line, ribs at the top
+    Hh = (1 - yy) * 7.5
+    rip = np.sin((Hh * 3.2 + 0.6 * np.sin(xx * 2 * np.pi * 2) + 0.35 * noise(4, 2)) * 2 * np.pi)
+    plaster = C(N_PEARL)[None, None, :] * (0.9 + 0.05 * rip + 0.05 * noise(40, 2))[..., None]
+    mos, mh = trencadis(14, [N_TEAL, N_GLASS, N_PEARL, N_CORAL, N_DEEP, N_TEAL], 5)
+    dado = band(0, 1.2, Hh)[..., None]
+    alb = plaster * (1 - dado) + mos * dado
+    alb = paint(alb, 1.0 + 0 * xx, (band(1.2, 1.32, Hh), N_GOLD), (band(6.9, 7.5, Hh), 0xE7C9B5))
+    save(T, "wall", alb, (0.5 + 0.2 * rip) * (1 - dado[..., 0]) + mh * dado[..., 0], 4)
+    # ramp: trencadis in coral, pearl and gold (the spiral ramps up the tower)
+    alb, h = trencadis(10, [N_CORAL, N_PEARL, N_GOLD, 0xF6E6D6, N_CORAL, N_TEAL], 9)
+    save(T, "ramp", alb, h, 5)
+    # catwalk (the tower top): gold and pearl mosaic in a sunburst of shards
+    alb, h = trencadis(12, [N_GOLD, N_PEARL, 0xF0D58A, N_GLASS, N_PEARL], 13)
+    save(T, "catwalk", alb, h, 5)
+    # pit (under the water): teal and sea-glass mosaic, darker toward the grout
+    alb, h = trencadis(9, [N_TEAL, N_GLASS, 0x17706F, 0x6FC4C0, N_PEARL], 17, grout=0x0F2E36)
+    save(T, "pit", alb, h, 5)
+    # cover: ribbed shell plaster, fluted cream to blush
+    fl = np.cos(((xx * 8) % 1.0) * 2 * np.pi)
+    alb = (C(0xF6E6D6)[None, None, :] * (1 - yy[..., None] * 0.4) + C(0xE7C9B5)[None, None, :] * yy[..., None] * 0.4) * (0.88 + 0.12 * fl)[..., None]
+    save(T, "cover", alb, 0.5 + 0.4 * fl, 4)
+    save(T, "deck", alb, 0.5 + 0.4 * fl, 4)
+    save(T, "bunker", alb, 0.5 + 0.4 * fl, 4)
+    # metal: verdigris copper, green-blue patina with warm copper showing at the edges
+    pat = noise(10, 4, 0.6)
+    alb = C(N_VERD)[None, None, :] * (0.8 + 0.3 * pat)[..., None]
+    alb = paint(alb, 1.0 + 0 * xx, (np.clip((pat - 0.62) * 6, 0, 1), 0xB8774A), (np.clip((0.3 - pat) * 6, 0, 1), 0x8CC4AE))
+    save(T, "metal", alb, pat * 0.4, 2)
+    # ceiling: wavy plaster with ribs like a whale's ribcage
+    rib = np.cos(((xx * 3) % 1.0) * 2 * np.pi) ** 8
+    alb = C(0xE6DCCB)[None, None, :] * (0.75 + 0.15 * noise(20, 3) + 0.2 * rib)[..., None]
+    save(T, "ceiling", alb, rib, 5)
+    # glass: stained glass (dome, portholes), leaded panes in sea glass, amber and teal, glowing
+    cid, edge = cells(5, 23, 0.6)
+    rng = np.random.default_rng(29)
+    pal = np.array([C(c) for c in (N_GLASS, N_AMBER, N_TEAL, 0xC2EBD8, 0x6FC4C0, N_AMBER)])[rng.integers(0, 6, 25)]
+    lead = np.clip(1 - (edge - 0.02) / 0.02, 0, 1)
+    alb = pal[cid] * (0.85 + 0.15 * noise(12, 2))[..., None] * (1 - lead[..., None]) + C(0x1A2A2E)[None, None, :] * lead[..., None]
+    save(T, "glass", alb, 1 - lead, 4, emissive=alb * (1 - lead[..., None]) * 0.9)
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -444,7 +636,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis(); y2k()
+    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)

@@ -45,15 +45,17 @@ MAPS = {
     # Y2K launch-night pavilion: 1.5 m sunken dome floor, 2 m display pods, 3 m base decks and S-catwalks that meet them.
     "halcyon": {"title": "Halcyon Expo", "H": {"pit": -1.5, "deck": 3.0, "catwalk": 3.0, "tower": 2.0, "wall": 9.0, "pillar": 4.5},
                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "dress": "y2k"},
-    # Googie motor court: 1.5 m lounge trench, 3 m motel decks, canopies and the rocket sign's star. Greybox only so far.
+    # Googie motor court: 1.5 m lounge trench, 3 m motel decks, canopies and the rocket sign's star. Dressed in dress_googie.
     # Jump pads go on the side of the star their plan mark is on, and pickups drawn on a canopy or the star sit on it.
     "starlite": {"title": "Starlite Motor Court", "H": {"pit": -1.5, "deck": 3.0, "catwalk": 3.0, "wall": 8.0, "pillar": 3.0},
-                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True},
+                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
+                 "dress": "googie"},
     # Nouveau Organic undersea resort: a 1 m flooded pit (half speed, muffled sound), a 2.5 m tower top over it reached by
-    # current tubes (jump pads) and spiral ramps, under a 7.5 m ceiling with a glass dome over the pit. Greybox only so far.
+    # current tubes (jump pads) and spiral ramps, under a 7.5 m ceiling with a stained-glass dome over the pit. Dressed in dress_nouveau.
     "coralline": {"title": "Coralline", "H": {"pit": -1.0, "catwalk": 2.5, "wall": 7.5, "pillar": 4.0}, "ceiling": 7.5,
                   "glass_over_pit": True, "water": -0.2, "water_speed": 0.5, "underwater": True,
-                  "ramps_to_catwalks": True, "zones": {"pit": "Water"}, "pad_side_by_mark": True, "catwalk_pickups": True},
+                  "ramps_to_catwalks": True, "zones": {"pit": "Water"}, "pad_side_by_mark": True, "catwalk_pickups": True,
+                  "dress": "nouveau"},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -198,6 +200,14 @@ def box_uvs(ob):
             if metal.name not in me.materials:
                 me.materials.append(metal)
             p.material_index = list(me.materials).index(metal)
+    floor = bpy.data.materials.get("M_Grey_Floor")
+    if THEME == "googie" and floor:         # motel facades on the sides only; their roofs are pebble-concrete walkways
+        for p in me.polygons:
+            mat = me.materials[p.material_index] if me.materials else None
+            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide") and p.normal.z > 0.5:
+                if floor.name not in me.materials:
+                    me.materials.append(floor)
+                p.material_index = list(me.materials).index(floor)
     for p in me.polygons:
         mat = me.materials[p.material_index] if me.materials else None
         tu, tv = TILE.get(TEX_OF.get(mat.name if mat else "", ""), (2.0, 2.0))
@@ -378,9 +388,9 @@ def y2k_mat(name, rough=0.16, metal=0.0, alpha=1.0, emissive=0.0, tag=""):
     return L.material(f"M_Y2K_{name.title()}{tag}", Y2KC[name], rough=rough, metal=metal, alpha=alpha, emissive=emissive)
 
 
-def rbox(lv, part, m, cx, cy, z0, w, d, h, r):
+def rbox(lv, part, m, cx, cy, z0, w, d, h, r, seg=3):
     """Rounded box standing on z0, centred on plan point (cx, cy); w along x, d along y (plan metres)."""
-    lv.builder(part).add(L._rbox, (w, h, d, r, 3), m, Matrix.Translation(bl(cx, cy, z0 + h / 2)) @ L.PROTO_TO_BL)
+    lv.builder(part).add(L._rbox, (w, h, d, r, seg), m, Matrix.Translation(bl(cx, cy, z0 + h / 2)) @ L.PROTO_TO_BL)
 
 
 def dress_y2k(lv, mat, landmark, lamps, covers, pods, frosts):
@@ -482,6 +492,445 @@ def dress_y2k(lv, mat, landmark, lamps, covers, pods, frosts):
             f = k / 8
             p = a.lerp(b, f)
             beam("DomeTruss", chrome, p, p + Vector((0, 0, 0.9)), 0.07)
+
+
+# ------------------------------------------------------------------ Googie dressing (Starlite Motor Court, synthesis)
+# The greybox collision stays as it is; cover and pillars are hidden boxes inside the props, the same as Halcyon.
+GOOGIE = CFG.get("dress") == "googie"
+NOUVEAU = CFG.get("dress") == "nouveau"
+SEARCH_Z = 10.5          # apex of the rocket sign's arches; the searchlights in world.js sit here (keep in step)
+
+
+def gmat(name, color, rough=0.35, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Googie_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def hring(lv, part, m, x, y, z, R, t, n=32, tilt=None, sides=6):
+    """A horizontal ring (torus) around plan point (x, y) at height z."""
+    lv.builder(part).add(L._torus, (R, t, n, sides), m,
+                         Matrix.Translation(bl(x, y, z)) @ (tilt or Matrix.Identity(4)) @ L.PROTO_TO_BL @ Matrix.Rotation(math.pi / 2, 4, "X"))
+
+
+def vring(lv, part, m, x, y, z, R, t, fx, fy, n=32, sides=6):
+    """A ring standing up, facing plan direction (fx, fy)."""
+    lv.builder(part).add(L._torus, (R, t, n, sides), m,
+                         Matrix.Translation(bl(x, y, z)) @ face_rot(fx, fy) @ L.PROTO_TO_BL @ Matrix.Rotation(math.pi / 2, 4, "X"))
+
+
+def disc(lv, part, m, x, y, z, r, fx, fy, n=28, th=0.03):
+    lv.lathe(part, m, [(0, 0), (r, 0), (r, th), (0, th)], bl(x, y, z), n=n, rot=face_rot(fx, fy))
+
+
+def chain(lv, part, m, pts, r):
+    for a, b in zip(pts, pts[1:]):
+        lv.builder(part).add(_beam, (a, b, r), m, Matrix.Identity(4), sharp_angle=20)
+
+
+def rbox1(lv, part, m, cx, cy, z0, w, d, h, r):
+    """rbox with a single bevel step: rounded enough at play distance, a fraction of the triangles."""
+    rbox(lv, part, m, cx, cy, z0, w, d, h, r, seg=1)
+
+
+def dress_googie(lv, mat, covers, pillars, catwalks, decks):
+    tang, turq, pink = gmat("Tangerine", 0xFF7A3D, 0.3), gmat("Turquoise", 0x2BB3B1, 0.3), gmat("Flamingo", 0xF27BA5, 0.3)
+    cream, gold = gmat("Cream", 0xF6EBD2, 0.45), gmat("Gold", 0xF2B53A, 0.3, 0.35)
+    chrome = gmat("Chrome", 0xD6DBE2, 0.22, 0.35)
+    tire, glass = gmat("Tire", 0x1E1630, 0.7), gmat("CarGlass", 0x9EE3E0, 0.1, 0.2, alpha=0.55)
+    n_pink, n_turq = gmat("NeonPink", 0xF27BA5, emissive=3.0), gmat("NeonTurq", 0x2BB3B1, emissive=3.0)
+    n_tang, n_gold = gmat("NeonTang", 0xFF7A3D, emissive=3.0), gmat("NeonGold", 0xF2B53A, emissive=3.0)
+    pool = gmat("PoolWater", 0x5FD8E0, 0.05, emissive=0.6)
+    cx, cy = W / 2, D / 2
+    pylon = next((r for r in pillars if r.contains(cx, cy)), None)
+    signs = [r for r in pillars if r is not pylon and max(r.w, r.h) > 1.5]
+    cols = [r for r in pillars if r is not pylon and r not in signs]
+    # ---- the rocket sign: four upswept boomerang arches from the diner columns meet over the star, the rocket on top
+    apex = bl(cx, cy, SEARCH_Z)
+    for c in cols:
+        a = bl(c.cx, c.cy, H["pillar"])
+        pts = []
+        for k in range(17):
+            t = k / 16
+            p = a.lerp(apex, t)
+            p.z = H["pillar"] + (SEARCH_Z - H["pillar"]) * (1 - (1 - t) ** 2.2)
+            pts.append(p)
+        chain(lv, "RocketArches", cream, pts, 0.24)
+        chain(lv, "RocketArches", n_pink, [p + Vector((0, 0, -0.27)) for p in pts[1:-1]], 0.06)
+        lv.lathe("DinerColumns", chrome, [(0, 0), (0.5, 0), (0.42, 0.2), (0.38, H["pillar"]), (0, H["pillar"])], bl(c.cx, c.cy, 0), n=14)
+        for z in (0.9, 1.8):
+            hring(lv, "DinerColumns", n_gold, c.cx, c.cy, z, 0.42, 0.05, 14, sides=4)
+    lv.lathe("Rocket", chrome, [(0, -0.6), (1.5, -0.6), (1.5, -0.3), (1.0, 0.0), (0, 0.0)], apex, n=32)   # the saddle
+    body = [(0, 0), (0.75, 0), (1.05, 0.7), (1.15, 2.2), (1.05, 3.6), (0, 3.6)]
+    lv.lathe("Rocket", cream, body, apex, n=32)
+    lv.lathe("Rocket", tang, [(0, 3.6), (1.05, 3.6), (0.85, 4.6), (0.45, 5.6), (0.0, 6.5)], apex, n=32)
+    hring(lv, "Rocket", n_pink, cx, cy, SEARCH_Z + 1.2, 1.12, 0.07, 32)
+    hring(lv, "Rocket", gold, cx, cy, SEARCH_Z + 2.4, 2.4, 0.08, 40, tilt=Matrix.Rotation(0.35, 4, "Y"))
+    for fx, fy in ((1, 0), (-1, 0), (0, 1), (0, -1)):         # four swept fins in turquoise
+        x0, x1 = (cx + 0.8, cx + 2.3) if fx > 0 else (cx - 2.3, cx - 0.8)
+        y0, y1 = (cy + 0.8, cy + 2.3) if fy > 0 else (cy - 2.3, cy - 0.8)
+        z = SEARCH_Z
+        if fy == 0:
+            tops = (z + 2.6, z + 0.6, z + 0.6, z + 2.6) if fx > 0 else (z + 0.6, z + 2.6, z + 2.6, z + 0.6)
+            lv.slab("Rocket", turq, x0, cy - 0.07, x1, cy + 0.07, z - 0.4, z, tops)
+        else:
+            tops = (z + 2.6, z + 2.6, z + 0.6, z + 0.6) if fy > 0 else (z + 0.6, z + 0.6, z + 2.6, z + 2.6)
+            lv.slab("Rocket", turq, cx - 0.07, y0, cx + 0.07, y1, z - 0.4, z, tops)
+    for sx in (-1.6, 1.6):                                      # searchlight drums (beams in world.js)
+        lv.lathe("Searchlights", chrome, [(0, 0), (0.5, 0), (0.55, 0.7), (0, 0.7)], bl(cx + sx, cy, SEARCH_Z - 0.6), n=20)
+        disc(lv, "Searchlights", gmat("Lens", 0xFFF6DA, emissive=4.0), cx + sx, cy, SEARCH_Z + 0.12, 0.48, 0, 0, th=0.02)
+    # ---- the star: a gold starburst round the platform edge, the pylon a chrome mast with orbit rings
+    star = next((r for r in catwalks if r.contains(cx, cy)), None)
+    if star:
+        t = H["catwalk"]
+        for k in range(12):
+            a = 2 * math.pi * k / 12
+            L_ = 2.9 if k % 2 == 0 else 2.1
+            p = bl(cx + L_ * math.cos(a), cy + L_ * math.sin(a), t - 0.16)
+            chain(lv, "Starburst", gold, [bl(cx, cy, t - 0.16), p], 0.07)
+            lv.lathe("Starburst", n_gold, sphere_prof(0.12, -0.12, 4), p, n=6)
+    if pylon:
+        lv.lathe("Pylon", chrome, [(0, 0), (0.55, 0), (0.45, 0.3), (0.4, H["pillar"]), (0, H["pillar"])], bl(cx, cy, H["pit"]), n=16)
+        for z, R_ in ((-0.4, 0.8), (0.6, 0.7), (1.6, 0.8)):
+            hring(lv, "Pylon", n_turq if z > 0 else n_tang, cx, cy, z, R_, 0.05, 18, sides=4, tilt=Matrix.Rotation(0.5 * (1 if z > 0.5 else -1), 4, "X"))
+    # ---- canopies: pink neon tubes under both long edges and a swept fin where each canopy leaves its wing
+    for r in catwalks:
+        if r is star:
+            continue
+        t = H["catwalk"]
+        along_x = r.w > r.h
+        for side in (0, 1):
+            if along_x:
+                y = r.y0 - 0.03 if side == 0 else r.y1 + 0.03
+                chain(lv, "CanopyNeon", n_pink, [bl(r.x0 + 0.2, y, t - 0.2), bl(r.x1 - 0.2, y, t - 0.2)], 0.05)
+            else:
+                x = r.x0 - 0.03 if side == 0 else r.x1 + 0.03
+                chain(lv, "CanopyNeon", n_pink, [bl(x, r.y0 + 0.2, t - 0.2), bl(x, r.y1 - 0.2, t - 0.2)], 0.05)
+        wing = min(decks, key=lambda d: min(abs(d.x1 - r.x0), abs(d.x0 - r.x1)) + abs(d.cy - r.cy) * 0.01) if decks else None
+        if wing and along_x:
+            at_left = abs(wing.x1 - r.x0) < abs(wing.x0 - r.x1)
+            outer = r.y0 if r.cy < cy else r.y1
+            fy0, fy1 = (outer - 0.16, outer) if r.cy < cy else (outer, outer + 0.16)
+            fx0, fx1 = (r.x0, r.x0 + 4.0) if at_left else (r.x1 - 4.0, r.x1)
+            tops = (t + 4.5, t + 0.3, t + 0.3, t + 4.5) if at_left else (t + 0.3, t + 4.5, t + 4.5, t + 0.3)
+            lv.slab("CanopyFins", cream, fx0, fy0, fx1, fy1, t, t + 0.3, tops)
+            ex = fx0 if at_left else fx1
+            chain(lv, "CanopyFins", n_turq if r.cx > cx else n_tang, [bl(ex, (fy0 + fy1) / 2, t + 4.5), bl(fx1 if at_left else fx0, (fy0 + fy1) / 2, t + 0.3)], 0.06)
+    # ---- motel wings: neon roof line along the front and a starburst sign pole on the back
+    for d in decks:
+        team = n_tang if d.cx < cx else n_turq
+        fx_ = d.x1 + 0.04 if d.cx < cx else d.x0 - 0.04
+        chain(lv, "MotelNeon", team, [bl(fx_, d.y0 + 0.3, H["deck"] + 0.06), bl(fx_, d.y1 - 0.3, H["deck"] + 0.06)], 0.06)
+        px = d.x0 + 0.8 if d.cx < cx else d.x1 - 0.8
+        lv.lathe("MotelSigns", chrome, [(0, 0), (0.16, 0), (0.12, 6.0), (0, 6.0)], bl(px, d.cy, H["deck"]), n=12)
+        lv.slab("MotelSigns-col", mat["wall"], px - 0.2, d.cy - 0.2, px + 0.2, d.cy + 0.2, H["deck"], H["deck"] + 6.0, visual=False)
+        z = H["deck"] + 6.0
+        lv.lathe("MotelSigns", gold, sphere_prof(0.3, -0.3), bl(px, d.cy, z), n=14)
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            L_ = 1.4 if k % 2 == 0 else 0.9
+            q = Vector((0, -L_ * math.cos(a), L_ * math.sin(a)))   # a starburst in the plane facing the middle
+            chain(lv, "MotelSigns", team, [bl(px, d.cy, z), bl(px, d.cy, z) + q], 0.06)
+    # ---- vacancy signs: a flagstone plinth, a chrome pole and a pink neon arrow pointing to the nearer wing
+    for r in signs:
+        rbox1(lv, "VacancySigns", mat["wall"], r.cx, r.cy, 0, r.w, r.h, H["pillar"], 0.08)
+        lv.lathe("VacancySigns", chrome, [(0, 0), (0.14, 0), (0.14, 3.2), (0, 3.2)], bl(r.cx, r.cy, H["pillar"]), n=12)
+        s_ = -1 if r.cx < cx else 1
+        z = H["pillar"] + 2.4
+        rbox1(lv, "VacancySigns", gmat("Indigo", 0x2A2457, 0.5), r.cx - s_ * 0.1, r.cy, z - 0.55, 0.12, 3.4, 1.3, 0.05)
+        y0, y1 = r.cy - 1.3, r.cy + 1.0
+        xa = r.cx - s_ * 0.2
+        chain(lv, "VacancySigns", n_pink, [bl(xa, r.cy + s_ * 1.2, z), bl(xa, r.cy - s_ * 1.0, z)], 0.07)
+        tip = bl(xa, r.cy - s_ * 1.4, z)
+        chain(lv, "VacancySigns", n_pink, [bl(xa, r.cy - s_ * 0.8, z + 0.45), tip, bl(xa, r.cy - s_ * 0.8, z - 0.45)], 0.07)
+    # ---- cover props
+    car_cols = [pink, turq, tang, cream]
+    for i, (r, on) in enumerate(covers):
+        px, pz = r.cx - cx, r.cy - cy
+        long_, short = max(r.w, r.h), min(r.w, r.h)
+        along_x = r.w >= r.h
+        hc = H["cover"]
+        if 3.0 <= abs(pz) <= 5.0 and abs(px) < 9 and long_ > 3:            # diner booths round the lounge
+            out = 1 if pz > 0 else -1
+            col = [turq, pink][i % 2]
+            rbox1(lv, "DinerBooths", col, r.cx, r.cy, on, r.w, r.h, 0.5, 0.12)
+            by_ = (r.y1 - 0.15) if out > 0 else (r.y0 + 0.15)
+            rbox1(lv, "DinerBooths", col, r.cx, by_, on, r.w, 0.3, hc, 0.14)
+            rbox1(lv, "DinerBooths", chrome, r.cx, by_, on + hc - 0.08, r.w + 0.04, 0.34, 0.1, 0.04)
+            for k in range(int(r.w / 1.6)):
+                lv.lathe("DinerBooths", chrome, [(0, 0), (0.05, 0), (0.05, 0.7), (0, 0.7)], bl(r.x0 + 0.8 + k * 1.6, r.cy - out * 0.05, on), n=6)
+                lv.lathe("DinerBooths", mat["cover"], [(0, 0), (0.35, 0), (0.35, 0.05), (0, 0.05)], bl(r.x0 + 0.8 + k * 1.6, r.cy - out * 0.05, on + 0.7), n=12)
+            continue
+        if long_ / short >= 6 and abs(pz) > 17:                             # bowling ball returns in the lanes
+            rbox1(lv, "BallReturns", tang, r.cx, r.cy, on, r.w, r.h, 0.95, 0.22)
+            rbox1(lv, "BallReturns", chrome, r.cx, r.cy, on + 0.92, r.w + 0.04, r.h + 0.04, 0.06, 0.03)
+            n = int(long_ / 1.2)
+            for k in range(n):
+                t = (k + 0.5) / n
+                bx = r.x0 + r.w * t if along_x else r.cx
+                by_ = r.cy if along_x else r.y0 + r.h * t
+                lv.lathe("BallReturns", [turq, pink, gmat("Indigo", 0x2A2457, 0.2)][k % 3], sphere_prof(0.19, 0, 6), bl(bx, by_, on + 0.97), n=10)
+            rbox1(lv, "BallReturns", chrome, r.cx, r.cy, on, 1.0 if along_x else r.w + 0.1, r.h + 0.1 if along_x else 1.0, hc, 0.35)
+            continue
+        if long_ / short >= 6 and abs(px) > 21:                             # reception desks in the wings
+            rbox1(lv, "Desks", mat["cover"], r.cx, r.cy, on, r.w, r.h, 1.1, 0.12)
+            rbox1(lv, "Desks", chrome, r.cx, r.cy, on + 1.08, r.w + 0.08, r.h + 0.08, 0.08, 0.03)
+            lv.lathe("Desks", n_gold, sphere_prof(0.12, 0), bl(r.cx, r.cy, on + 1.16), n=10)
+            continue
+        if long_ / short >= 6:                                              # breeze-block screens round the pool
+            rbox1(lv, "BreezeBlocks", cream, r.cx, r.cy, on, r.w, r.h, hc, 0.06)
+            rbox1(lv, "BreezeBlocks", turq, r.cx, r.cy, on + hc - 0.12, r.w + 0.06, r.h + 0.06, 0.12, 0.04)
+            n = int(long_ / 0.7)
+            for k in range(n):
+                t = (k + 0.5) / n
+                for side in (-1, 1):
+                    if along_x:
+                        vring(lv, "BreezeBlocks", gold, r.x0 + r.w * t, r.cy + side * (r.h / 2 + 0.01), 0.7, 0.2, 0.035, 0, side, n=8, sides=3)
+                    else:
+                        vring(lv, "BreezeBlocks", gold, r.cx + side * (r.w / 2 + 0.01), r.y0 + r.h * t, 0.7, 0.2, 0.035, side, 0, n=8, sides=3)
+            continue
+        if long_ >= 3 and short >= 1.2:                                     # tail-fin cars in the lot
+            col = car_cols[i % len(car_cols)]
+            far = 1 if (r.cx - cx if along_x else r.cy - cy) > 0 else -1    # fins on the end away from the middle
+            def at(u, v):  # noqa: E306  (u along the car, v across it, plan metres from its centre)
+                return (r.cx + u, r.cy + v) if along_x else (r.cx + v, r.cy + u)
+            L2, S2 = long_ / 2, short / 2
+            w_, d_ = (r.w, r.h)
+            rbox1(lv, "Cars", col, r.cx, r.cy, on + 0.25, w_, d_, 0.6, 0.25)
+            cx_, cy_ = at(-far * 0.2, 0)
+            rbox1(lv, "Cars", glass, cx_, cy_, on + 0.8, (long_ * 0.45 if along_x else short * 0.8), (short * 0.8 if along_x else long_ * 0.45), 0.5, 0.2)
+            rbox1(lv, "Cars", cream, cx_, cy_, on + 1.22, (long_ * 0.42 if along_x else short * 0.76), (short * 0.76 if along_x else long_ * 0.42), 0.1, 0.05)
+            for v in (-S2 + 0.12, S2 - 0.12):                               # tail fins
+                a0, a1 = at(far * (L2 - 1.3), v), at(far * L2, v)
+                xs, ys = sorted((a0[0], a1[0])), sorted((a0[1], a1[1]))
+                hi, lo = on + 1.3, on + 0.85
+                if along_x:
+                    tops = (lo, hi, hi, lo) if far > 0 else (hi, lo, lo, hi)
+                    lv.slab("Cars", col, xs[0], ys[0] - 0.06, xs[1], ys[0] + 0.06, on + 0.8, on + 0.85, tops)
+                else:
+                    tops = (lo, lo, hi, hi) if far > 0 else (hi, hi, lo, lo)
+                    lv.slab("Cars", col, xs[0] - 0.06, ys[0], xs[0] + 0.06, ys[1], on + 0.8, on + 0.85, tops)
+                tx, ty = at(far * (L2 - 0.15), v)
+                lv.lathe("Cars", gmat("TailLight", 0xFF3A3A, emissive=2.5), sphere_prof(0.09, 0), bl(tx, ty, on + 0.95), n=10)
+            for u in (-L2 + 0.8, L2 - 0.8):
+                for v in (-S2, S2):
+                    wx, wy = at(u, v)
+                    if along_x:
+                        vring(lv, "Cars", tire, wx, wy, on + 0.3, 0.22, 0.09, 0, 1, n=12, sides=5)
+                    else:
+                        vring(lv, "Cars", tire, wx, wy, on + 0.3, 0.22, 0.09, 1, 0, n=12, sides=5)
+            for u in (-L2, L2):
+                bx, by_ = at(u, 0)
+                rbox1(lv, "Cars", chrome, bx, by_, on + 0.3, (0.14 if along_x else short + 0.06), (short + 0.06 if along_x else 0.14), 0.2, 0.06)
+            continue
+        if long_ <= 1.2:                                                    # atomic gas pumps
+            lv.lathe("GasPumps", chrome, [(0, 0), (0.45, 0), (0.45, 0.1), (0.36, 0.15), (0.36, 1.0), (0.28, 1.15), (0, 1.15)], bl(r.cx, r.cy, on), n=12)
+            rbox1(lv, "GasPumps", tang, r.cx, r.cy, on + 0.15, 0.66, 0.66, 0.75, 0.25)
+            hring(lv, "GasPumps", gold, r.cx, r.cy, on + 0.55, 0.5, 0.035, 16, tilt=Matrix.Rotation(0.5, 4, "X"), sides=4)
+            hring(lv, "GasPumps", gold, r.cx, r.cy, on + 0.55, 0.5, 0.035, 16, tilt=Matrix.Rotation(-0.5, 4, "Y"), sides=4)
+            lv.lathe("GasPumps", n_turq, sphere_prof(0.2, 0, 6), bl(r.cx, r.cy, on + 1.12), n=10)
+            continue
+        rbox1(lv, "Counters", mat["cover"], r.cx, r.cy, on, r.w, r.h, hc, 0.15)
+        rbox1(lv, "Counters", chrome, r.cx, r.cy, on + hc - 0.06, r.w + 0.05, r.h + 0.05, 0.06, 0.03)
+    # ---- kidney pools in the pool courts (flat, walkable, just above the floor)
+    for sx in (-1, 1):
+        px, py = cx - sx * 15.2, cy + sx * 5.6
+        for dx, dy, rr in ((-0.7, 0.2, 1.3), (0.8, -0.1, 0.95)):
+            lv.lathe("Pools", pool, [(0, 0), (rr, 0), (rr, 0.015), (0, 0.015)], bl(px + dx, py + dy, 0.0), n=24)
+            hring(lv, "Pools", cream, px + dx, py + dy, 0.0, rr + 0.04, 0.05, 24, sides=3)
+
+
+# ------------------------------------------------------------------ Nouveau Organic dressing (Coralline, synthesis)
+def nmat(name, color, rough=0.5, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Nouveau_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def jellyfish(lv, x, y, z, R, tendril, glow, phase=0.0):
+    bell = [(R * math.sin(math.pi / 2 * k / 8), 0.8 * R * math.cos(math.pi / 2 * k / 8)) for k in range(8, -1, -1)]
+    lv.lathe("Jellyfish", glow, [(0, 0)] + bell[:-1] + [(0, 0.8 * R)], bl(x, y, z), n=14)
+    lv.lathe("Jellyfish", nmat("JellyRim", 0xFFE1C4, emissive=2.0), [(R * 0.98, -0.04), (R * 1.04, 0.0), (R * 0.98, 0.06)], bl(x, y, z), n=14)
+    for k in range(7):
+        a = 2 * math.pi * k / 7 + phase
+        rr = R * (0.65 if k % 2 else 0.35)
+        pts = [bl(x + rr * math.cos(a) + 0.12 * math.sin(j * 0.9 + k), y + rr * math.sin(a) + 0.12 * math.cos(j * 0.9 + k), z - j * tendril / 5)
+               for j in range(6)]
+        chain(lv, "Jellyfish", glow, pts, 0.03)
+
+
+def dress_nouveau(lv, mat, covers, pillars, catwalks, ramps, walls, pads):
+    pearl, gold = nmat("Pearl", 0xF3EDE2, 0.45), nmat("GoldLeaf", 0xC9A23A, 0.3, 0.45)
+    coral, teal = nmat("Coral", 0xFF7A5C, 0.4), nmat("Abalone", 0x1F8A8A, 0.3, 0.2)
+    seaglass = nmat("SeaGlass", 0x8FD3B6, 0.05, 0.1, alpha=0.28)
+    amber = nmat("JellyAmber", 0xFFC79A, emissive=2.2)
+    kelp, urchin = nmat("Kelp", 0x3E7F69, 0.7), nmat("Urchin", 0x5A6FB0, 0.4)
+    deep = nmat("DeepWindow", 0x0B3F52, 0.05, emissive=0.9)
+    glow_c, glow_t = nmat("GlowCoral", 0xFF7A5C, emissive=2.2), nmat("GlowAbalone", 0x1F8A8A, emissive=2.6)
+    shell = mat["cover"]; mosaic = mat["ramp"]; verd = mat["metal"]
+    cx, cy = W / 2, D / 2
+    top = CFG["ceiling"]
+    # ---- the tower top: a gold scalloped lip, bone columns under it are the catwalk posts (verdigris)
+    tower = next((r for r in catwalks if r.contains(cx, cy)), None)
+    if tower:
+        t = H["catwalk"]
+        lv.slab("TowerLip", gold, tower.x0 - 0.05, tower.y0 - 0.05, tower.x1 + 0.05, tower.y1 + 0.05, t - 0.22, t - 0.02)
+        for k in range(int(tower.w / 0.75)):                        # scallops hanging under the long edges
+            x = tower.x0 + 0.375 + k * 0.75
+            for y in (tower.y0 - 0.05, tower.y1 + 0.05):
+                lv.lathe("TowerLip", gold, sphere_prof(0.32, -0.32, 6)[:4], bl(x, y, t - 0.22), n=8, rot=Matrix.Rotation(math.pi, 4, "X"))
+    # ---- current tubes: sea-glass tubes from the pit floor, gold rings, rising bubbles are animated in world.js
+    for (x, y, z) in pads:
+        lv.lathe("CurrentTubes", seaglass, [(1.05, 0), (1.05, 3.2)], bl(x, y, z), n=20)
+        for zz in (0.05, 1.6, 3.15):
+            hring(lv, "CurrentTubes", gold, x, y, z + zz, 1.08, 0.07, 20, sides=4)
+        for k in range(4):
+            a = math.pi / 4 + k * math.pi / 2
+            chain(lv, "CurrentTubes", verd, [bl(x + 1.1 * math.cos(a), y + 1.1 * math.sin(a), z), bl(x + 1.1 * math.cos(a), y + 1.1 * math.sin(a), z + 3.2)], 0.05)
+    # ---- spiral ramps: verdigris handrails on whale-rib posts
+    for r, lo, hi, ux, uy in ramps:
+        for side in (0, 1):
+            if ux:
+                y = r.y0 + 0.06 if side == 0 else r.y1 - 0.06
+                xa, xb = (r.x0, r.x1) if ux > 0 else (r.x1, r.x0)
+                a, b = bl(xa, y, lo + 1.0), bl(xb, y, hi + 1.0)
+            else:
+                x = r.x0 + 0.06 if side == 0 else r.x1 - 0.06
+                ya, yb = (r.y0, r.y1) if uy > 0 else (r.y1, r.y0)
+                a, b = bl(x, ya, lo + 1.0), bl(x, yb, hi + 1.0)
+            chain(lv, "RampRails", verd, [a, b], 0.04)
+            for k in range(4):
+                p = a.lerp(b, k / 3)
+                chain(lv, "RampRails", shell, [p - Vector((0, 0, 1.0 - 0.05)), p], 0.06)
+    # ---- bone columns: fluted shell plaster with knuckles and a gold collar
+    for r in pillars:
+        rad = min(r.w, r.h) / 2
+        prof = [(0, 0), (rad * 1.05, 0)]
+        for k in range(1, 9):
+            z = H["pillar"] * k / 8
+            prof.append((rad * (0.78 if k % 2 else 0.98), z))
+        prof += [(0, H["pillar"])]
+        lv.lathe("BoneColumns", shell, prof, bl(r.cx, r.cy, 0), n=10)
+        hring(lv, "BoneColumns", gold, r.cx, r.cy, 1.3, rad * 0.95, 0.05, 12, sides=4)
+        lv.lathe("BoneColumns", amber, sphere_prof(0.16, 0, 5), bl(r.cx, r.cy, H["pillar"]), n=8)
+    # ---- whale-rib arches in every opening of the atrium walls
+    atrium = [r for r in walls if max(r.w, r.h) < 9 and min(r.w, r.h) <= 0.7 and abs(r.cx - cx) < 14 and abs(r.cy - cy) < 14]
+    seen = set()
+    for a in atrium:
+        for b in atrium:
+            if a is b:
+                continue
+            horiz = a.w > a.h and b.w > b.h and abs(a.cy - b.cy) < 0.1 and 2.5 < b.x0 - a.x1 < 5.5
+            vert = a.h > a.w and b.h > b.w and abs(a.cx - b.cx) < 0.1 and 2.5 < b.y0 - a.y1 < 5.5
+            if not (horiz or vert):
+                continue
+            key = (round(a.cx, 1), round(a.cy, 1), round(b.cx, 1), round(b.cy, 1))
+            if key in seen:
+                continue
+            seen.add(key)
+            for off in (0.0,):
+                pts = []
+                for k in range(11):
+                    ang = math.pi * k / 10
+                    if horiz:
+                        mx_ = (a.x1 + b.x0) / 2 - (b.x0 - a.x1) / 2 * math.cos(ang); my_ = a.cy + off
+                    else:
+                        mx_ = a.cx + off; my_ = (a.y1 + b.y0) / 2 - (b.y0 - a.y1) / 2 * math.cos(ang)
+                    pts.append(bl(mx_, my_, 6.4 * math.sin(ang) ** 0.8))
+                chain(lv, "RibArches", shell, pts, 0.17)
+            gx, gy = ((a.x1 + b.x0) / 2, a.cy) if horiz else (a.cx, (a.y1 + b.y0) / 2)
+            lv.lathe("RibArches", amber, sphere_prof(0.18, -0.18), bl(gx, gy, 6.55), n=12)
+    # ---- portholes round the outer walls, and a big window to the deep at the end of each power-weapon grotto
+    holes = []
+    for u in (-20, -15.5, -11, -6.5, 6.5, 11, 15.5, 20):
+        holes += [(cx + u, 0.0, 0, 1, 0.85), (cx + u, D, 0, -1, 0.85)]
+    for v in (-20, -15.5, -11, 11, 15.5, 20):
+        holes += [(0.0, cy + v, 1, 0, 0.85), (W, cy + v, -1, 0, 0.85)]
+    holes += [(cx, 0.0, 0, 1, 1.5), (cx, D, 0, -1, 1.5)]
+    for x, y, fx, fy, R in holes:
+        z = 3.0 if R < 1 else 3.2
+        px, py = x + fx * 0.03, y + fy * 0.03
+        disc(lv, "Portholes", deep, px, py, z, R, fx, fy, n=16)
+        vring(lv, "Portholes", gold, px + fx * 0.04, py + fy * 0.04, z, R + 0.05, 0.12, fx, fy, n=16, sides=4)
+    # ---- the team shells on the grotto back walls (Coral west, Abalone east)
+    for x, fx, g in ((0.0, 1, glow_c), (W, -1, glow_t)):
+        base = bl(x + fx * 0.06, cy, 3.6)
+        for k in range(9):
+            a = math.pi * (0.1 + 0.8 * k / 8)
+            chain(lv, "TeamShells", g, [base, base + Vector((0, -2.2 * math.cos(a), 2.2 * math.sin(a) * 0.9))], 0.06)
+        lv.lathe("TeamShells", g, [(0, 0), (0.35, 0), (0.35, 0.04), (0, 0.04)], base, n=16, rot=face_rot(fx, 0))
+    # ---- cover props
+    for i, (r, on) in enumerate(covers):
+        px, pz = r.cx - cx, r.cy - cy
+        long_, short = max(r.w, r.h), min(r.w, r.h)
+        along_x = r.w >= r.h
+        hc = H["cover"]
+        if long_ / short >= 4:                                      # shell booths and porthole benches
+            if abs(pz) > 20:
+                rbox1(lv, "PortholeBenches", pearl, r.cx, r.cy, on, r.w, r.h, 0.95, 0.22)
+                rbox1(lv, "PortholeBenches", gold, r.cx, r.cy, on + 0.93, r.w + 0.06, r.h + 0.06, 0.12, 0.05)
+                rbox1(lv, "PortholeBenches", mosaic, r.cx, r.cy, on, r.w + 0.04, r.h + 0.04, 0.3, 0.08)
+                continue
+            team = coral if px < -15 else teal if px > 15 else shell
+            rbox1(lv, "ShellBooths", mosaic, r.cx, r.cy, on, r.w, r.h, 0.5, 0.15)
+            n = max(5, int(long_ / 0.9))
+            out = (1 if (pz > 0 if along_x else px > 0) else -1) if abs(px) < 15 else (1 if px < 0 else -1)
+            for k in range(n):
+                t = (k + 0.5) / n
+                h = 0.85 + 0.45 * math.sin(math.pi * t)
+                if along_x:
+                    bx, by_ = r.x0 + r.w * t, (r.y1 - 0.14) if out > 0 else (r.y0 + 0.14)
+                    rbox1(lv, "ShellBooths", team, bx, by_, on, r.w / n - 0.04, 0.26, h, 0.12)
+                else:
+                    bx, by_ = ((r.x1 - 0.14) if out > 0 else (r.x0 + 0.14)), r.y0 + r.h * t
+                    rbox1(lv, "ShellBooths", team, bx, by_, on, 0.26, r.h / n - 0.04, h, 0.12)
+                lv.lathe("ShellBooths", gold, sphere_prof(0.07, -0.02, 3), bl(bx, by_, on + h), n=6)
+            continue
+        if abs(r.w - r.h) < 0.2 and r.w <= 1.2:                    # urchin planters
+            lv.lathe("Urchins", mosaic, [(0, 0), (0.5, 0), (0.46, 0.55), (0.38, 0.6), (0, 0.6)], bl(r.cx, r.cy, on), n=12)
+            c = bl(r.cx, r.cy, on + 0.95)
+            lv.lathe("Urchins", urchin, sphere_prof(0.38, -0.38, 6), c, n=10)
+            for k in range(16):
+                a = math.acos(1 - 2 * (k + 0.5) / 16); b = math.pi * (1 + 5 ** 0.5) * k
+                d = Vector((math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), math.cos(a)))
+                if d.z < -0.5:
+                    continue
+                chain(lv, "Urchins", urchin, [c + d * 0.3, c + d * 0.62], 0.025)
+            continue
+        if abs(r.w - r.h) < 0.2:                                   # clam fountains
+            R_ = r.w / 2
+            lv.lathe("Clams", teal, [(0, 0), (R_ * 0.4, 0), (R_ * 0.5, 0.35), (R_ * 0.98, 0.65), (R_, 0.8), (R_ * 0.88, 0.8), (R_ * 0.5, 0.55), (0, 0.55)], bl(r.cx, r.cy, on), n=16)
+            lv.lathe("Clams", nmat("FountainWater", 0x8FD3B6, 0.05, emissive=0.5, alpha=0.7), [(0, 0), (R_ * 0.86, 0), (R_ * 0.86, 0.02), (0, 0.02)], bl(r.cx, r.cy, on + 0.7), n=16)
+            lv.lathe("Clams", pearl, sphere_prof(0.22, 0), bl(r.cx, r.cy, on + 0.62), n=16)
+            fx, fy = toward_centre(r)
+            back = Vector((-fx, fy, 0))                            # Blender-space vector away from the middle
+            hinge = bl(r.cx, r.cy, on + 0.8) + back * (R_ * 0.9)
+            for k in range(9):
+                a = math.pi * (0.08 + 0.84 * k / 8)
+                side = Vector((-back.y, back.x, 0))
+                tip = hinge + side * (R_ * 0.95 * math.cos(a)) + Vector((0, 0, 0.3 + R_ * 0.9 * math.sin(a))) - back * 0.15
+                chain(lv, "Clams", teal, [hinge, tip], 0.06)
+            continue
+        if long_ / short >= 1.6:                                   # kelp planters: soft sight blockers
+            rbox1(lv, "Kelp", mosaic, r.cx, r.cy, on, r.w, r.h, 0.55, 0.15)
+            n = 6
+            for k in range(n):
+                t = (k + 0.5) / n
+                kx = r.x0 + r.w * (0.3 + 0.4 * (k % 2)) if not along_x else r.x0 + r.w * t
+                ky = r.y0 + r.h * t if not along_x else r.y0 + r.h * (0.3 + 0.4 * (k % 2))
+                hgt = 3.2 + 0.6 * math.sin(k * 1.7)
+                pts = [bl(kx + 0.18 * math.sin(j * 1.3 + k), ky + 0.12 * math.cos(j * 1.1 + k), 0.55 + hgt * j / 6) for j in range(7)]
+                chain(lv, "Kelp", kelp, pts, 0.045)
+                for j in (2, 4):
+                    p = pts[j]
+                    lv.lathe("Kelp", kelp, sphere_prof(0.16, -0.16, 4), p + Vector((0.12 * (1 if j % 4 else -1), 0, 0)), n=5)
+            continue
+        rbox1(lv, "ShellBooths", shell, r.cx, r.cy, on, r.w, r.h, hc, 0.25)
+    # ---- jellyfish lamps (the LOOK lamps in world.js) and a big one over the tower
+    for x, y in ((cx - 10, cy - 10), (cx + 10, cy - 10), (cx - 10, cy + 10), (cx + 10, cy + 10)):
+        jellyfish(lv, x, y, top - 1.2, 0.9, 1.8, amber, phase=x * 0.1)
+        chain(lv, "Jellyfish", verd, [bl(x, y, top - 1.2 + 0.72), bl(x, y, top)], 0.03)
+    # ---- the stained-glass dome frame: gold ring and ribs round the pit skylight
+    pits = [r for r in KIT_RECTS if r.kind == "pit"]
+    for p in pits:
+        for x0, y0, x1, y1 in ((p.x0, p.y0, p.x1, p.y0), (p.x1, p.y0, p.x1, p.y1), (p.x1, p.y1, p.x0, p.y1), (p.x0, p.y1, p.x0, p.y0)):
+            chain(lv, "DomeFrame", gold, [bl(x0, y0, top - 0.05), bl(x1, y1, top - 0.05)], 0.12)
 
 
 # ------------------------------------------------------------------ prop kits for the first three maps (pass 1)
@@ -751,6 +1200,12 @@ def main():
     }
     if Y2K:                                     # bright brushed aluminium rails and posts, not dark mirror metal
         mat["metal"].node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.3
+    if GOOGIE:                                  # Tide's motel wing gets turquoise doors
+        mat["deckb"] = m("M_Googie_DeckTide", 0xD9CFB8, rough=0.8)
+        TEX_OF["M_Googie_DeckTide"] = "deckb"
+    if NOUVEAU:                                 # the stained-glass skylight over the Pool of Pearls
+        mat["stained"] = m("M_Nouveau_StainedGlass", 0xFFFFFF, rough=0.1, alpha=0.6)
+        TEX_OF["M_Nouveau_StainedGlass"] = "glass"
     for mm in mat.values():
         if mm.name in TEX_OF:
             texture(mm, TEX_OF[mm.name])
@@ -759,6 +1214,7 @@ def main():
     landmark, columns, drums = None, [], []      # filled for the Memphis dressing
     y2k_lamps, y2k_covers, y2k_pods, y2k_frosts = [], [], [], []   # and for the Y2K one
     kit_covers, kit_walls = [], []                                   # and for the pass-1 prop kits
+    d_covers, d_pillars, d_pads = [], [], []                         # and for the Googie / Nouveau dressing
     KIT_RECTS[:] = rects
 
     # ---- ramps: which surfaces each end joins
@@ -827,7 +1283,7 @@ def main():
             lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
                     H["deck"] - 0.25, H["deck"] - 0.01)
             continue
-        lv.slab("Decks-col", mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+        lv.slab("Decks-col", mat["deckb"] if GOOGIE and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
             lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -929,6 +1385,10 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
+        if GOOGIE or NOUVEAU:                     # dressed as cars, booths, pumps, shells and urchins below
+            lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
+            d_covers.append((r, on))
+            continue
         if Y2K:                                   # dressed as orb speakers and blob sofas in dress_y2k
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
             y2k_covers.append((r, on))
@@ -953,6 +1413,11 @@ def main():
             else:
                 lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
                 y2k_lamps.append(r)
+            continue
+        if (GOOGIE or NOUVEAU) and not full:      # pillars: diner columns, rocket pylon, vacancy signs, bone columns
+            base = H["pit"] if GOOGIE and r.contains(W / 2, D / 2) else 0
+            lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, base, H["pillar"], visual=False)
+            d_pillars.append(r)
             continue
         if KIT == "spindle" and full and min(r.w, r.h) >= 1.9 and max(r.w, r.h) < 12:   # long walls get arcade rows
             lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"], visual=False)
@@ -991,7 +1456,7 @@ def main():
         for c in cells_without(R("c", -1, -1, W + 1, D + 1), pits if CFG.get("glass_over_pit") else []):
             lv.slab("Ceiling-col", mat["ceiling"], *c, top, top + 0.5)
         for p in pits:
-            lv.slab("AtriumGlass-col", mat["window"], p.x0, p.y0, p.x1, p.y1, top + 0.2, top + 0.3)
+            lv.slab("AtriumGlass-col", mat.get("stained", mat["window"]), p.x0, p.y0, p.x1, p.y1, top + 0.2, top + 0.3)
             for i in range(1, 4):   # window mullions
                 x = p.x0 + p.w * i / 4
                 lv.slab("Ceiling-col", mat["ceiling"], x - 0.15, p.y0, x + 0.15, p.y1, top, top + 0.5)
@@ -1044,10 +1509,16 @@ def main():
             d = Vector((W / 2 - x, -(D / 2 - y)))
             e.rotation_euler = (0, 0, math.atan2(-d.x, d.y))   # local +Y (Godot -Z forward) faces the centre
         mk.objects.link(e)
+        if kind == "JumpPad":
+            d_pads.append((x, y, z))
         if kind in ("Lift", "JumpPad"):
             lv.lathe("Lifts", mat["lift"], [(0, 0), (0.9, 0), (0.9, 0.06), (0, 0.06)], bl(x, y, z), n=20)
         if kind == "Pickup":
             lv.slab("PickupPads", mat["metal"], x - 0.5, y - 0.5, x + 0.5, y + 0.5, z, z + 0.08)
+    if GOOGIE:
+        dress_googie(lv, mat, d_covers, d_pillars, by("catwalk"), by("deck"))
+    if NOUVEAU:
+        dress_nouveau(lv, mat, d_covers, d_pillars, by("catwalk"), ramps, by("wall"), d_pads)
     for k, zname in CFG.get("zones", {}).items():
         for r in by(k):
             if k == "pit":
