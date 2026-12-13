@@ -136,6 +136,60 @@ def _slab(bm, x0, y0, x1, y1, b, tops):
 
 IDENT_INV = L.PROTO_TO_BL.inverted()
 
+# ------------------------------------------------------------------ textures (art/textures, from make_textures.py)
+TEX_DIR = os.path.join(ROOT, "textures")
+# metres covered by one copy of each texture: keep in step with TILE in make_textures.py
+TILE = {"floor": 4.0, "wall": 4.0, "ramp": 2.0, "catwalk": 2.0, "deck": 4.0, "bunker": 2.0,
+        "cover": 2.0, "pit": 4.0, "metal": 1.0, "ceiling": 4.0}
+TEX_OF = {"M_Grey_Floor": "floor", "M_Grey_Pit": "pit", "M_Grey_Cover": "cover", "M_Grey_Wall": "wall",
+          "M_Grey_Ramp": "ramp", "M_Grey_Catwalk": "catwalk", "M_Grey_Deck": "deck", "M_Grey_Bunker": "bunker",
+          "M_Grey_Metal": "metal", "M_Grey_Ceiling": "ceiling"}
+
+
+def texture(m, key):
+    """Albedo + normal map on a Principled material. The glTF exporter embeds both JPEGs as they are."""
+    alb = os.path.join(TEX_DIR, f"{key}_albedo.jpg")
+    if not os.path.exists(alb):
+        return m
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    ti = nt.nodes.new("ShaderNodeTexImage"); ti.image = bpy.data.images.load(alb, check_existing=True)
+    nt.links.new(ti.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Base Color"].default_value = (1, 1, 1, 1)
+    tn = nt.nodes.new("ShaderNodeTexImage"); tn.image = bpy.data.images.load(alb.replace("_albedo", "_normal"), check_existing=True)
+    tn.image.colorspace_settings.name = "Non-Color"
+    nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.0
+    nt.links.new(tn.outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def box_uvs(ob):
+    """World-space box projection in metres, scaled per material by TILE. Ramp tops turn so the treads cross the slope."""
+    me = ob.data
+    uv = me.uv_layers.new(name="UVMap")
+    # grating only on walking surfaces: the thin side edges of catwalks get plain brushed metal
+    metal = bpy.data.materials.get("M_Grey_Metal")
+    for p in me.polygons:
+        mat = me.materials[p.material_index] if me.materials else None
+        if mat and mat.name == "M_Grey_Catwalk" and abs(p.normal.z) < 0.5 and metal:
+            if metal.name not in me.materials:
+                me.materials.append(metal)
+            p.material_index = list(me.materials).index(metal)
+    for p in me.polygons:
+        mat = me.materials[p.material_index] if me.materials else None
+        tile = TILE.get(TEX_OF.get(mat.name if mat else "", ""), 2.0)
+        n = p.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for li in p.loop_indices:
+            v = me.vertices[me.loops[li].vertex_index].co
+            if az >= ax and az >= ay:
+                u, w = (v.y, v.x) if ax > ay else (v.x, v.y)
+            elif ax >= ay:
+                u, w = v.y, v.z
+            else:
+                u, w = v.x, v.z
+            uv.data[li].uv = (u / tile, w / tile)
+
 
 class Level:
     def __init__(self):
@@ -223,6 +277,9 @@ def main():
         "window": m("M_Glass_Window", 0x9FE8FF, rough=0.05, metal=0.2, alpha=0.18),
         "ceiling": m("M_Grey_Ceiling", 0x5A5270, rough=0.9),
     }
+    for mm in mat.values():
+        if mm.name in TEX_OF:
+            texture(mm, TEX_OF[mm.name])
     lv = Level()
     notes = []
 
@@ -455,7 +512,9 @@ def main():
         json.dump(web, fh, separators=(",", ":"))
 
     objs = lv.build(coll)
-    stats = {"size_m": [round(W, 1), round(D, 1)], "tris": {k: L.tri_count(o) for k, o in objs.items()},
+    for o in objs.values():
+        box_uvs(o)
+    stats ={"size_m": [round(W, 1), round(D, 1)], "tris": {k: L.tri_count(o) for k, o in objs.items()},
              "markers": counts, "notes": notes}
     print("MAP_STATS", json.dumps(stats))
     with open(os.path.join(ROOT, "export", f"{NAME}_stats.json"), "w") as fh:
@@ -467,6 +526,7 @@ def main():
     out = os.path.join(ROOT, "export", "godot", "maps", f"{NAME}_blockout.glb")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True, export_yup=True)
+    os.makedirs(os.path.join(ROOT, "blender", "source"), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "source", f"{NAME}_blockout.blend"))
     if "norender" not in ARGS:
         render_views(sc, mk, objs)
