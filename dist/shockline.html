@@ -82523,19 +82523,69 @@ export function paintSky(sky, look) {
   u.zen.value.setHex(z, raw); u.mid.value.setHex(m, raw); u.hor.value.setHex(h, raw); u.sunAmt.value = look.sunDisc;
 }
 
-// Weapon pickups and their respawn times (seconds). Power weapons wait longer.
+// Pickup markers from the map plans (Pickup_<Sub>_NN). The plan colour only says where a pad is and roughly what
+// tier; PADS below decides what each pad actually holds.
 const PICKUP = {
-  Rail: ['weapon', 'rail', 60], Scatter: ['weapon', 'scatter', 45], Orb: ['weapon', 'orb', 60], Marksman: ['weapon', 'marksman', 40],
-  Arc: ['weapon', 'arc', 30], Carbine: ['weapon', 'carbine', 25], Health: ['health', null, 30], Grenades: ['grenade', null, 20],
+  Rail: ['weapon', 'rail'], Scatter: ['weapon', 'scatter'], Orb: ['weapon', 'orb'], Marksman: ['weapon', 'marksman'],
+  Arc: ['weapon', 'arc'], Carbine: ['weapon', 'carbine'], Health: ['health', null], Grenades: ['grenade', null],
 };
-// Power weapon pads take turns: each respawn brings the next weapon in the pad's list, so a map keeps
-// the same number of power weapons while the Ion Cleaver and Comet Launcher join the sandbox. A map
-// with two pads of one kind starts them at different points in the list. GUESS: tune per map.
-const ROTATION = {
-  default: { Scatter: ['blade', 'scatter'], Orb: ['rocket', 'orb'] },
-  relay: { Scatter: ['blade', 'scatter'], Rail: ['rail', 'rocket'] },   // no Orb pad on Relay
-  spindle: { Orb: ['rocket', 'blade', 'orb'] },                          // Spindle's only power pad
+// Respawn times in seconds. Power weapons wait longer so control of them can change hands. GUESS: tune in play.
+const RESPAWN = { rail: 60, scatter: 45, orb: 60, blade: 60, rocket: 60, marksman: 40, arc: 30, carbine: 25, health: 30, grenade: 20 };
+
+// Weapon placement, per map: [x, z, contents]. Each entry takes over the pad nearest (x, z) on the plan.
+// contents is 'health', 'grenade', a weapon id, or a list of weapon ids that take turns on that pad (each respawn
+// brings the next one). Everyone spawns with the Carbine and Pistol, so the Carbine is never a map pickup.
+// Rules of thumb (see the map-design notes): power weapons go where grabbing them is a risk (pits, dead-end alleys,
+// a spot reached by jump pad) and on the centre line, field weapons (Arc, Marksman) go in contested ground between the
+// bases, and each base keeps only grenades or health so spawning near one never hands out a better gun.
+// GUESS: first layout, tune with play and the QA bots' pickup counts.
+const PADS = {
+  relay: [
+    [0, 0, ['rail', 'rocket']],     // tower top: sees both decks, no hard cover from the catwalks
+    [0, -19, 'blade'],              // Dish pit: a dead end under the bridge, so the Cleaver has to fight its way out
+    [0, 19, 'scatter'],             // Solar pit
+    [-13, -3, 'arc'], [13, -3, 'arc'],             // courtyards, between each base and the tower
+    [-26.5, 0, 'grenade'], [26.5, 0, 'grenade'],   // base decks resupply grenades instead of handing out the Arc
+    // the Marksman stays on both bridges (long, exposed catwalk lane)
+  ],
+  spindle: [
+    [0, 0, ['orb', 'rocket']],      // atrium floor, low gravity: the lowest, most exposed spot on the map
+    [0, 15, 'blade'],               // south ring corridor: short sightlines and corners, made for the Cleaver
+    [-24, 0, 'grenade'], [24, 0, 'grenade'],       // docks (bases)
+  ],
+  cistern: [
+    [0, -7, 'rail'],                // all three wait down in the slow coolant channel, under the bridges
+    [0, 7, ['scatter', 'blade']],
+    [0, 20, ['orb', 'rocket']],
+    [-22, 0, 'grenade'], [22, 0, 'grenade'],       // middle lane by each intake: the map's only grenades
+  ],
+  confetti: [
+    [0, 3.5, ['scatter', 'blade']], // under the Big Top in the sunken food court (the hill)
+    [0, -23.8, 'rail'],             // north balcony
+    [0, 23.8, ['orb', 'rocket']],   // south balcony
+    [-14, 14, 'marksman'], [14, 14, 'marksman'],   // Sky and Lemon Steps tops (Pink and Mint keep the Arc)
+    [-23, 0, 'grenade'], [23, 0, 'grenade'],       // Ember and Tide stages
+  ],
+  halcyon: [
+    [0, -3.5, ['scatter', 'blade']],// Swoosh, on the dome floor
+    [0, -18.5, 'rail'],             // Rail Alley (dead end behind the north catwalk)
+    [0, 18.5, ['orb', 'rocket']],   // Orb Alley
+    [-18.5, 0, 'grenade'], [18.5, 0, 'grenade'],   // in front of each base deck
+  ],
+  starlite: [
+    [0, 0, ['orb', 'rocket']],      // the rocket sign's star, only reached by jump pad in full view of both canopies
+    [0, -19.5, 'rail'],             // Rail Alley
+    [0, 19.5, ['scatter', 'blade']],// Scatter Alley
+    [-24, 8, 'grenade'], [24, -8, 'grenade'],      // motel wing decks
+  ],
+  coralline: [
+    [0, 5.5, ['scatter', 'blade']], // flooded pit: half speed and muffled, so diving in is a real risk
+    [0, -21, 'rail'],               // Rail Grotto
+    [0, 21, ['orb', 'rocket']],     // Orb Grotto
+    [-20, -10, 'health'], [20, -10, 'health'],     // beside each base grotto
+  ],
 };
+
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
 // Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents,
 // Confetti a cheerful Memphis fun-plex, Halcyon Expo a bright Y2K launch pavilion, Starlite a Googie motor court at dusk,
@@ -82582,14 +82632,11 @@ export class World {
       const pos = new THREE.Vector3(m.x, m.y, m.z);
       if (m.kind === 'Spawn') this.spawns.push({ pos, yaw: Math.atan2(m.x, m.z), team: m.sub });
       else if (m.kind === 'Pickup' && PICKUP[m.sub]) {
-        const [kind, weapon, respawn] = PICKUP[m.sub];
-        const rotation = (ROTATION[level.name] || ROTATION.default)[m.sub];
-        if (rotation) {
-          const nth = this.pickupSpots.filter((p) => p.sub === m.sub).length;
-          this.pickupSpots.push({ kind, weapon: rotation[nth % rotation.length], pos, respawn, rotation, rot: nth, sub: m.sub });
-        } else this.pickupSpots.push({ kind, weapon, pos, respawn });
+        const [kind, weapon] = PICKUP[m.sub];
+        this.pickupSpots.push({ kind, weapon, pos, respawn: RESPAWN[weapon || kind] });
       } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push });
     }
+    this.placePickups(PADS[level.name] || []);
     for (const [x, z, col] of this.look.lamps) {
       const l = new THREE.PointLight(col ?? 0xcfe6ff, 60, 32, 1.6); l.position.set(x, (level.ceiling || 7) - 0.6, z); this.root.add(l);
     }
@@ -82602,6 +82649,21 @@ export class World {
   }
 
   dispose() { this.scene.remove(this.root); }
+
+  // Fill the plan's pickup pads from a PADS layout. Runs the same on host and clients, so pad indices match.
+  placePickups(layout) {
+    for (const [x, z, what] of layout) {
+      let best = null, bd = 2.5;   // metres: a layout entry must name a pad that is on the plan
+      for (const s of this.pickupSpots) { const d = Math.hypot(s.pos.x - x, s.pos.z - z); if (d < bd) { bd = d; best = s; } }
+      if (!best) { console.warn(`[map] ${this.name}: no pickup pad near ${x}, ${z}`); continue; }
+      const list = Array.isArray(what) ? what : [what];
+      const item = list[0] === 'health' || list[0] === 'grenade';
+      Object.assign(best, { kind: item ? list[0] : 'weapon', weapon: item ? null : list[0], respawn: Math.max(...list.map((w) => RESPAWN[w])) });
+      if (list.length > 1) Object.assign(best, { rotation: list, rot: 0 });
+    }
+    // The Carbine is the starting rifle: a plan pad left holding one gets nothing rather than a duplicate.
+    this.pickupSpots = this.pickupSpots.filter((s) => s.weapon !== 'carbine');
+  }
 
   // Per-frame map effects (searchlights, caustics, bubbles). t is seconds; called from the render loop.
   animate(t) { for (const f of this.fx) f(t); }
