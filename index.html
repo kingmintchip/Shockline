@@ -171,8 +171,24 @@
   </div>
   <div><button id="lb-start">Start match</button><button id="lb-leave" class="secondary">Leave</button></div>
 </div>
-<script src="vendor/peerjs.min.js"></script>
-
-<script type="module" src="src/game.js"></script>
+<!-- stamped by tools/stamp.js: do not edit by hand -->
+<script src="vendor/peerjs.min.js?v=71b71452"></script>
+<script type="importmap">{
+ "imports": {
+  "./src/assets_data.js": "./src/assets_data.js?v=661ba9d1",
+  "./src/audio.js": "./src/audio.js?v=a72a3fcf",
+  "./src/config.js": "./src/config.js?v=b844a43e",
+  "./src/game.js": "./src/game.js?v=619ac363",
+  "./src/glb.js": "./src/glb.js?v=144aa4f6",
+  "./src/mk2.js": "./src/mk2.js?v=30095773",
+  "./src/models.js": "./src/models.js?v=377fcca6",
+  "./src/net.js": "./src/net.js?v=1774d46c",
+  "./src/world.js": "./src/world.js?v=108afe6e",
+  "./vendor/three.core.js": "./vendor/three.core.js?v=1e20be27",
+  "./vendor/three.module.js": "./vendor/three.module.js?v=6396ccd6"
+ }
+}</script>
+<script type="module">import './src/game.js';</script>
+<!-- end stamp -->
 </body>
 </html>

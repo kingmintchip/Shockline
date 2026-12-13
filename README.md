@@ -24,6 +24,9 @@ click the right stick to zoom, click the left stick to crouch, Start pauses. A c
 - A proximity sensor that shows enemies who are moving or firing. Crouch-walking hides you from it
 - 1 to 7 bots on Easy, Normal or Hard. First to 15 kills or 10 minutes wins
 
+## Changing code: run the stamp
+After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
+
 ## v0.4: play with friends (peer-to-peer test)
 Milestone 1 from the [multiplayer plan](https://claude.ai/artifact/KiXpeSUDEaTq61khGNqS9T). No server to pay for: the host's browser runs the match.
 
