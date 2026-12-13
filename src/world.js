@@ -653,8 +653,10 @@ export class World {
   // A rough copy of the game's movement for a body launched off a pad, steering (or not) with air control.
   // Returns where and when it lands, or null if it never does.
   flyFrom(pad, steer) {
-    const R = T.radius, H = T.height, dt = 1 / 60, p = pad.pos.clone(), v = new THREE.Vector3(0, pad.kind === 'Lift' ? 12.2 : 11.2, 0);
-    let push = pad.push ? pad.pos.y + 3.0 : null;
+    // launch speeds as in game.js padStep
+    const up = pad.rise ? Math.sqrt(2 * T.gravity * (pad.rise + 1.2)) : pad.kind === 'Lift' ? 12.2 : 11.2;
+    const R = T.radius, H = T.height, dt = 1 / 60, p = pad.pos.clone(), v = new THREE.Vector3(0, up, 0);
+    let push = pad.push ? pad.pos.y + (pad.rise ?? 3.0) : null;
     for (let i = 0; i < 360; i++) {
       if (push !== null && p.y > push) { v.x = pad.push[0] * 3.6; v.z = pad.push[1] * 3.6; push = null; }
       if (steer && i > 3) {

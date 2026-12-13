@@ -200,7 +200,7 @@ export const DIFFICULTY = {
     perceive: 0.22, react: [0.5, 0.7], surprise: 0.22,
     aimFreq: 13, aimDamp: 0.53, aimMaxSpeed: 10, tremor: 0.04, fireCone: 0.105, vision: 1.75,
     headChance: 0.12, lead: 0.3, spread: 0.012, semiDelay: 0.2,
-    strafe: 0.5, stopToFire: 0.75, jumpChance: 0.08, fightHop: 0.2, routeHop: 0.02, grenadeChance: 0.25, memory: 4, swapDelay: [3, 5],
+    strafe: 0.5, stopToFire: 0.75, jumpChance: 0.08, fightHop: 0.15, routeHop: 0.02, grenadeChance: 0.25, memory: 4, swapDelay: [3, 5],
   },
   hard: {
     perceive: 0.15, react: [0.3, 0.45], surprise: 0.12,

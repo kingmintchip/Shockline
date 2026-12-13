@@ -331,7 +331,7 @@ function fightHop(b, m, D, P, def, standing, dt) {
   if (!b.onGround || (standing && isPrecise(def)) || inp.zoom) return;
   const hit = g.time - b.lastDamage < 0.5 && b.lastDamage > m.lastHopHit;
   let rate = D.fightHop * clamp(P.strafe, 0.4, 1.6);
-  if (hit) { rate *= 6; }
+  if (hit) rate *= 3;
   if (ctx.world().inWater(b.pos)) rate *= 3;
   if (Math.random() < rate * dt) { inp.jump = true; if (hit) m.lastHopHit = b.lastDamage; }
 }
@@ -441,7 +441,8 @@ function roam(b, D, m, P, eye, dt) {
 function unstick(b, inp, dt) {
   const m = b.brain, g = G(), pushing = Math.abs(inp.fz) > 0.4 || Math.abs(inp.fx) > 0.4, wet = ctx.world().inWater(b.pos);
   const moved = Math.hypot(b.pos.x - m.anchor.x, b.pos.z - m.anchor.z) > 1;
-  if (!pushing || moved || g.time - m.padT < 1.8) { m.anchor.copy(b.pos); m.anchorT = g.time; } // (a lift or pad throwing us isn't stuck)
+  const running = m.engaged && Math.hypot(b.vel.x, b.vel.z) > 1.5; // a strafe run turning round isn't stuck
+  if (!pushing || moved || running || g.time - m.padT < 1.8) { m.anchor.copy(b.pos); m.anchorT = g.time; } // (a lift or pad throwing us isn't stuck)
   const stuck = b.stuckT = g.time - m.anchorT;
   if (stuck > (wet ? 0.25 : 0.5)) inp.jump = true;
   if (stuck > 1.2) { // sidestep while hopping, in case it's a corner or a body in the way
