@@ -6,7 +6,9 @@
   "confetti": "memphis",
   "halcyon": "y2k",
   "starlite": "googie",
-  "coralline": "nouveau"
+  "coralline": "nouveau",
+  "kosmograd": "cosmo",
+  "gunmetal": "metalheart"
  },
  "tile": {
   "ultra": {
@@ -309,6 +311,94 @@
    "glass": [
     3.5,
     3.5
+   ]
+  },
+  "cosmo": {
+   "floor": [
+    4,
+    4
+   ],
+   "wall": [
+    9,
+    9
+   ],
+   "ramp": [
+    2.5,
+    2.5
+   ],
+   "catwalk": [
+    4,
+    4
+   ],
+   "deck": [
+    6,
+    3
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    2,
+    2
+   ],
+   "pit": [
+    4,
+    4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ],
+   "deckb": [
+    6,
+    3
+   ]
+  },
+  "metalheart": {
+   "floor": [
+    2,
+    2
+   ],
+   "wall": [
+    9,
+    9
+   ],
+   "ramp": [
+    2,
+    2
+   ],
+   "catwalk": [
+    2,
+    2
+   ],
+   "deck": [
+    6,
+    6
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    1.5,
+    1.5
+   ],
+   "pit": [
+    6,
+    6
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
    ]
   }
  }

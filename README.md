@@ -67,6 +67,12 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.16: Kosmograd and Gunmetal dressed (step 3, synthesis)
+- **Kosmograd** (`cosmo` textures, `dress_cosmo`): board-marked concrete walls with a hammered star-and-orbit frieze, smalt mosaic murals on the labs (Ember a rust-red sun, Tide a teal orbit), worn terrazzo on the saucer, mustard-painted steel, a scorched trench. Props: the saucer's concrete lip with slit-window glow and sodium lamps under it, a tapered stem, the test engine's bell nozzle, a mustard lattice gantry with a warning light, antenna dishes, instrument benches, capsule mock-ups, bronze cosmonaut statues, snowy fir planters, lamp posts, birches over the wall. Winter dusk: snow on every ledge and light snowfall (`World.addSnow`).
+- **Gunmetal** (`metalheart` textures, `dress_metal`): scuffed diamond tread plate, server-bay walls with blinking yellow and blue status lights and a hazard band, perforated silver grating, a stencilled hazard ring on the shaft floor. Props: chrome wall fins and fan housings, smoked-glass data racks, wireframe cages, cable bundles under every gallery, red edge lights wherever you can fall, a ring of white key lights over the shaft. The floating platform now really floats (no posts) on four cables, with a chrome cone and a yellow glow underneath.
+- Ambience loops: `amb_kosmograd` (wind, sodium buzz, crows, a flapping roof sheet, a loudspeaker in a made-up language) and `amb_gunmetal` (machine hum, fans, relay clicks, data chirps, a metallic ring from the shaft).
+- Lower `env` reflections on both maps so the sunset environment doesn't tint the chrome and snow pink.
+
 ## v0.15: Gunmetal (Metalheart map, greybox)
 The ninth map, at step 2: the inside of a broadcast server, 2001. Pick **Gunmetal** in the map menu, or open `?map=gunmetal`. Small and vertical on purpose: it plays at any player count.
 - Four floors round the core shaft: the shaft floor (-3 m), the ground ring, galleries and bridges (3 m), upper decks and high bridges (6 m). The spiral climbs ground to gallery to the far upper deck, and a high bridge brings you back across.

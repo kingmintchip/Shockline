@@ -22,7 +22,7 @@ N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
 THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k",
-                "starlite": "googie", "coralline": "nouveau"}
+                "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
@@ -33,6 +33,9 @@ TILE["googie"].update({"wall": (8, 8), "floor": (6, 6), "pit": (4, 4), "deck": (
                        "ramp": (3, 3)})
 TILE["nouveau"].update({"wall": (7.5, 7.5), "floor": (4, 4), "pit": (3, 3), "ramp": (2.5, 2.5), "catwalk": (3, 3),
                         "glass": (3.5, 3.5), "cover": (1.5, 1.5)})
+TILE["cosmo"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3), "catwalk": (4, 4),
+                      "ramp": (2.5, 2.5), "cover": (2, 2)})
+TILE["metalheart"].update({"wall": (9, 9), "floor": (2, 2), "pit": (6, 6), "catwalk": (2, 2), "ramp": (2, 2), "cover": (1.5, 1.5)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
 RNG = np.random.default_rng(11)
@@ -619,6 +622,177 @@ def nouveau():
     save(T, "glass", alb, 1 - lead, 4, emissive=alb * (1 - lead[..., None]) * 0.9)
 
 
+# ================================================================== cosmo (Kosmograd)
+# Late-Soviet cosmic modernism, invented: board-marked concrete, hammered star-and-orbit relief, smalt mosaic murals,
+# worn terrazzo, mustard-painted steel. In use and looked after (clean and lit), at winter dusk: frost in the joints.
+K_CONC, K_DARK, K_RUST, K_TEAL, K_MUST, K_SKY, K_CREAM, K_BRONZE = (0x9E9B94, 0x6E6B64, 0xA63A22, 0x2F7F84, 0xE8C44A,
+                                                                    0x8FB3C8, 0xE8E2D4, 0x8A6A3A)
+
+
+def mosaic(img, nx, ny, seed, grout=0x5E5A54, gw=0.12):
+    """Turn a picture into small glass tiles: one colour per tile, a little jitter, grout lines. Returns (albedo, height)."""
+    rng = np.random.default_rng(seed)
+    tx = (xx * nx).astype(int) % nx; ty = (yy * ny).astype(int) % ny
+    small = np.asarray(Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).resize((nx, ny), Image.BOX), np.float32) / 255
+    jit = 0.9 + 0.2 * rng.random((ny, nx, 1)).astype(np.float32)
+    alb = (small * jit)[ty, tx]
+    fx = (xx * nx) % 1.0; fy = (yy * ny) % 1.0
+    g = ((fx < gw) | (fy < gw)).astype(np.float32)
+    alb = alb * (1 - g[..., None]) + C(grout)[None, None, :] * g[..., None]
+    return alb, 1 - g * 0.8
+
+
+def cosmo():
+    T = "cosmo"
+    frost = np.clip((noise(40, 3) - 0.62) * 5, 0, 1)
+    # floor: poured concrete paving in 2 m slabs, frost settling in the joints
+    h0, sm = seams(2, 2, 0.003, 0.008)
+    agg = chips(K_CONC, [0x8E8B84, 0xB4B1A9, 0x7E7B74], 1600, lambda d, x, y, c, r: d.ellipse([x - 1.2, y - 1, x + 1.2, y + 1], fill=c), 31)
+    alb = agg * ((0.92 + 0.08 * h0) * grime(0.06))[..., None]
+    alb = paint(alb, 1.0 + 0 * xx, (soft(sm, 1.2) * 0.8, 0xEEF2F6), (frost * 0.15, 0xF4F7FA))
+    save(T, "floor", alb, h0 + 0.1 * noise(50, 2), 3)
+    # wall (9 m): board-marked concrete (timber grain in 0.15 m boards), a hammered relief frieze of stars and orbits,
+    # rain streaks under the frieze, snow on the cap
+    Hh = (1 - yy) * 9.0
+    board = (Hh / 0.15) % 1.0
+    grain = noise(3, 3) * 0.5 + 0.5 * np.asarray(Image.fromarray((noise(96, 2) * 255).astype(np.uint8)).resize((N, 6)).resize((N, N), Image.BILINEAR), np.float32) / 255
+    conc = C(K_CONC)[None, None, :] * (0.86 + 0.1 * grain - 0.12 * (board < 0.07))[..., None]
+    streak = np.clip(noise(48, 1)[0:1, :].repeat(N, 0) - 0.55, 0, 1) * 2.5 * np.clip((6.4 - Hh) / 3, 0, 1)
+    conc = conc * (1 - 0.18 * streak[..., None])
+    fr = band(6.4, 8.6, Hh)
+    u = (xx * 6) % 1.0; v = (Hh - 6.4) / 2.2
+    star = (np.abs(u - 0.5) + np.abs(v - 0.5) < 0.22).astype(np.float32) * (np.abs(np.abs(u - 0.5) - np.abs(v - 0.5)) < 0.08)
+    orbit = (np.abs(np.hypot((u - 0.5) * 1.0, (v - 0.5) * 1.8) - 0.36) < 0.03).astype(np.float32)
+    relief = np.clip(star + orbit, 0, 1) * fr
+    cap = band(8.6, 9.0, Hh); snow = band(8.86, 9.0, Hh)
+    alb = paint(conc * (0.95 + 0.1 * relief)[..., None], 1.0 + 0 * xx, (cap, 0xB4B1A9), (snow, 0xF4F7FA))
+    save(T, "wall", alb, 0.4 + 0.1 * (board > 0.06) + 0.4 * relief - 0.2 * fr + 0.3 * cap, 5)
+    # ramp: concrete with cast anti-slip ribs and mustard edge stripes
+    rib = band(0.0, 0.18, ((1 - yy) * 8) % 1.0)
+    edge = ((xx < 0.05) | (xx > 0.95)).astype(np.float32)
+    save(T, "ramp", paint(agg * grime(0.05)[..., None] * (0.9 + 0.1 * rib)[..., None], 1.0 + 0 * xx, (edge, K_MUST)), 0.5 + 0.3 * rib, 3)
+    # catwalk (saucer rim and roof, bridges, gantry): worn terrazzo with brass divider strips, paler where people walk
+    h0, sm = seams(2, 2, 0.002, 0.004)
+    tz = chips(0x7E7B74, [K_CREAM, K_CREAM, K_RUST, 0xB4B1A9, 0x4A4640], 2200,
+               lambda d, x, y, c, r: d.polygon([(x + r.uniform(-2.5, 2.5), y + r.uniform(-2.5, 2.5)) for _ in range(4)], fill=c), 37)
+    wear = np.clip(1 - np.abs(yy - 0.5) * 3, 0, 1) * 0.12
+    save(T, "catwalk", paint(tz * (1 + wear)[..., None], 1.0 + 0 * xx, (sm, 0xC9A23A)), 0.5 + 0.2 * h0, 2)
+    # deck (lab blocks, 6 m x 3 m faces): smalt mosaic murals. Ember: a rust-red sun with rays; Tide: a teal orbit
+    Wd = xx * 6.0; Hh = (1 - yy) * 3.0
+    cxm, cym = 3.0, 1.55; rr = np.hypot(Wd - cxm, (Hh - cym) * 1.0)
+    ang = np.arctan2(Hh - cym, Wd - cxm)
+    sun_img = np.zeros((N, N, 3), np.float32) + C(K_RUST)
+    rays = ((np.cos(ang * 12) > 0.4) & (rr > 0.9) & (rr < 1.35)).astype(np.float32)
+    sun_img = paint(sun_img, 0.9 + 0.1 * noise(8, 2), (rays, K_MUST), ((rr < 0.8).astype(np.float32), K_MUST),
+                    ((rr < 0.55).astype(np.float32), 0xF2D878), (band(0, 0.3, Hh), 0x5E5A54), (band(2.75, 3.0, Hh), K_CREAM))
+    orb_img = np.zeros((N, N, 3), np.float32) + C(K_TEAL)
+    ring1 = (np.abs(np.hypot(Wd - cxm, (Hh - cym) * 2.4) - 1.25) < 0.08).astype(np.float32)
+    ring2 = (np.abs(np.hypot((Wd - cxm) * 2.2, Hh - cym) - 1.1) < 0.08).astype(np.float32)
+    planet = (rr < 0.42).astype(np.float32)
+    stars = (chips(0x000000, [0xFFFFFF], 26, lambda d, x, y, c, r: d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=c), 41)[..., 0] > 0.5).astype(np.float32)
+    orb_img = paint(orb_img, 0.9 + 0.1 * noise(8, 2), (stars * (1 - band(0, 0.3, Hh)), K_CREAM), (ring1, K_CREAM), (ring2, K_SKY),
+                    (planet, K_MUST), (band(0, 0.3, Hh), 0x5E5A54), (band(2.75, 3.0, Hh), K_CREAM))
+    for key, img, sd in (("deck", sun_img, 43), ("deckb", orb_img, 47)):
+        alb, h = mosaic(img, 96, 48, sd)
+        save(T, key, alb, h, 3)
+    # pit (test trench): concrete scorched toward the engine end, soot that fades along the trench
+    h0, sm = seams(1, 2, 0.003, 0.01)
+    soot = np.clip(0.75 - yy * 0.8 + 0.25 * (noise(12, 3) - 0.5), 0, 1)
+    alb = paint(agg * (0.9 + 0.1 * h0)[..., None] * (1 - 0.55 * soot)[..., None], 1.0 + 0 * xx, (sm * 0.5, 0x3A3632))
+    save(T, "pit", alb, h0, 3)
+    # cover (instrument benches, dish plinths): faded sky-blue painted steel, rivets, chipped edges
+    h0, sm = seams(2, 2, 0.004, 0.01)
+    riv = chips(0x000000, [0xFFFFFF], 0, lambda d, x, y, c, r: None, 1)[..., 0]
+    rv = (((xx * 16) % 1.0 - 0.5) ** 2 + (((yy * 2) % 1.0) - 0.08) ** 2 < 0.004).astype(np.float32)
+    chip = np.clip((noise(30, 3) - 0.7) * 6, 0, 1)
+    alb = paint(K_SKY, (0.85 + 0.15 * h0) * grime(0.05), (chip, 0x6E6B64), (rv, 0xB4B1A9))
+    for key in ("cover", "bunker"):
+        save(T, key, alb, h0 + 0.5 * rv, 3)
+    # metal: mustard paint on steel, chipped to bare grey at the edges of every chip
+    pat = noise(14, 4, 0.6)
+    alb = paint(K_MUST, 0.85 + 0.15 * noise(40, 2), (np.clip((pat - 0.66) * 8, 0, 1), 0x6E6B64))
+    save(T, "metal", alb, pat * 0.3, 2)
+    ceiling_plain(T, 0xB4B1A9, 0xFF963C)
+
+
+# ================================================================== metalheart (Gunmetal)
+# Metalheart (1998-2004): machined gunmetal and chrome, tread plate, hazard plating, smoked glass with status lights.
+# Worn and scuffed: scratches, scuffed walking lines, chipped hazard paint.
+M_VOID, M_GUN, M_SILVER, M_GLINT, M_YEL, M_RED, M_BLUE = (0x0E1013, 0x3A4048, 0x9AA3AC, 0xE9ECEF, 0xFFC21A, 0xFF3B2F, 0x3D8BFF)
+
+
+def scratches(count, seed, length=(20, 90)):
+    """Thin random scratch lines (tiles). Returns a 0..1 mask."""
+    im = Image.new("L", (N * 3, N * 3), 0); d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        x, y = rng.random(2) * N; a = rng.random() * np.pi; L_ = rng.uniform(*length)
+        for ox in (0, N, 2 * N):
+            for oy in (0, N, 2 * N):
+                d.line([(x + ox, y + oy), (x + ox + L_ * np.cos(a), y + oy + L_ * np.sin(a))], fill=int(rng.uniform(90, 255)), width=1)
+    return np.asarray(im.crop((N, N, 2 * N, 2 * N)), np.float32) / 255.0
+
+
+def metalheart():
+    T = "metalheart"
+    scr = scratches(260, 51)
+    scuff = np.clip((noise(6, 3) - 0.45) * 2.5, 0, 1)
+    # floor: diamond tread plate, scuffed bright along the walking lines
+    u = (xx * 10 + yy * 10) % 1.0; v = (xx * 10 - yy * 10) % 1.0
+    dia = ((np.abs(u - 0.5) < 0.08) & (np.abs(v - 0.25) < 0.2) | (np.abs(v - 0.5) < 0.08) & (np.abs(u - 0.75) < 0.2)).astype(np.float32)
+    h0, sm = seams(1, 1, 0.003, 0.006)
+    base = C(M_GUN)[None, None, :] * (0.85 + 0.15 * noise(30, 2) + 0.25 * dia + 0.25 * scuff * dia)[..., None]
+    alb = paint(base, 1.0 + 0 * xx, (scr * 0.5, M_SILVER), (sm, M_VOID))
+    save(T, "floor", alb, 0.4 + 0.5 * dia + 0.3 * h0, 4)
+    # wall (9 m): stacked server bays behind smoked glass with yellow and blue status lights, a hazard band at the
+    # base, brushed panels and a chrome fin rail at the top
+    Hh = (1 - yy) * 9.0
+    br = np.asarray(Image.fromarray((noise(64, 2) * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
+    panel = C(M_GUN)[None, None, :] * (0.8 + 0.2 * br)[..., None]
+    hp, sm = seams(4, 9, 0.003, 0.008)
+    bay = band(1.0, 6.2, Hh) * band(0.06, 0.94, (xx * 4) % 1.0)
+    glass = C(0x15181C)[None, None, :] * (0.9 + 0.1 * noise(20, 2))[..., None]
+    ledx = ((xx * 32) % 1.0); ledy = ((Hh - 1.0) / 0.5) % 1.0
+    led = bay * (np.abs(ledx - 0.5) < 0.18) * (np.abs(ledy - 0.5) < 0.08)
+    rng = np.random.default_rng(53)
+    which = rng.random((16, 32))[(np.clip((Hh - 1) / 0.5, 0, 15)).astype(int), (xx * 32).astype(int) % 32]
+    led_y = led * (which < 0.35); led_b = led * (which > 0.8)
+    haz = band(0.0, 0.7, Hh) * band(0, 0.5, ((xx * 9 + Hh * 1.3) % 1.0))
+    alb = panel * (1 - bay[..., None]) + glass * bay[..., None]
+    alb = paint(alb, 1.0 + 0 * xx, (band(0, 0.7, Hh) * (1 - haz), M_VOID), (haz * (1 - scuff * 0.5), M_YEL), (sm, M_VOID),
+                (band(8.4, 8.7, Hh), M_GLINT), (led_y, M_YEL), (led_b, M_BLUE), (scr * 0.35 * (1 - bay), M_SILVER))
+    em = led_y[..., None] * C(M_YEL) + led_b[..., None] * C(M_BLUE)
+    save(T, "wall", alb, hp * (1 - bay) + 0.2 * bay, 4, emissive=em)
+    # ramp: tread plate with hazard edges
+    edge = ((xx < 0.12) | (xx > 0.88)).astype(np.float32) * band(0, 0.5, (xx * 6 + yy * 6) % 1.0)
+    save(T, "ramp", paint(base, 1.0 + 0 * xx, (((xx < 0.12) | (xx > 0.88)).astype(np.float32), M_VOID), (edge * (1 - scuff * 0.6), M_YEL)),
+         0.4 + 0.5 * dia, 4)
+    # catwalk (galleries, bridges, decks, platform): perforated bead-blast silver grating with a yellow edge line
+    holes = ((((xx * 16) % 1.0) - 0.5) ** 2 + (((yy * 16) % 1.0) - 0.5) ** 2 < 0.06).astype(np.float32)
+    grate = C(M_SILVER)[None, None, :] * (0.85 + 0.1 * noise(40, 2) - 0.15 * scuff)[..., None]
+    alb = paint(grate * (1 - 0.8 * holes)[..., None], 1.0 + 0 * xx, (scr * 0.5, M_GLINT),
+                (((xx < 0.03) | (xx > 0.97)).astype(np.float32), M_YEL))
+    save(T, "catwalk", alb, 1 - holes, 4)
+    # pit (shaft floor): dark plate with a hazard ring and stencilled bay numbers (invented, not a brand)
+    h0, sm = seams(2, 2, 0.003, 0.01)
+    r = np.hypot(xx - 0.5, yy - 0.5)
+    ring = ((r > 0.36) & (r < 0.44)).astype(np.float32) * band(0, 0.5, ((np.arctan2(yy - 0.5, xx - 0.5) / np.pi * 12) % 1.0))
+    num = text_mask("09", 90, 0.5, 0.5)
+    alb = paint(C(0x23282E)[None, None, :] * (0.85 + 0.15 * h0 + 0.2 * scuff)[..., None], 1.0 + 0 * xx, (ring * (1 - scuff * 0.5), M_YEL),
+                (num * 0.8, M_RED), (sm, M_VOID), (scr * 0.4, M_SILVER))
+    save(T, "pit", alb, 0.5 + 0.3 * h0, 3)
+    # cover (cable cages, rack fronts): smoked glass with a grid of blinking lights over a gunmetal frame
+    frame = ((xx < 0.08) | (xx > 0.92) | (yy < 0.08) | (yy > 0.92)).astype(np.float32)
+    lights = (((((xx * 6) % 1.0) - 0.5) ** 2 + ((((yy * 10) % 1.0) - 0.5) ** 2) < 0.02) * (1 - frame)).astype(np.float32)
+    lc = rng.random((10, 6))[(yy * 10).astype(int) % 10, (xx * 6).astype(int) % 6]
+    ly, lb = lights * (lc < 0.5), lights * (lc >= 0.5)
+    alb = paint(0x15181C, 0.9 + 0.1 * noise(20, 2), (frame, M_GUN), (ly, M_YEL), (lb, M_BLUE), (scr * 0.4 * frame, M_SILVER))
+    for key in ("cover", "bunker", "deck"):
+        save(T, key, alb, 0.3 + 0.5 * frame, 3, emissive=ly[..., None] * C(M_YEL) + lb[..., None] * C(M_BLUE))
+    brushed(T, C(M_SILVER))
+    ceiling_plain(T, M_GUN, M_GLINT)
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -636,7 +810,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau()
+    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)

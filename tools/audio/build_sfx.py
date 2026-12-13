@@ -446,8 +446,65 @@ def amb_coralline(dur=24):
             (events(dur, 0.04, whale), 0.6, 0), (events(dur, 0.07, harp), 0.5, 0))
     return finish(loopify(filt(y, 'lowpass', 5000)), peak=0.5)
 
+def amb_kosmograd(dur=24):
+    """Kosmograd: a space campus at winter dusk. Cold wind over the plain, a buzzing sodium lamp, crows, a loose
+    roofing sheet flapping now and then, and a crackly loudspeaker reading an invented countdown in a made-up language."""
+    n = int(dur * SR)
+    wind = filt(rng.standard_normal((n, 2)), 'bandpass', [180, 1400]) * (0.45 + 0.55 * smooth_noise(n, 0.25)[:, None] ** 2) * 0.09
+    tt = np.arange(n) / SR
+    buzz = mono(np.sign(np.sin(2 * np.pi * 100 * tt)) * 0.5 + np.sin(2 * np.pi * 200 * tt)) * 0.006 * (0.8 + 0.2 * smooth_noise(n, 2)[:, None])
+    def crow():
+        parts = []
+        for j in range(rng.integers(1, 4)):
+            d = 0.28; t_ = np.arange(int(d * SR)) / SR; f = rng.uniform(520, 680)
+            s_ = np.sign(np.sin(2 * np.pi * f * (1 - 0.25 * t_ / d) * t_)) * np.sin(np.pi * t_ / d) ** 0.6
+            parts.append((mono(s_), 0.25, j * rng.uniform(0.35, 0.5)))
+        return verb(filt(mix(*parts), 'bandpass', [400, 2600]), ROOM_L, 2.0) * 0.3
+    def flap():
+        parts = []
+        for j in range(rng.integers(2, 5)):
+            d = 0.12; t_ = np.arange(int(d * SR)) / SR
+            parts.append((filt(mono(rng.standard_normal(len(t_)) * np.exp(-t_ / 0.03)), 'lowpass', 900), 0.5, j * rng.uniform(0.15, 0.3)))
+        return verb(mix(*parts), ROOM_L, 1.5) * 0.35
+    def speaker():
+        parts = []
+        for j in range(rng.integers(3, 6)):       # syllables of a made-up language, band-limited like a loudspeaker
+            d = rng.uniform(0.12, 0.3); t_ = np.arange(int(d * SR)) / SR; f = rng.uniform(120, 170)
+            v = (np.sin(2 * np.pi * f * t_) + 0.6 * np.sin(2 * np.pi * f * 2 * t_) + 0.4 * np.sin(2 * np.pi * f * 3.1 * t_)) * np.sin(np.pi * t_ / d)
+            parts.append((mono(v), 0.3, j * rng.uniform(0.28, 0.4)))
+        return verb(filt(mix(*parts), 'bandpass', [500, 2500]), ROOM_L, 3.0) * 0.18
+    y = mix((wind, 1.0, 0), (buzz, 1.0, 0), (events(dur, 0.12, crow), 0.6, 0), (events(dur, 0.06, flap), 0.5, 0),
+            (events(dur, 0.05, speaker), 0.6, 0))
+    return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
+
+
+def amb_gunmetal(dur=24):
+    """Gunmetal: inside a broadcast server. A deep machine hum, cooling fans rising and falling, relay clicks and soft
+    data chirps, with a faint metallic ring from the shaft."""
+    n = int(dur * SR)
+    tt = np.arange(n) / SR
+    hum = mono(np.sin(2 * np.pi * 55 * tt) + 0.5 * np.sin(2 * np.pi * 110 * tt) + 0.2 * np.sin(2 * np.pi * 165 * tt)) * 0.035
+    fans = filt(rng.standard_normal((n, 2)), 'bandpass', [300, 2400]) * (0.5 + 0.5 * smooth_noise(n, 0.15)[:, None]) * 0.05
+    def click():
+        parts = []
+        for j in range(rng.integers(1, 4)):
+            d = 0.02; t_ = np.arange(int(d * SR)) / SR
+            parts.append((filt(mono(rng.standard_normal(len(t_)) * np.exp(-t_ / 0.003)), 'highpass', 2000), 0.5, j * rng.uniform(0.05, 0.12)))
+        return verb(mix(*parts), ROOM_L, 1.0) * 0.3
+    def chirp():
+        d = 0.18; t_ = np.arange(int(d * SR)) / SR; f = rng.choice([880, 1320, 1760])
+        return verb(mono(np.sin(2 * np.pi * f * t_) * np.exp(-t_ / 0.05)), ROOM_L, 1.2) * 0.08
+    def ring():
+        d = 2.5; t_ = np.arange(int(d * SR)) / SR; f = rng.uniform(300, 420)
+        s_ = (np.sin(2 * np.pi * f * t_) + 0.5 * np.sin(2 * np.pi * f * 2.76 * t_)) * np.exp(-t_ / 0.8)
+        return verb(mono(s_), ROOM_L, 1.5) * 0.06
+    y = mix((hum, 1.0, 0), (fans, 1.0, 0), (events(dur, 0.6, click), 0.5, 0), (events(dur, 0.25, chirp), 0.5, 0),
+            (events(dur, 0.05, ring), 0.6, 0))
+    return finish(loopify(filt(y, 'lowpass', 7000)), peak=0.5)
+
 AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
-            'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline}
+            'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline,
+            'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):
