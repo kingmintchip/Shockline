@@ -46,5 +46,25 @@
   "rocket_round": {
     "tris": 628,
     "length_m": 0.364
+  },
+  "saucer": {
+    "tris": 2168,
+    "length_m": 0.735
+  },
+  "saucer_round": {
+    "tris": 1352,
+    "length_m": 0.192
+  },
+  "chill": {
+    "tris": 2252,
+    "length_m": 0.535
+  },
+  "swarm": {
+    "tris": 1816,
+    "length_m": 0.489
+  },
+  "swarm_round": {
+    "tris": 226,
+    "length_m": 0.264
   }
 }

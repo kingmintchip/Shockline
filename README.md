@@ -67,6 +67,22 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.15: Gunmetal (Metalheart map, greybox)
+The ninth map, at step 2: the inside of a broadcast server, 2001. Pick **Gunmetal** in the map menu, or open `?map=gunmetal`. Small and vertical on purpose: it plays at any player count.
+- Four floors round the core shaft: the shaft floor (-3 m), the ground ring, galleries and bridges (3 m), upper decks and high bridges (6 m). The spiral climbs ground to gallery to the far upper deck, and a high bridge brings you back across.
+- Point-symmetric: turn it 180 degrees and the Yellow bay (Ember) becomes the Blue bay (Tide).
+- The Orb (taking turns with the Comet Launcher) hangs on a floating platform in the shaft, reached only by the jump pads on the shaft floor. Scatter/Cleaver and the Rail wait on the shaft floor, Marksmen on the high bridges, Arcs on the galleries.
+- Speed lanes on the ground ring and both galleries switch on for 20 s and off for 20 s on match time. While on, they push you along at about double pace (`World.laneAt`), with a swell as they power up.
+- Jump pads can now carry a `rise` (level JSON), so a pad on a low floor throws you high enough for its platform. Only maps with `pad_rise` set use it.
+
+## v0.14: Kosmograd (cosmic modernism map, greybox)
+The eighth map, at step 2: a 1970s space-research campus at winter dusk. Pick **Kosmograd** in the map menu, or open `?map=kosmograd`.
+- The saucer hall is the multi-floor centre room: a 2 m test trench under the saucer, the hall floor, the saucer rim at 3 m and the roof at 6 m. The dish yard (north) and statue court (south) loop all the way round it.
+- Mirror-symmetric for 4v4 and CTF: Red Sun lab (Ember) west, Orbit lab (Tide) east. Each lab has two front ramps and a bridge to the rim; rim columns break the lab-to-lab line.
+- Engine test: every 90 s of match time a siren sounds for 3 s, then the test engine fills the trench with smoke for 10 s. Bots can't see into or through thick smoke (`World.sight`); bullets and blasts still go through. Runs on match time, so every player sees it at the same moment.
+- The Scatter (taking turns with the Ion Cleaver) waits at the bottom of the trench, the Rail on the saucer roof, the Orb (taking turns with the Comet Launcher) on the gantry. The roof and gantry are reached only by jump pads.
+- `build_map.py` gains an `upper` plan level (6 m decks, drawn in the plan's lilac) and jump pads for pad marks drawn on one.
+
 ## v0.13: new modes (Hill Hop, Live Wire, Low Orbit, Grab Bag)
 Pick them in the menu (solo) or the party lobby (host). Every mode has a free-for-all and a team version (**Teams**: Ember vs Tide), and solo now has team games with bots too.
 - **Slayer**: most kills, as before. With Teams on it's Team Slayer.
@@ -171,3 +187,10 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 - Confetti: Sky and Lemon Steps now hold the Coil Marksman (Pink and Mint keep the Arc); the stages resupply grenades.
 - Halcyon Expo and Starlite: the base pads resupply grenades. Coralline: health beside each base grotto.
 - A pad that takes turns waits as long as its slowest weapon (60 s for the Scatter/Cleaver pads, up from 45 s). GUESS: tune with play and the QA bots' pickup counts.
+
+## v0.13: Saucer Launcher, Chill Ray and Swarm Pod
+- **Saucer Launcher** (field weapon). A ceramic launcher with a clear drum of stacked saucers on top and a flat slot muzzle. It fires little flying-saucer discs that ricochet off walls twice, so you can bank shots round corners. Three hits drop a full-shield player. A disc that has bounced can hit you too.
+- **Chill Ray** (field weapon). A 1950s bulb-and-fins ray gun with a coolant canister. A short (15 m) icy beam with light damage, but every hit chills: the target slows by up to 55% while you hold it on them and thaws a moment after. Frost creeps in round the edges of a chilled player's screen. Party clients get their chill from the host.
+- **Swarm Pod** (power weapon). A boxy 4-tube pod with a radar dish. Hold the crosshair on an enemy and the ring closes in, then turns red with a lock tone (0.7 s). The next volley of four mini-rockets curves after them at a fixed turn rate, so hard strafing or ducking into cover beats it. Without a lock the rockets fly straight. Bots wait for their lock.
+- **Pickups:** field pads now take turns too: the Chill Ray alternates with the Arc and the Saucer Launcher with the Marksman, starting with the new gun. The Swarm Pod joins the Rail pads (Relay: the Solar pit with the Scatter; Spindle: the atrium with the Orb and Comet). All three are in the Grab Bag pool. Layouts are `PADS` in `src/world.js`.
+- Testing shortcut: `?give=saucer,swarm` or `?give=chill,pistol`. Models are in `art/blender/scripts/build_weapons.py`.

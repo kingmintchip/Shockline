@@ -12,6 +12,8 @@ const SPACES = {
   cistern: { seconds: 4.2, decay: 1.6, bright: 0.3, echo: 0.11, echoGain: 0.25, wet: 0.65, amb: 0.36 }, // concrete channel over water: long, dark, wet
   confetti: { seconds: 2.8, decay: 2.2, bright: 0.7, echo: 0.0, echoGain: 0, wet: 0.5, amb: 0.3 },     // tiled indoor fun-plex atrium: bright, roomy
   halcyon: { seconds: 3.2, decay: 2.0, bright: 0.8, echo: 0.16, echoGain: 0.18, wet: 0.5, amb: 0.3 },   // glossy expo hall: bright tail, soft slap off the dome
+  kosmograd: { seconds: 2.8, decay: 2.0, bright: 0.45, echo: 0.14, echoGain: 0.32, wet: 0.5, amb: 0.3 },  // poured-concrete campus: long hard tail, strong slap
+  gunmetal: { seconds: 1.2, decay: 2.6, bright: 0.9, echo: 0.05, echoGain: 0.3, wet: 0.45, amb: 0.3 },  // tight chrome shaft: short, bright, ringing flutter
   coralline: { seconds: 2.4, decay: 2.4, bright: 0.3, echo: 0.0, echoGain: 0, wet: 0.6, amb: 0.3 },     // tiled grotto under the sea: dark, wet, rolled-off highs
   starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
 };
@@ -65,7 +67,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;
@@ -217,6 +219,25 @@ export class Sfx {
     const v = Math.min(1.2, vol);
     const far = vol < 0.35; // distant shots: less crunch, more room
     switch (name) {
+      // ---- map events
+      case 'siren': // Kosmograd engine test warning: three rising wails
+        for (let i = 0; i < 3; i++) {
+          this.tone('sawtooth', 320, 760, 0.85, 0.09 * v, { delay: i * 1.0, attack: 0.15, verb: 0.6 });
+          this.tone('square', 322, 764, 0.85, 0.04 * v, { delay: i * 1.0, attack: 0.15 });
+        }
+        break;
+      case 'engineTest': // the test engine fires: a long rocket roar that dies away
+        this.noise(8, 'lowpass', 900, 0.7 * v, { to: 200, attack: 0.4, verb: 0.8, dist: true });
+        this.noise(6, 'bandpass', 2400, 0.18 * v, { to: 800, attack: 0.3, q: 0.6 });
+        this.tone('sine', 55, 38, 7, 0.6 * v, { attack: 0.5 });
+        break;
+      case 'lanesOn': // Gunmetal speed lanes power up
+        this.tone('sawtooth', 110, 880, 0.9, 0.08 * v, { attack: 0.3, verb: 0.5 });
+        this.tone('sine', 220, 1760, 0.9, 0.06 * v, { attack: 0.3 });
+        break;
+      case 'lanesOff':
+        this.tone('sawtooth', 660, 90, 0.7, 0.06 * v, { verb: 0.4 });
+        break;
       // ---- weapons
       case 'pistol': // a pistol that sounds like a shotgun
         this.noise(0.05, 'highpass', 2500, 0.7 * v, { dist: !far });
@@ -291,6 +312,25 @@ export class Sfx {
         this.noise(0.9, 'bandpass', 900, 0.8 * v, { to: 2600, q: 0.8, attack: 0.03, verb: 0.6 });
         this.noise(0.6, 'lowpass', 500, 0.5 * v, { to: 150, delay: 0.05 });
         break;
+      case 'saucer': // a spring-loaded "thwip" and a rising whirr as the disc spins up and away
+        this.noise(0.05, 'bandpass', 2400, 0.5 * v, { q: 2, dist: !far });
+        this.tone('triangle', 300, 1400, 0.18, 0.25 * v, { verb: 0.3 });
+        this.tone('square', 900, 1800, 0.12, 0.05 * v, { delay: 0.03 });
+        this.tone('sine', 120, 60, 0.15, 0.5 * v);
+        break;
+      case 'ricochet': this.tone('sine', 2600, 1200, 0.18, 0.12 * v, { verb: 0.3 }); this.noise(0.05, 'highpass', 4000, 0.25 * v); break;
+      case 'discHit': this.noise(0.08, 'bandpass', 1600, 0.6 * v, { q: 2, dist: true }); this.tone('square', 700, 300, 0.08, 0.15 * v); this.tone('sine', 110, 50, 0.15, 0.6 * v); break;
+      case 'chill': // a cold hiss with a glassy shimmer, quiet: it fires ten times a second
+        this.noise(0.12, 'highpass', 5500, 0.12 * v, { verb: 0.2 });
+        this.tone('sine', 1900 + Math.random() * 500, 2400, 0.08, 0.025 * v);
+        break;
+      case 'swarm': // four quick motor coughs
+        for (let i = 0; i < 4; i++) {
+          this.noise(0.25, 'bandpass', 1100, 0.45 * v, { to: 2600, q: 0.9, delay: i * 0.06, attack: 0.02 });
+          this.tone('sine', 110, 50, 0.15, 0.4 * v, { delay: i * 0.06 });
+        }
+        break;
+      case 'lock': this.tone('square', 1500, 1500, 0.06, 0.07 * v); this.tone('square', 2000, 2000, 0.09, 0.07 * v, { delay: 0.08 }); break;
       case 'orbBounce': this.tone('sine', 520, 300, 0.12, 0.2 * v); this.tone('triangle', 900, 700, 0.08, 0.06 * v); break;
       // ---- melee
       case 'whoosh': this.noise(0.18, 'bandpass', 500, 0.35 * v, { to: 1800, q: 1.5, attack: 0.05 }); break;

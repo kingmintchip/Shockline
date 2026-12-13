@@ -289,7 +289,7 @@ const makeWeapon = (id) => ({ def: WEAPONS[id], mag: WEAPONS[id].mag, reserve: W
 // ---------------------------------------------------------------- game state
 const G = {
   state: 'menu', time: 0, matchTime: 0, entities: [], player: null, focus: null,
-  pickups: [], grenades: [], orbs: [], rockets: [], fx: [], shake: 0, zoomed: false, feed: [], multi: { count: 0, until: 0 },
+  pickups: [], grenades: [], orbs: [], rockets: [], discs: [], fx: [], shake: 0, zoomed: false, feed: [], multi: { count: 0, until: 0 },
   usingPad: false, lastBeep: 0, blasts: [],
   // multiplayer: net = null (solo) or { role: 'host' | 'client', ... }
   net: null, smooth: new V3(), mode: 'ffa', teamScore: [0, 0], events: [], hist: [], nextObj: 1, rewindTo: null, cosmetic: false, replaying: false,
@@ -509,7 +509,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
   if (G.game === 'slayer' && (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit)) endMatch();
 }
 // Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
-const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
+const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Swarm Pod': 3, 'Saucer Launcher': 2.5, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
 function noteKill(victim, attacker, label) {
   if (!victim) return;
   victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6 };
@@ -540,8 +540,8 @@ function fireShot(e) {
   if (!e.isBot && e.input.pad) magnetize(e, eye, aim);
   const muzzle = muzzlePos(e, new V3());
   const ev = { e: 'fire', id: e.id, w: def.id, m: v3a(muzzle), ends: [], sp: +e.spin.toFixed(2) };
-  if (def.projectile === 'rocket') {
-    if (!G.cosmetic) launchRocket(e, def, eye, aim);
+  if (def.projectile === 'rocket' || def.projectile === 'swarm' || def.projectile === 'saucer') {
+    if (!G.cosmetic) (def.projectile === 'rocket' ? launchRocket : def.projectile === 'swarm' ? launchSwarm : launchDisc)(e, def, eye, aim);
     muzzleFlash(e, def, muzzle); if (e === G.player) applyFeel(def); emit(ev); return;
   }
   if (def.projectile === 'orb') {
@@ -552,15 +552,17 @@ function fireShot(e) {
   const dir = new V3();
   for (let i = 0; i < pellets; i++) {
     spreadDir(aim, spread, dir);
-    const hit = hitscan(eye, dir, 200, e);
-    const end = eye.clone().addScaledVector(dir, Math.min(hit.t, 200));
-    let c = hit.t < 200 ? 0 : -1;
+    const range = def.range || 200;
+    const hit = hitscan(eye, dir, range, e);
+    const end = eye.clone().addScaledVector(dir, Math.min(hit.t, range));
+    let c = hit.t < range ? 0 : -1;
     if (hit.ent) {
       c = hit.ent.shield > 0 ? 1 : 2;
       if (!G.cosmetic) {
         let dmg = def.damage;
         if (def.falloff) dmg *= falloffMult(def.falloff, hit.t);
         const inst = def.headInstakill && hit.head;
+        if (def.chillPerHit) chillHit(hit.ent, def);
         applyDamage(hit.ent, dmg, { attacker: e, head: hit.head, headMult: def.headMult, shieldMult: def.shieldMult, healthMult: def.healthMult, bleed: def.bleed, instakill: inst, weapon: def.name });
       }
     }
@@ -576,6 +578,7 @@ function drawShot(def, muzzle, end, c) {
   if (c >= 0) sparks(end, SPARK_COLORS[c], c === 0 ? 3 : 4);
   const len = muzzle.distanceTo(end);
   if (def.id === 'arc') lightning(muzzle, end, def.tracer);
+  else if (def.beam) { tracer(muzzle, end, def.tracer, 0.11, 0.05); if (c < 0) sparks(end, 0xd8f4ff, 1); }
   else if (def.id === 'rail') railBeam(muzzle, end, def.tracer);
   else if (def.id === 'scatter') tracer(muzzle, muzzle.clone().lerp(end, Math.min(1, 7 / Math.max(len, 0.1))), def.tracer, 0.07, 0.03);
   else tracer(muzzle, end, def.tracer, 0.06, def.id === 'pistol' ? 0.03 : 0.018);
@@ -639,6 +642,7 @@ function updateWeapon(e, dt) {
   const def = w.def;
   e.fireCooldown -= dt; e.meleeCooldown -= dt; e.grenadeCooldown -= dt;
   const firePressed = inp.fire && !e.prevFire; e.prevFire = inp.fire;
+  if (def.projectile === 'swarm') updateLock(e, def, dt); else if (e.lockTarget) { e.lockT = 0; e.lockTarget = null; }
   if (carrying(e)) { // Live Wire carrier: no guns or grenades, fire swings the core
     e.reloading = false; e.burstLeft = 0; e.spin = 0;
     if (e.meleeStrikeAt && G.time >= e.meleeStrikeAt) { e.meleeStrikeAt = 0; meleeStrike(e); }
@@ -876,11 +880,45 @@ function launchRocket(e, def, eye, aim) {
   const pos = eye.clone().addScaledVector(dir, 0.8).add(tC.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw)).multiplyScalar(0.12));
   G.rockets.push({ id: G.nextObj++, pos, vel: dir.multiplyScalar(def.rocketSpeed), life: def.rocketLife, owner: e, def, mesh, puff: 0 });
 }
-function rocketMesh() {
-  const mesh = instance('rocket_round'); mesh.scale.setScalar(1.6);
+// Swarm Pod: a fan of mini-rockets. With a lock they curve after the target; without one they fly straight.
+function launchSwarm(e, def, eye, aim) {
+  const target = e.lockT >= def.lockTime && e.lockTarget?.alive ? e.lockTarget : null;
+  const right = tC.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw)).clone();
+  for (let i = 0; i < def.volley; i++) {
+    const a = (i / (def.volley - 1) - 0.5) * 2; // -1 .. 1 across the fan
+    const dir = aim.clone().addScaledVector(right, a * (target ? 0.35 : 0.05)).add(tB.set(0, target ? 0.12 + 0.06 * (i % 2) : 0, 0)).normalize();
+    const pos = eye.clone().addScaledVector(aim, 0.7).addScaledVector(right, 0.15 + a * 0.05);
+    G.rockets.push({ id: G.nextObj++, pos, vel: dir.multiplyScalar(def.rocketSpeed * (0.9 + 0.05 * i)), life: def.rocketLife, owner: e, def, mesh: rocketMesh('swarm'), puff: 0, target });
+  }
+  e.lockT = 0; e.lockTarget = null;
+}
+// Lock-on for the Swarm Pod: the foe nearest the crosshair inside a narrow cone, in sight. Holding it there fills the lock.
+function swarmCandidate(e, def) {
+  const eye = e.eyePos(tA), aim = e.aimDir(tB);
+  let best = null, ba = def.lockCone;
+  for (const o of G.entities) {
+    if (!foes(e, o) || !o.alive) continue;
+    const c = tC.set(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z);
+    const d = c.distanceTo(eye); if (d > def.lockRange) continue;
+    const ang = Math.acos(clamp(tD.subVectors(c, eye).normalize().dot(aim), -1, 1)) - 0.4 / Math.max(d, 1);
+    if (ang < ba && world.los(eye, c)) { ba = ang; best = o; }
+  }
+  return best;
+}
+function updateLock(e, def, dt) {
+  const t = swarmCandidate(e, def);
+  if (!t) { e.lockT = Math.max(0, (e.lockT || 0) - dt * 2); if (e.lockT === 0) e.lockTarget = null; return; }
+  if (t !== e.lockTarget) { e.lockTarget = t; e.lockT = 0; }
+  const was = e.lockT >= def.lockTime;
+  e.lockT = Math.min(def.lockTime, (e.lockT || 0) + dt);
+  if (!was && e.lockT >= def.lockTime && e === G.player) sfx.play('lock', 0.7);
+}
+function rocketMesh(kind = 'rocket') {
+  const swarm = kind === 'swarm';
+  const mesh = instance(swarm ? 'swarm_round' : 'rocket_round'); mesh.scale.setScalar(swarm ? 1.5 : 1.6);
   mesh.traverse((o) => (o.castShadow = false));
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  glow.position.z = -0.25; glow.scale.setScalar(0.55); mesh.add(glow);
+  glow.position.z = swarm ? -0.2 : -0.25; glow.scale.setScalar(swarm ? 0.35 : 0.55); mesh.add(glow);
   scene.add(mesh);
   return mesh;
 }
@@ -893,9 +931,9 @@ const puffTex = (() => { // soft round smoke puff
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 const puffMat = new THREE.SpriteMaterial({ map: puffTex, color: 0xd8ccc0, transparent: true, depthWrite: false, opacity: 0.5 });
-function rocketPuff(pos, dir) {
+function rocketPuff(pos, dir, size = 1) {
   const s = new THREE.Sprite(puffMat.clone()); s.material.rotation = Math.random() * Math.PI;
-  s.position.copy(pos).addScaledVector(dir, -0.35); s.scale.setScalar(0.35); scene.add(s);
+  s.position.copy(pos).addScaledVector(dir, -0.35); s.scale.setScalar(0.35 * size); scene.add(s);
   G.fx.push({ obj: s, life: 0.7, max: 0.7, kind: 'puff' });
 }
 function updateRockets(dt) {
@@ -904,6 +942,16 @@ function updateRockets(dt) {
     const k = G.rockets[i], d = k.def;
     k.life -= dt;
     let hit = k.life <= 0;
+    if (k.target) { // homing: turn toward the target at a fixed rate, so strafing hard or ducking into cover beats it
+      if (!k.target.alive) k.target = null;
+      else {
+        const want = tA.set(k.target.pos.x, k.target.pos.y + k.target.height * 0.55, k.target.pos.z).sub(k.pos).normalize();
+        const spd = k.vel.length(), cur = tB.copy(k.vel).divideScalar(spd);
+        const ang = Math.acos(clamp(cur.dot(want), -1, 1)), step = d.turn * dt;
+        if (ang > 1e-3) cur.lerp(want, Math.min(1, step / ang)).normalize();
+        k.vel.copy(cur).multiplyScalar(spd);
+      }
+    }
     const sub = 4, h = dt / sub;
     for (let s = 0; s < sub && !hit; s++) {
       k.pos.addScaledVector(k.vel, h);
@@ -915,13 +963,13 @@ function updateRockets(dt) {
       }
     }
     k.mesh.position.copy(k.pos); k.mesh.lookAt(tA.copy(k.pos).add(k.vel));
-    k.puff -= dt; if (k.puff <= 0) { k.puff = 0.025; rocketPuff(k.pos, tB.copy(k.vel).normalize()); }
+    k.puff -= dt; if (k.puff <= 0) { k.puff = k.def.id === 'swarm' ? 0.04 : 0.025; rocketPuff(k.pos, tB.copy(k.vel).normalize(), k.def.id === 'swarm' ? 0.6 : 1); }
     if (hit) { rocketBlast(k); scene.remove(k.mesh); G.rockets.splice(i, 1); }
   }
 }
 function rocketBlast(k) {
   const c = k.pos, d = k.def;
-  explodeFx(c, d.rocketRadius); emit({ e: 'boom', k: 'rocket', p: v3a(c) });
+  explodeFx(c, d.rocketRadius, d.id === 'swarm'); emit({ e: 'boom', k: d.id, p: v3a(c) });
   for (const e of G.entities) {
     if (!e.alive) continue;
     const chest = tA.set(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z);
@@ -932,9 +980,64 @@ function rocketBlast(k) {
     const f = 1 - dist / d.rocketRadius;
     const push = tB.subVectors(chest, c).normalize().multiplyScalar(d.rocketPush * f);
     e.vel.add(push); e.vel.y += 4 * f;
-    const self = e === k.owner ? 0.6 : 1; // rocket jumps hurt, but don't always kill
+    const self = e === k.owner ? d.selfMult ?? 0.6 : 1; // rocket jumps hurt, but don't always kill
     applyDamage(e, d.rocketDamage * (0.3 + 0.7 * f) * self, { attacker: k.owner, bleed: true, weapon: d.name });
   }
+}
+
+// Saucer Launcher: discs fly flat and fast, bounce off walls (a reflected angle, like a pool ball) and hit the
+// first player they touch. After a bounce they can hit whoever fired them.
+function launchDisc(e, def, eye, aim) {
+  const dir = aim.clone().normalize();
+  const pos = eye.clone().addScaledVector(dir, 0.6).add(tC.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw)).multiplyScalar(0.12)).add(tB.set(0, -0.1, 0));
+  G.discs.push({ id: G.nextObj++, pos, vel: dir.multiplyScalar(def.discSpeed), life: def.discLife, bounces: def.discBounces, bounced: false, owner: e, def, mesh: discMesh() });
+}
+function discMesh() {
+  const mesh = new THREE.Group(), inner = instance('saucer_round'); inner.scale.setScalar(2); mesh.add(inner);
+  inner.traverse((o) => (o.castShadow = false));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xffa040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 }));
+  glow.scale.setScalar(0.45); mesh.add(glow);
+  scene.add(mesh);
+  return mesh;
+}
+function updateDiscs(dt) {
+  for (let i = G.discs.length - 1; i >= 0; i--) {
+    const k = G.discs[i], d = k.def, r = d.discRadius;
+    k.life -= dt;
+    let done = k.life <= 0, hitEnt = null;
+    const sub = 4, h = dt / sub;
+    for (let s = 0; s < sub && !done && !hitEnt; s++) {
+      for (const axis of ['x', 'y', 'z']) {
+        const old = k.pos[axis]; k.pos[axis] += k.vel[axis] * h;
+        const ry = r * 0.35; // a flat disc: thin vertically
+        if (world.query(k.pos.x - r, k.pos.y - ry, k.pos.z - r, k.pos.x + r, k.pos.y + ry, k.pos.z + r).length) {
+          k.pos[axis] = old; k.vel[axis] *= -1;
+          if (--k.bounces < 0) { done = true; break; }
+          k.bounced = true; sparks(k.pos, 0xffd090, 3); sfx.play('ricochet', volAt(k.pos));
+        }
+      }
+      for (const e of G.entities) {
+        if (!e.alive || (e === k.owner && !k.bounced)) continue;
+        const y = clamp(k.pos.y, e.pos.y, e.pos.y + e.height);
+        if (Math.hypot(k.pos.x - e.pos.x, k.pos.z - e.pos.z) < T.radius + r && Math.abs(k.pos.y - y) < 0.2) { hitEnt = e; break; }
+      }
+    }
+    k.mesh.position.copy(k.pos); k.mesh.rotation.y += dt * 25;
+    if (hitEnt) {
+      sparks(k.pos, hitEnt.shield > 0 ? 0x8ff8ff : 0xff5050, 6);
+      applyDamage(hitEnt, d.discDamage, { attacker: k.owner, weapon: d.name });
+      const push = tA.copy(k.vel).setY(0).normalize().multiplyScalar(2.5); hitEnt.vel.x += push.x; hitEnt.vel.z += push.z;
+      emit({ e: 'snd', s: 'discHit', p: v3a(k.pos), id: -1 }); sfx.play('discHit', volAt(k.pos));
+      done = true;
+    }
+    if (done) { if (!hitEnt) burst(k.pos.x, k.pos.y, k.pos.z, 0xffa040, 8, 3); scene.remove(k.mesh); G.discs.splice(i, 1); }
+  }
+}
+
+// Chill Ray: each hit adds chill (0..1). Movement slows by chillSlow * chill; it thaws after a short pause.
+function chillHit(o, def) {
+  o.chill = Math.min(1, (o.chill || 0) + def.chillPerHit); o.chillAt = G.time;
+  if (Math.random() < 0.4) sparks(tA.set(o.pos.x, o.pos.y + 1.1, o.pos.z), 0xd8f4ff, 2);
 }
 
 function updateGrenades(dt) {
@@ -974,8 +1077,16 @@ function explode(g) {
     applyDamage(e, T.grenadeDamage * f, { attacker: g.owner, bleed: true, weapon: 'Frag' });
   }
 }
-function explodeFx(c, radius = T.grenadeRadius) {
-  G.blasts.push({ from: c.clone(), time: G.time, strength: 6, up: 3, radius: radius + 1 });
+function explodeFx(c, radius = T.grenadeRadius, small = false) {
+  G.blasts.push({ from: c.clone(), time: G.time, strength: small ? 3 : 6, up: small ? 1.5 : 3, radius: radius + 1 });
+  if (small) { // Swarm Pod mini-rockets: a quick pop, not a full blast
+    sfx.play('explosion', volAt(c) * 0.55);
+    boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = Math.max(boomLight.intensity, 25);
+    burst(c.x, c.y, c.z, 0xffa040, 12, 6);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ball.position.copy(c); scene.add(ball); G.fx.push({ obj: ball, life: 0.25, max: 0.25, kind: 'orbball' });
+    return;
+  }
   sfx.play('explosion', volAt(c) * 1.2);
   boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = 60;
   burst(c.x, c.y, c.z, 0xffa040, 30, 9);
@@ -1196,7 +1307,7 @@ function spawnEntity(e) {
   e.cur = 0;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
-  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.fireCooldown = 0.3;
+  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.fireCooldown = 0.3; e.chill = 0; e.lockT = 0; e.lockTarget = null;
   e.target = null; e.path = null; e.lastSeenTime = -99; e.onGround = false; e.viewOffset = 0;
   e.mesh.rotation.set(0, 0, 0); e.mesh.visible = e !== G.focus;
   if (e === G.player) G.zoomed = false;
@@ -1209,6 +1320,7 @@ function updateEntity(e, dt) {
     return;
   }
   const inp = e.input;
+  if (e.chill > 0 && G.time - (e.chillAt || 0) > 0.35) e.chill = Math.max(0, e.chill - dt * 0.9); // thaw
   // movement
   if (e.lungeT > 0) {
     e.lungeT -= dt;
@@ -1249,8 +1361,11 @@ function moveStep(e, inp, dt) {
   crouchStep(e, inp);
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
-  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1);
+  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1)
+    * (1 - WEAPONS.chill.chillSlow * (e.chill || 0));
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
+  const lane = e.onGround ? world.laneAt(e.pos) : null;   // Gunmetal speed lane: a strong push along the lane
+  if (lane) { target.x += lane.dir[0] * T.walkSpeed * 0.95; target.z += lane.dir[1] * T.walkSpeed * 0.95; }
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
@@ -1264,8 +1379,10 @@ function padStep(e) {
   if (e.onGround) {
     const pad = world.padAt(e.pos);
     if (pad && pad !== e.lastPad) {
-      e.vel.set(0, (pad.kind === 'Lift' ? 12.2 : 11.2) * Math.sqrt(orbit()), 0); e.onGround = false; // same height in Low Orbit
-      e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + 3.0 } : null;
+      // pad.rise (Gunmetal): the platform is that far up, so throw 1.2 m higher than it
+      const v = pad.rise ? Math.sqrt(2 * T.gravity * (pad.rise + 1.2)) : pad.kind === 'Lift' ? 12.2 : 11.2;
+      e.vel.set(0, v * Math.sqrt(orbit()), 0); e.onGround = false; // same height in Low Orbit
+      e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + (pad.rise ?? 3.0) } : null;
       if (e === G.player && !G.replaying) sfx.play('land', 0.5);
     } else e.padPush = null;
     e.lastPad = pad;
@@ -1377,6 +1494,7 @@ function nearSwapPickup() { return !!G.swapPrompt; }
 function aimOverEnemy() {
   const p = G.player; if (!p.alive) return false;
   if (p.weapon?.def.melee) return p.weapon.mag > 0 && !!bladeTarget(p, p.weapon.def);
+  if (p.weapon?.def.projectile === 'swarm') return p.lockT >= p.weapon.def.lockTime && !!p.lockTarget;
   const eye = p.eyePos(tA), aim = p.aimDir(tB);
   for (const o of G.entities) {
     if (!foes(p, o) || !o.alive) continue;
@@ -1563,6 +1681,12 @@ function updateHud() {
   $('net-info').textContent = isHost() ? `Hosting party ${G.net.code} · ${G.net.net.links.size + 1} players` : isClient() ? `Party ${G.net.code} · ${G.net.net.ping} ms` : '';
   $('crosshair').classList.toggle('on-target', aimOverEnemy());
   $('crosshair').className = `${$('crosshair').classList.contains('on-target') ? 'on-target ' : ''}w-${w?.def.id || ''}`;
+  { // Swarm Pod lock: the ring closes in on the crosshair while it locks, then goes red (on-target)
+    const sw = w?.def.projectile === 'swarm', k = sw && G.player.lockTarget ? clamp(G.player.lockT / w.def.lockTime, 0, 1) : 0;
+    $('crosshair').classList.toggle('locking', k > 0 && k < 1);
+    $('crosshair').querySelector('.ring').style.transform = k > 0 && k < 1 ? `scale(${2.2 - 1.2 * k})` : '';
+    $('frost').style.opacity = Math.min(0.85, (G.player.chill || 0) * 0.9); // Chill Ray: frost creeps in from the edges
+  }
   $('crosshair').style.display = G.zoomed && w?.def.scope ? 'none' : 'block';
   $('scope').style.display = G.zoomed && w?.def.scope ? 'block' : 'none';
   $('respawn').style.display = p.alive ? 'none' : 'block';
@@ -1582,6 +1706,8 @@ function updateViewModel(dt) {
   } else if (vmGunId !== vmId) {
     if (vmGun) vmRoot.remove(vmGun);
     vmGun = gunModelMk2(w.def.id); vmGun.traverse((o) => (o.castShadow = false)); if (w.def.id === 'orb') { vmGun.scale.setScalar(0.62); vmGun.position.set(0.06, -0.06, 0.04); }
+    if (w.def.id === 'swarm') { vmGun.scale.setScalar(0.55); vmGun.position.set(0.0, 0.02, 0.04); }
+    if (w.def.id === 'saucer') { vmGun.scale.setScalar(0.7); vmGun.position.set(0.05, -0.07, 0.0); }
     if (w.def.id === 'blade') { vmGun.rotation.set(0.5, 0.15, -0.5); vmGun.position.set(0.05, -0.08, 0.1); }
     if (w.def.id === 'rocket') { vmGun.scale.setScalar(0.5); vmGun.position.set(0.1, 0.0, 0.14); vmGun.rotation.set(0.05, 0.1, 0); } vmRoot.add(vmGun); vmGunId = w.def.id;
   }
@@ -1693,9 +1819,10 @@ function clearMatch() {
   for (const g of G.grenades) scene.remove(g.mesh);
   for (const o of G.orbs) scene.remove(o.mesh);
   for (const k of G.rockets) scene.remove(k.mesh);
+  for (const k of G.discs) scene.remove(k.mesh);
   for (const m of netMeshes.values()) scene.remove(m.mesh);
   netMeshes.clear();
-  G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.events = []; G.hist = [];
+  G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.discs = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
   clearObjective();
@@ -1964,7 +2091,7 @@ function entState(e) {
     yw: Math.round(e.yaw * 1000) / 1000, p: Math.round(e.pitch * 1000) / 1000,
     f: (e.onGround ? 1 : 0) | (e.crouch ? 2 : 0) | (e.reloading ? 4 : 0) | (e.charging ? 8 : 0),
     sh: Math.round(e.shield), hp: Math.round(e.health), k: e.kills, sc: Math.floor(e.score), d: e.deaths, ra: r2(e.respawnAt), dt: r2(e.deathTime || -99),
-    lf: r2(e.lastFired), sf: r2(e.shieldFlash), w: e.weapons.map((w) => [w.def.id, w.mag, w.reserve]), cu: e.cur, gr: e.grenades, sp: r2(e.spin),
+    lf: r2(e.lastFired), sf: r2(e.shieldFlash), ch: r2(e.chill || 0), w: e.weapons.map((w) => [w.def.id, w.mag, w.reserve]), cu: e.cur, gr: e.grenades, sp: r2(e.spin),
   };
 }
 function hostSend(dt) {
@@ -1975,7 +2102,7 @@ function hostSend(dt) {
   const statics = G.pickups.filter((p) => !p.dropped);
   const base = {
     ty: 'snap', t: Math.round(G.time * 1000) / 1000, mt: Math.round(G.matchTime), ts: G.teamScore.map((x) => Math.floor(x)), oj: objSnap(), ents: G.entities.map(entState),
-    gr: G.grenades.map((g) => [g.id, ...v3a(g.pos)]), ob: G.orbs.map((o) => [o.id, ...v3a(o.pos)]), rk: G.rockets.map((k) => [k.id, ...v3a(k.pos), ...v3a(k.vel)]),
+    gr: G.grenades.map((g) => [g.id, ...v3a(g.pos)]), ob: G.orbs.map((o) => [o.id, ...v3a(o.pos)]), rk: G.rockets.map((k) => [k.id, ...v3a(k.pos), ...v3a(k.vel), k.def.id === 'swarm' ? 1 : 0]), dc: G.discs.map((k) => [k.id, ...v3a(k.pos)]),
     pk: statics.map((p) => (p.available ? 1 : 0)).join(''),
     pw: statics.map((p) => (p.rotation ? p.weapon : '')).join(','),
     dp: G.pickups.filter((p) => p.dropped && p.available).map((p) => [p.id, p.weapon, ...v3a(p.base)]),
@@ -2045,7 +2172,7 @@ function clientSnap(s) {
   if (s.t <= n.latest) return; // arrived out of order: use it for smoothing only
   n.latest = s.t;
   G.matchTime = s.mt; G.teamScore = s.ts;
-  for (const e of G.entities) { const st = s.map.get(e.id); if (st) { e.kills = st.k; e.deaths = st.d; e.score = st.sc || 0; } }
+  for (const e of G.entities) { const st = s.map.get(e.id); if (st) { e.kills = st.k; e.deaths = st.d; e.score = st.sc || 0; e.chill = st.ch || 0; } }
   applyObjSnap(s.oj);
   // pickups
   const statics = G.pickups.filter((p) => !p.dropped);
@@ -2141,20 +2268,21 @@ function interpolate(rt) {
   }
   // grenades and orbs
   const seen = new Set();
-  for (const [list, kind] of [[sb.gr, 'g'], [sb.ob, 'o'], [sb.rk || [], 'r']]) {
-    for (const [id, x, y, z, vx, vy, vz] of list) {
+  for (const [list, kind] of [[sb.gr, 'g'], [sb.ob, 'o'], [sb.rk || [], 'r'], [sb.dc || [], 'd']]) {
+    for (const [id, x, y, z, vx, vy, vz, sw] of list) {
       seen.add(id);
       let m = netMeshes.get(id);
-      if (!m) { m = kind === 'g' ? { mesh: grenadeMesh() } : kind === 'r' ? { mesh: rocketMesh(), puff: 0 } : orbMesh(); netMeshes.set(id, m); }
-      const prev = (kind === 'g' ? sa.gr : kind === 'r' ? sa.rk || [] : sa.ob).find((q) => q[0] === id);
+      if (!m) { m = kind === 'g' ? { mesh: grenadeMesh() } : kind === 'r' ? { mesh: rocketMesh(sw ? 'swarm' : 'rocket'), puff: 0, sw } : kind === 'd' ? { mesh: discMesh() } : orbMesh(); netMeshes.set(id, m); }
+      const prev = (kind === 'g' ? sa.gr : kind === 'r' ? sa.rk || [] : kind === 'd' ? sa.dc || [] : sa.ob).find((q) => q[0] === id);
       if (prev) m.mesh.position.set(prev[1] + (x - prev[1]) * k, prev[2] + (y - prev[2]) * k, prev[3] + (z - prev[3]) * k);
       else m.mesh.position.set(x, y, z);
       if (m.halo) m.halo.scale.setScalar(1 + Math.sin(G.time * 30) * 0.15);
       if (kind === 'r') {
         const dir = tB.set(vx, vy, vz).normalize();
         m.mesh.lookAt(tA.copy(m.mesh.position).add(dir));
-        m.puff -= 1 / 60; if (m.puff <= 0) { m.puff = 0.03; rocketPuff(m.mesh.position, dir); }
+        m.puff -= 1 / 60; if (m.puff <= 0) { m.puff = m.sw ? 0.05 : 0.03; rocketPuff(m.mesh.position, dir, m.sw ? 0.6 : 1); }
       }
+      if (kind === 'd') m.mesh.rotation.y += 0.4;
     }
   }
   for (const [id, m] of netMeshes) if (!seen.has(id)) { scene.remove(m.mesh); netMeshes.delete(id); }
@@ -2182,7 +2310,7 @@ function clientEvent(ev) {
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
     case 'zap': zapFx(at(ev.a), at(ev.b), ev.id === me, ev.v === me); break;
-    case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p), ev.k === 'rocket' ? WEAPONS.rocket.rocketRadius : undefined); break;
+    case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p), WEAPONS[ev.k]?.rocketRadius, ev.k === 'swarm'); break;
     case 'snd': if (ev.id !== me) sfx.play(ev.s, volAt(at(ev.p))); break;
     case 'got': sfx.play('pickup'); if (ev.m) centerMsg(ev.m); if (ev.swap) { G.zoomed = false; G.swapAnim = 1; } break;
     case 'spawn': if (p) { p.yaw = ev.yaw; p.pitch = 0; G.zoomed = false; G.net.pending = []; G.smooth.set(0, 0, 0); } break;
@@ -2269,10 +2397,31 @@ refreshMenu();
 $('restart').onclick = () => { sfx.init(); startMatch(); if (!DEMO) lockPointer(); };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && G.state === 'playing' && !document.pointerLockElement) pause(); });
 
+// Kosmograd: a siren and a warning before the engine test, then the roar as the smoke rolls down the trench.
+let engineCue = 0;
+function engineTestCues() {
+  if (!world.look.smoke || (G.state !== 'playing' && G.state !== 'paused')) { engineCue = 0; return; }
+  const cue = world.sirenAt(G.time) ? 1 : world.smokeAt(G.time) > 0 ? 2 : 0;
+  if (cue === engineCue) return;
+  engineCue = cue;
+  if (cue === 1) { sfx.play('siren'); centerMsg('Engine test: clear the trench'); }
+  if (cue === 2) sfx.play('engineTest');
+}
+// Gunmetal: a rising swell when the speed lanes switch on, a falling one when they switch off.
+let laneCue = null;
+function laneCues() {
+  if (!world.look.lanes || (G.state !== 'playing' && G.state !== 'paused')) { laneCue = null; return; }
+  const on = world.lanesOn(G.time);
+  if (on === laneCue) return;
+  if (laneCue !== null) sfx.play(on ? 'lanesOn' : 'lanesOff');
+  laneCue = on;
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 function update(dt) {
   G.time += dt; G.matchTime += dt;
+  if (world) world.clock = G.time;   // map timers (Kosmograd's engine test) run on match time, so clients agree
   if (!DEMO && G.state === 'playing') readPlayerInput(dt);
   else { pressed.clear(); mouseDX = mouseDY = 0; if (G.player && !G.player.isBot) Object.assign(G.player.input, blankInput()); }
   updateBots(dt);
@@ -2280,6 +2429,7 @@ function update(dt) {
   updateGrenades(dt);
   updateOrbs(dt);
   updateRockets(dt);
+  updateDiscs(dt);
   updatePickups(dt);
   if (G.game !== 'slayer' && updateObjective(dt)) endMatch();
   if (G.matchTime >= T.timeLimit) endMatch();
@@ -2301,6 +2451,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
+  if (world) { world.clock = G.time; engineTestCues(); laneCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);

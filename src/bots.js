@@ -184,7 +184,7 @@ function scan(b, D, m, eye) {
       if (!busy && g.time - o.lastFired < 0.4 && dist < 35) hear(m, o.pos, dist);
       continue;
     }
-    if (!world.los(eye, chest)) continue;
+    if (!world.sight(eye, chest)) continue;   // walls and Kosmograd's engine smoke
     const grudge = o === m.grudge && g.time < m.grudgeUntil;
     const score = dist - (isTarget ? 12 : 0) - (o.shield <= 0 ? 5 : 0) - (grudge ? 8 : 0) + (cos < 0.5 ? 6 : 0);
     if (score < bestScore) { bestScore = score; best = o; }
@@ -306,7 +306,8 @@ function fight(b, t, D, m, P, eye, dt) {
 
   // shooting: start once the aim is close, not perfect, so the opening shots often miss
   // the Ion Cleaver only swings once a lunge can land; nobody fires a rocket at their own feet
-  const holdFire = (def.melee && dist > def.lungeRange) || (def.projectile === 'rocket' && dist < 4);
+  const holdFire = (def.melee && dist > def.lungeRange) || (def.projectile === 'rocket' && dist < 4)
+    || (def.projectile === 'swarm' && (dist < 5 || b.lockT < def.lockTime)); // the Swarm Pod waits for its lock
   if (err < D.fireCone && dist < hi * 1.4 && g.time >= m.pauseUntil && !holdFire) {
     if (def.mode === 'auto' && dist > 10) { // tap-fire at range instead of holding the trigger
       if (!m.burstUntil) m.burstUntil = g.time + rand(0.35, 0.8);

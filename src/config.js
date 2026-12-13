@@ -112,6 +112,34 @@ export const WEAPONS = {
     spread: 0, mag: 2, reserve: 4, reload: 2.4, zoom: 2, auto: false, priority: 5,
     botRange: [7, 40], sound: 'rocket', tracer: 0xffb060,
   },
+  // v0.13: three more. GUESS: all numbers, tune by feel.
+  // Saucer Launcher (field): little flying-saucer discs that ricochet off walls, so you can bank shots round corners.
+  // A disc that has bounced can hit you too. Three hits drop a full-shield player.
+  saucer: {
+    feel: { kick: 2.2, kickYaw: 0.5, recover: 9, vmKick: 0.07, vmRot: 0.15, fov: 1, shake: 0.01, flash: [0xffa040, 0.35], rumble: [0.4, 0.5, 90], muzzle: -0.43 },
+    id: 'saucer', name: 'Saucer Launcher', mode: 'semi', projectile: 'saucer', cooldown: 0.36, damage: 0,
+    discSpeed: 26, discLife: 2.4, discBounces: 2, discDamage: 40, discRadius: 0.22,
+    spread: 0, mag: 6, reserve: 18, reload: 2.0, zoom: 0, auto: true, priority: 3,
+    botRange: [4, 26], sound: 'saucer', tracer: 0xffa040,
+  },
+  // Chill Ray (field): a short icy beam. Light damage, but every hit chills: the target slows by up to 55%
+  // while you hold the beam on them, and thaws a moment after you let go.
+  chill: {
+    feel: { kick: 0.1, kickYaw: 0.15, recover: 20, vmKick: 0.008, vmRot: 0.01, fov: 0, shake: 0.002, flash: [0x9fe8ff, 0.16], rumble: [0.05, 0.3, 50], muzzle: -0.36 },
+    id: 'chill', name: 'Chill Ray', mode: 'auto', beam: true, cooldown: 0.1, damage: 4, range: 15,
+    chillPerHit: 0.14, chillSlow: 0.55, spread: 0.012, mag: 60, reserve: 120, reload: 1.9, zoom: 0, auto: true,
+    priority: 3, botRange: [0, 13], sound: 'chill', tracer: 0x9fe8ff,
+  },
+  // Swarm Pod (power): hold the crosshair on an enemy to lock on (the ring fills, then turns red), then a volley
+  // of four mini-rockets curves after them. Without a lock it dumb-fires them straight. Cover beats it.
+  swarm: {
+    feel: { kick: 3, kickYaw: 0.8, recover: 6, vmKick: 0.12, vmRot: 0.2, fov: 2, shake: 0.03, flash: [0xffb060, 0.5], rumble: [0.8, 0.6, 200], muzzle: -0.37 },
+    id: 'swarm', name: 'Swarm Pod', mode: 'semi', projectile: 'swarm', cooldown: 1.1, damage: 0,
+    volley: 4, lockTime: 0.7, lockRange: 45, lockCone: 0.07, turn: 3.2,
+    rocketSpeed: 22, rocketLife: 3.5, rocketRadius: 2.5, rocketDamage: 38, rocketPush: 6, selfMult: 0.6,
+    spread: 0, mag: 2, reserve: 4, reload: 2.2, zoom: 0, auto: false, priority: 5,
+    botRange: [8, 40], sound: 'swarm', tracer: 0xffb060,
+  },
 };
 
 // Grab Bag: a weapons rule that works on top of Free-for-all or Team Slayer.
@@ -130,6 +158,9 @@ export const GRAB_BAG = {
     orb:      { weight: 0.45, reserve: 2 },
     blade:    { weight: 0.45, reserve: 1 },   // Ion Cleaver (power weapon)
     rocket:   { weight: 0.45, reserve: 1.5 }, // Comet Launcher (power weapon)
+    saucer:   { weight: 0.9, reserve: 1.5 },  // Saucer Launcher (field weapon)
+    chill:    { weight: 0.9, reserve: 1.5 },  // Chill Ray (field weapon)
+    swarm:    { weight: 0.45, reserve: 1.5 }, // Swarm Pod (power weapon)
   },
   grenades: [1, 3],   // random frag count on spawn (inclusive)
   mapWeapons: false,  // weapon pickups on the map stay out; health and grenade pickups stay in

@@ -80,9 +80,11 @@ const PICKUP = {
   Arc: ['weapon', 'arc'], Carbine: ['weapon', 'carbine'], Health: ['health', null], Grenades: ['grenade', null],
 };
 // Respawn times in seconds. Power weapons wait longer so control of them can change hands. GUESS: tune in play.
-const RESPAWN = { rail: 60, scatter: 45, orb: 60, blade: 60, rocket: 60, marksman: 40, arc: 30, carbine: 25, health: 30, grenade: 20 };
+const RESPAWN = { rail: 60, scatter: 45, orb: 60, blade: 60, rocket: 60, swarm: 60, marksman: 40, saucer: 40, arc: 30, chill: 30, carbine: 25, health: 30, grenade: 20 };
 
 // Weapon placement, per map: [x, z, contents]. Each entry takes over the pad nearest (x, z) on the plan.
+// Field pads alternate the v0.13 field guns (Chill Ray with the Arc, Saucer Launcher with the Marksman); rail
+// pads add the Swarm Pod.
 // contents is 'health', 'grenade', a weapon id, or a list of weapon ids that take turns on that pad (each respawn
 // brings the next one). Everyone spawns with the Carbine and Pistol, so the Carbine is never a map pickup.
 // Rules of thumb (see the map-design notes): power weapons go where grabbing them is a risk (pits, dead-end alleys,
@@ -93,46 +95,68 @@ const PADS = {
   relay: [
     [0, 0, ['rail', 'rocket']],     // tower top: sees both decks, no hard cover from the catwalks
     [0, -19, 'blade'],              // Dish pit: a dead end under the bridge, so the Cleaver has to fight its way out
-    [0, 19, 'scatter'],             // Solar pit
-    [-13, -3, 'arc'], [13, -3, 'arc'],             // courtyards, between each base and the tower
+    [0, 19, ['scatter', 'swarm']],  // Solar pit: the Swarm Pod has to lock on from the bottom of a pit
+    [-13, -3, ['chill', 'arc']], [13, -3, ['chill', 'arc']], // courtyards, between each base and the tower
+    [0, -23.5, ['saucer', 'marksman']], [0, 23.5, ['saucer', 'marksman']], // both bridges (long, exposed catwalk lane)
     [-26.5, 0, 'grenade'], [26.5, 0, 'grenade'],   // base decks resupply grenades instead of handing out the Arc
-    // the Marksman stays on both bridges (long, exposed catwalk lane)
   ],
   spindle: [
-    [0, 0, ['orb', 'rocket']],      // atrium floor, low gravity: the lowest, most exposed spot on the map
+    [0, 0, ['orb', 'rocket', 'swarm']], // atrium floor, low gravity: the lowest, most exposed spot (and floaty targets for the Swarm)
+    [-17, -15, ['chill', 'arc']], [17, -15, ['chill', 'arc']], [0, -15, ['saucer', 'marksman']], // ring corridors: banked discs
     [0, 15, 'blade'],               // south ring corridor: short sightlines and corners, made for the Cleaver
     [-24, 0, 'grenade'], [24, 0, 'grenade'],       // docks (bases)
   ],
   cistern: [
-    [0, -7, 'rail'],                // all three wait down in the slow coolant channel, under the bridges
+    [0, -7, ['rail', 'swarm']],     // all three wait down in the slow coolant channel, under the bridges
     [0, 7, ['scatter', 'blade']],
     [0, 20, ['orb', 'rocket']],
     [-22, 0, 'grenade'], [22, 0, 'grenade'],       // middle lane by each intake: the map's only grenades
+    [-10, -18, ['saucer', 'marksman']], [10, -18, ['saucer', 'marksman']], [-10, 18, ['chill', 'arc']], [10, 18, ['chill', 'arc']],
   ],
   confetti: [
     [0, 3.5, ['scatter', 'blade']], // under the Big Top in the sunken food court (the hill)
-    [0, -23.8, 'rail'],             // north balcony
+    [0, -23.8, ['rail', 'swarm']],  // north balcony
     [0, 23.8, ['orb', 'rocket']],   // south balcony
-    [-14, 14, 'marksman'], [14, 14, 'marksman'],   // Sky and Lemon Steps tops (Pink and Mint keep the Arc)
+    [-14, 14, ['saucer', 'marksman']], [14, 14, ['saucer', 'marksman']], // Sky and Lemon Steps tops
+    [-14, -14, ['chill', 'arc']], [14, -14, ['chill', 'arc']],             // Pink and Mint Steps
     [-23, 0, 'grenade'], [23, 0, 'grenade'],       // Ember and Tide stages
   ],
   halcyon: [
     [0, -3.5, ['scatter', 'blade']],// Swoosh, on the dome floor
-    [0, -18.5, 'rail'],             // Rail Alley (dead end behind the north catwalk)
+    [0, -18.5, ['rail', 'swarm']],  // Rail Alley (dead end behind the north catwalk)
+    [12.2, -10.2, ['saucer', 'marksman']], [-12.2, 10.2, ['saucer', 'marksman']], [-10, -15, ['chill', 'arc']], [10, 15, ['chill', 'arc']],
     [0, 18.5, ['orb', 'rocket']],   // Orb Alley
     [-18.5, 0, 'grenade'], [18.5, 0, 'grenade'],   // in front of each base deck
   ],
   starlite: [
     [0, 0, ['orb', 'rocket']],      // the rocket sign's star, only reached by jump pad in full view of both canopies
-    [0, -19.5, 'rail'],             // Rail Alley
+    [0, -19.5, ['rail', 'swarm']],  // Rail Alley
+    [-14, -11, ['saucer', 'marksman']], [14, 11, ['saucer', 'marksman']], [-10, -17, ['chill', 'arc']], [10, 17, ['chill', 'arc']],
     [0, 19.5, ['scatter', 'blade']],// Scatter Alley
     [-24, 8, 'grenade'], [24, -8, 'grenade'],      // motel wing decks
   ],
   coralline: [
     [0, 5.5, ['scatter', 'blade']], // flooded pit: half speed and muffled, so diving in is a real risk
-    [0, -21, 'rail'],               // Rail Grotto
+    [0, -21, ['rail', 'swarm']],    // Rail Grotto
+    [0, 0, ['saucer', 'marksman']], [-16, -16, ['chill', 'arc']], [16, -16, ['chill', 'arc']], // tower top, side grottos
     [0, 21, ['orb', 'rocket']],     // Orb Grotto
     [-20, -10, 'health'], [20, -10, 'health'],     // beside each base grotto
+  ],
+  kosmograd: [
+    [0, 4.5, ['scatter', 'blade']], // bottom of the test trench: low, exposed, and smoked out every 90 s
+    [0, 0, ['rail', 'swarm']],      // saucer roof, only reached by the rim jump pads
+    [0, -17, ['orb', 'rocket']],    // gantry top over the engine, only reached by jump pad
+    [-14, -17, ['chill', 'arc']], [14, -17, ['chill', 'arc']],             // dish yard
+    [-14, 17, ['saucer', 'marksman']], [14, 17, ['saucer', 'marksman']],   // statue court
+    [-26, 0, 'grenade'], [26, 0, 'grenade'],       // lab decks
+  ],
+  gunmetal: [
+    [0, 0, ['orb', 'rocket']],      // floating platform, only reached by the shaft-floor jump pads
+    [-2.5, 5.2, ['scatter', 'blade']], // shaft floor: the lowest spot, seen from every floor
+    [2.5, -5.2, ['rail', 'swarm']], // shaft floor, the other side
+    [0, -3.75, ['saucer', 'marksman']], [0, 3.75, ['saucer', 'marksman']], // high bridges
+    [-10, -8, ['chill', 'arc']], [10, 8, ['chill', 'arc']],                // galleries
+    // grenades on the upper decks, health on the ground ring
   ],
 };
 
@@ -163,6 +187,18 @@ const LOOK = {
     skyGrad: [0x071820, 0x0b2a3a, 0x2a8c8c], sunDisc: 0,
     lamps: [[-10, -10, 0xffc79a], [10, -10, 0xffc79a], [-10, 10, 0xffc79a], [10, 10, 0xffc79a], [-20, 0, 0xff7a5c], [20, 0, 0x1f8a8a]],
     caustics: 0.2, tubeBubbles: 3.2, env: 0.2 },   // env: weaker sunset reflections, so the sea light wins
+  // Kosmograd (cosmic modernism): cold winter dusk, a low pale sun, sodium lamps in the labs and under the saucer.
+  // Every 90 s the test engine fills the trench with smoke (see smokeAt). GUESS: greybox values, the dressing pass tunes them.
+  kosmograd: { hemi: 1.0, sun: 1.5, sky: 0xb8c8e8, ground: 0x3a3c48, sunColor: 0xffc8a0, fog: [0x56607a, 45, 150],
+    skyGrad: [0x141c34, 0x4a5a82, 0xe0a07a], sunDisc: 1, lamps: [[-26, 0, 0xff963c], [26, 0, 0xff963c], [0, 0, 0xff963c]],
+    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] } },
+  // Gunmetal (Metalheart): no sky, a cold white key light down the shaft, yellow under the platform, team status lights.
+  // Speed lanes (see laneAt): 20 s on, 20 s off, each pushes along dir. min/max are the lane's box (x, y, z).
+  gunmetal: { hemi: 0.7, sun: 1.8, sky: 0xdfe6ee, ground: 0x15181c, sunColor: 0xf4f8ff, fog: [0x0e1013, 30, 90],
+    skyGrad: [0x050607, 0x0e1013, 0x2a3038], sunDisc: 0, lamps: [[0, 0, 0xffc21a], [-14, 0, 0xffa020], [14, 0, 0x3d8bff]],
+    lanes: { on: 20, off: 20, list: [
+      { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
+      { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
 };
 
 export class World {
@@ -184,7 +220,7 @@ export class World {
       else if (m.kind === 'Pickup' && PICKUP[m.sub]) {
         const [kind, weapon] = PICKUP[m.sub];
         this.pickupSpots.push({ kind, weapon, pos, respawn: RESPAWN[weapon || kind] });
-      } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push });
+      } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push, rise: m.rise });
     }
     this.placePickups(PADS[level.name] || []);
     for (const [x, z, col] of this.look.lamps) {
@@ -195,6 +231,9 @@ export class World {
     if (this.look.stars) this.addStars(this.look.stars);
     if (this.look.caustics) this.addCaustics(visual, this.look.caustics);
     if (this.look.tubeBubbles) this.addTubeBubbles(this.look.tubeBubbles);
+    this.clock = 0;   // match time (G.time), set by the game every tick so the smoke runs the same for everyone
+    if (this.look.smoke) this.addSmoke(this.look.smoke);
+    if (this.look.lanes) this.addLanes(this.look.lanes);
     this.buildNav();
   }
 
@@ -295,6 +334,92 @@ export class World {
       }
       g.attributes.position.needsUpdate = true;
     });
+  }
+
+  // Kosmograd's engine test. Every `every` seconds of match time a siren warns for `warn` seconds, then the engine fires
+  // and smoke fills the trench box for `lasts` seconds: 1 when thick, 0 when clear. Smoke blocks sight (see sight()),
+  // not bullets or blasts, so you can still spray into it.
+  smokeAt(t) {
+    const S = this.look.smoke; if (!S) return 0;
+    const ph = t % S.every, start = S.every - S.lasts;
+    if (ph < start) return 0;
+    const k = ph - start;
+    return Math.min(1, k / 1.5, (S.lasts - k) / 2.5);
+  }
+  sirenAt(t) { const S = this.look.smoke; if (!S) return false; const ph = t % S.every; return ph > S.every - S.lasts - S.warn && ph < S.every - S.lasts; }
+
+  addSmoke(S) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const n = 150, P = new Float32Array(n * 3);
+    const seed = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random(), Math.random() * 6.28]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xe4e2dc, size: 5.5, map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false });
+    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.visible = false; this.root.add(pts);
+    const [x0, y0, z0] = S.min, [x1, y1, z1] = S.max;
+    this.fx.push(() => {
+      const t = this.clock, d = this.smokeAt(t);
+      pts.visible = d > 0.01; if (!pts.visible) return;
+      mat.opacity = 0.9 * d;
+      const age = (t % S.every) - (S.every - S.lasts);
+      for (let i = 0; i < n; i++) {
+        const [u, v, w, a] = seed[i];
+        // the cloud rolls south from the engine at the north end and fills the trench
+        const reach = Math.min(1, age / 2.2);
+        P[i * 3] = x0 + 0.5 + u * (x1 - x0 - 1) + Math.sin(a + t * 0.6) * 0.6;
+        P[i * 3 + 1] = y0 + 0.6 + v * (y1 - y0) * Math.min(1, 0.4 + age / 3) + Math.sin(a * 2 + t * 0.4) * 0.3;
+        P[i * 3 + 2] = z0 + w * (z1 - z0) * reach;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+
+  // Gunmetal's speed lanes: on for `on` seconds, off for `off`, on match time. Returns the lane under p while it runs.
+  lanesOn(t) { const L = this.look.lanes; return !!L && t % (L.on + L.off) < L.on; }
+  laneAt(p) {
+    const L = this.look.lanes;
+    if (!L || !this.lanesOn(this.clock)) return null;
+    for (const l of L.list) {
+      if (p.x > l.min[0] && p.x < l.max[0] && p.y > l.min[1] && p.y < l.max[1] && p.z > l.min[2] && p.z < l.max[2]) return l;
+    }
+    return null;
+  }
+  addLanes(L) {
+    const mats = [];
+    for (const l of L.list) {
+      const w = l.max[0] - l.min[0], d = l.max[2] - l.min[2], y = l.min[1] + 0.32;
+      const strip = (sx, sz, ox, oz, col) => {
+        const m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), m);
+        mesh.position.set(l.min[0] + w / 2 + ox, y, l.min[2] + d / 2 + oz); this.root.add(mesh); mats.push(m); return m;
+      };
+      const alongX = l.dir[0] !== 0;
+      for (const side of [-1, 1]) strip(alongX ? w : 0.12, alongX ? 0.12 : d, alongX ? 0 : side * (w / 2 - 0.1), alongX ? side * (d / 2 - 0.1) : 0, 0xffc21a);
+      // chevron dashes that run along the lane while it is on
+      const dash = strip(alongX ? 0.8 : 0.5, alongX ? 0.5 : 0.8, 0, 0, 0xfff6d8), mesh = this.root.children[this.root.children.length - 1];
+      const len = alongX ? w : d, start = alongX ? l.min[0] : l.min[2], dirv = alongX ? l.dir[0] : l.dir[1];
+      this.fx.push((t) => {
+        const on = this.lanesOn(this.clock);
+        dash.opacity = on ? 0.95 : 0; const f = ((t * 1.6) % 1 + 1) % 1, u = dirv > 0 ? f : 1 - f;
+        if (alongX) mesh.position.x = start + 0.4 + u * (len - 0.8); else mesh.position.z = start + 0.4 + u * (len - 0.8);
+      });
+    }
+    this.fx.push(() => { const on = this.lanesOn(this.clock); for (const m of mats) if (m.color.getHex() === 0xffc21a) m.opacity = on ? 0.95 : 0.18; });
+  }
+
+  // Can a pair of eyes at a see b? Walls block it, and so does thick smoke.
+  sight(a, b) {
+    if (!this.los(a, b)) return false;
+    const S = this.look.smoke;
+    if (!S || this.smokeAt(this.clock) < 0.5) return true;
+    const box = this._smokeBox || (this._smokeBox = new THREE.Box3(new THREE.Vector3(...S.min), new THREE.Vector3(...S.max)));
+    const ray = this._ray, d = a.distanceTo(b), hit = this._hp;
+    ray.origin.copy(a); ray.direction.subVectors(b, a).normalize();
+    // inside the cloud you see a couple of metres; through it, nothing
+    if (box.containsPoint(a) || box.containsPoint(b)) return d < 2.5;
+    return !(ray.intersectBox(box, hit) && hit.distanceTo(a) < d);
   }
 
   // The maps come textured from Blender (art/textures). Any grey material without a texture falls back to a tiled panel.
