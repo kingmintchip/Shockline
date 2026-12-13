@@ -79,9 +79,11 @@ const PICKUP = {
   Arc: ['weapon', 'arc'], Carbine: ['weapon', 'carbine'], Health: ['health', null], Grenades: ['grenade', null],
 };
 // Respawn times in seconds. Power weapons wait longer so control of them can change hands. GUESS: tune in play.
-const RESPAWN = { rail: 60, scatter: 45, orb: 60, blade: 60, rocket: 60, marksman: 40, arc: 30, carbine: 25, health: 30, grenade: 20 };
+const RESPAWN = { rail: 60, scatter: 45, orb: 60, blade: 60, rocket: 60, swarm: 60, marksman: 40, saucer: 40, arc: 30, chill: 30, carbine: 25, health: 30, grenade: 20 };
 
 // Weapon placement, per map: [x, z, contents]. Each entry takes over the pad nearest (x, z) on the plan.
+// Field pads alternate the v0.13 field guns (Chill Ray with the Arc, Saucer Launcher with the Marksman); rail
+// pads add the Swarm Pod.
 // contents is 'health', 'grenade', a weapon id, or a list of weapon ids that take turns on that pad (each respawn
 // brings the next one). Everyone spawns with the Carbine and Pistol, so the Carbine is never a map pickup.
 // Rules of thumb (see the map-design notes): power weapons go where grabbing them is a risk (pits, dead-end alleys,
@@ -92,44 +94,50 @@ const PADS = {
   relay: [
     [0, 0, ['rail', 'rocket']],     // tower top: sees both decks, no hard cover from the catwalks
     [0, -19, 'blade'],              // Dish pit: a dead end under the bridge, so the Cleaver has to fight its way out
-    [0, 19, 'scatter'],             // Solar pit
-    [-13, -3, 'arc'], [13, -3, 'arc'],             // courtyards, between each base and the tower
+    [0, 19, ['scatter', 'swarm']],  // Solar pit: the Swarm Pod has to lock on from the bottom of a pit
+    [-13, -3, ['chill', 'arc']], [13, -3, ['chill', 'arc']], // courtyards, between each base and the tower
+    [0, -23.5, ['saucer', 'marksman']], [0, 23.5, ['saucer', 'marksman']], // both bridges (long, exposed catwalk lane)
     [-26.5, 0, 'grenade'], [26.5, 0, 'grenade'],   // base decks resupply grenades instead of handing out the Arc
-    // the Marksman stays on both bridges (long, exposed catwalk lane)
   ],
   spindle: [
-    [0, 0, ['orb', 'rocket']],      // atrium floor, low gravity: the lowest, most exposed spot on the map
+    [0, 0, ['orb', 'rocket', 'swarm']], // atrium floor, low gravity: the lowest, most exposed spot (and floaty targets for the Swarm)
+    [-17, -15, ['chill', 'arc']], [17, -15, ['chill', 'arc']], [0, -15, ['saucer', 'marksman']], // ring corridors: banked discs
     [0, 15, 'blade'],               // south ring corridor: short sightlines and corners, made for the Cleaver
     [-24, 0, 'grenade'], [24, 0, 'grenade'],       // docks (bases)
   ],
   cistern: [
-    [0, -7, 'rail'],                // all three wait down in the slow coolant channel, under the bridges
+    [0, -7, ['rail', 'swarm']],     // all three wait down in the slow coolant channel, under the bridges
     [0, 7, ['scatter', 'blade']],
     [0, 20, ['orb', 'rocket']],
     [-22, 0, 'grenade'], [22, 0, 'grenade'],       // middle lane by each intake: the map's only grenades
+    [-10, -18, ['saucer', 'marksman']], [10, -18, ['saucer', 'marksman']], [-10, 18, ['chill', 'arc']], [10, 18, ['chill', 'arc']],
   ],
   confetti: [
     [0, 3.5, ['scatter', 'blade']], // under the Big Top in the sunken food court (the hill)
-    [0, -23.8, 'rail'],             // north balcony
+    [0, -23.8, ['rail', 'swarm']],  // north balcony
     [0, 23.8, ['orb', 'rocket']],   // south balcony
-    [-14, 14, 'marksman'], [14, 14, 'marksman'],   // Sky and Lemon Steps tops (Pink and Mint keep the Arc)
+    [-14, 14, ['saucer', 'marksman']], [14, 14, ['saucer', 'marksman']], // Sky and Lemon Steps tops
+    [-14, -14, ['chill', 'arc']], [14, -14, ['chill', 'arc']],             // Pink and Mint Steps
     [-23, 0, 'grenade'], [23, 0, 'grenade'],       // Ember and Tide stages
   ],
   halcyon: [
     [0, -3.5, ['scatter', 'blade']],// Swoosh, on the dome floor
-    [0, -18.5, 'rail'],             // Rail Alley (dead end behind the north catwalk)
+    [0, -18.5, ['rail', 'swarm']],  // Rail Alley (dead end behind the north catwalk)
+    [12.2, -10.2, ['saucer', 'marksman']], [-12.2, 10.2, ['saucer', 'marksman']], [-10, -15, ['chill', 'arc']], [10, 15, ['chill', 'arc']],
     [0, 18.5, ['orb', 'rocket']],   // Orb Alley
     [-18.5, 0, 'grenade'], [18.5, 0, 'grenade'],   // in front of each base deck
   ],
   starlite: [
     [0, 0, ['orb', 'rocket']],      // the rocket sign's star, only reached by jump pad in full view of both canopies
-    [0, -19.5, 'rail'],             // Rail Alley
+    [0, -19.5, ['rail', 'swarm']],  // Rail Alley
+    [-14, -11, ['saucer', 'marksman']], [14, 11, ['saucer', 'marksman']], [-10, -17, ['chill', 'arc']], [10, 17, ['chill', 'arc']],
     [0, 19.5, ['scatter', 'blade']],// Scatter Alley
     [-24, 8, 'grenade'], [24, -8, 'grenade'],      // motel wing decks
   ],
   coralline: [
     [0, 5.5, ['scatter', 'blade']], // flooded pit: half speed and muffled, so diving in is a real risk
-    [0, -21, 'rail'],               // Rail Grotto
+    [0, -21, ['rail', 'swarm']],    // Rail Grotto
+    [0, 0, ['saucer', 'marksman']], [-16, -16, ['chill', 'arc']], [16, -16, ['chill', 'arc']], // tower top, side grottos
     [0, 21, ['orb', 'rocket']],     // Orb Grotto
     [-20, -10, 'health'], [20, -10, 'health'],     // beside each base grotto
   ],
