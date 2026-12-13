@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHOCKLINE (working title) - feel test</title>
+<style>
+  :root { --cyan: #3ff6ff; --pink: #ff3fb4; --orange: #ff8a2a; --cream: #f2e6cc; --ink: #160c24; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--cream);
+    font-family: "Eurostile", "Bank Gothic", "Arial Narrow", "Helvetica Neue", Arial, sans-serif; user-select: none; }
+  #game canvas { display: block; }
+  .hidden { display: none !important; }
+  #hud { position: fixed; inset: 0; pointer-events: none; text-transform: uppercase; letter-spacing: 0.08em; }
+  #score { position: absolute; top: 18px; left: 22px; font-size: 15px; text-shadow: 0 0 6px rgba(0,0,0,.8); }
+  #score b { font-size: 30px; color: var(--cyan); margin-right: 6px; }
+  #score .lead { color: var(--orange); margin-top: 2px; }
+  #score .time { opacity: .75; margin-top: 2px; }
+  #killfeed { position: absolute; top: 18px; right: 22px; text-align: right; font-size: 14px; }
+  .feed-item { background: rgba(22,12,36,.6); border-right: 3px solid var(--pink); padding: 4px 10px; margin-bottom: 4px; text-transform: none; letter-spacing: .02em; }
+  .feed-item .w { color: #bba; font-size: 12px; }
+  .feed-item .you { color: var(--cyan); }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%,-50%); }
+  #crosshair .ring { position: absolute; inset: 0; border: 2px solid rgba(63,246,255,.85); border-radius: 50%; box-shadow: 0 0 6px rgba(63,246,255,.6); }
+  #crosshair .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: var(--cyan); border-radius: 50%; }
+  #crosshair.w-scatter, #crosshair.on-target.w-scatter { width: 64px; height: 64px; }
+  #crosshair.w-arc { width: 46px; height: 46px; }
+  #crosshair.w-pistol { width: 24px; height: 24px; }
+  #crosshair.on-target .ring { border-color: #ff4f6a; box-shadow: 0 0 8px #ff4f6a; }
+  #crosshair.on-target .dot { background: #ff4f6a; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%,-50%) rotate(45deg); opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; background: #fff; }
+  #hitmarker::before { left: 13px; top: 0; width: 2px; height: 28px; }
+  #hitmarker::after { top: 13px; left: 0; height: 2px; width: 28px; }
+  #hitmarker.head::before, #hitmarker.head::after { background: var(--orange); }
+  #center-msg { position: absolute; top: 30%; width: 100%; text-align: center; font-size: 26px; color: var(--orange); text-shadow: 0 0 12px rgba(255,138,42,.7); opacity: 0; transition: opacity .3s; }
+  #prompt { position: absolute; top: 62%; width: 100%; text-align: center; font-size: 17px; opacity: 0; text-shadow: 0 0 6px #000; }
+  #respawn { position: absolute; top: 42%; width: 100%; text-align: center; font-size: 30px; color: var(--pink); text-shadow: 0 0 14px rgba(255,63,180,.8); }
+  #sensor { position: absolute; left: 22px; bottom: 22px; }
+  #vitals { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); width: 360px; }
+  #shield-bar { height: 16px; border: 2px solid var(--cyan); border-radius: 8px; padding: 2px; box-shadow: 0 0 10px rgba(63,246,255,.5); background: rgba(22,12,36,.5); }
+  #shield-fill { height: 100%; border-radius: 4px; background: repeating-linear-gradient(90deg, var(--cyan) 0 16px, rgba(63,246,255,.6) 16px 18px); box-shadow: 0 0 10px var(--cyan); transition: width .08s; }
+  #shield-bar.empty { border-color: #ff4f6a; animation: blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { border-color: transparent; } }
+  #health-bar { margin: 6px auto 0; width: 70%; height: 8px; border: 1px solid var(--cream); border-radius: 4px; padding: 1px; background: rgba(22,12,36,.5); }
+  #health-fill { height: 100%; background: var(--cream); border-radius: 3px; }
+  #health-bar.low #health-fill { background: #ff4f6a; }
+  #weapon-info { position: absolute; right: 26px; bottom: 26px; text-align: right; }
+  #w-name { font-size: 15px; color: var(--orange); }
+  #w-mag { font-size: 44px; color: var(--cream); text-shadow: 0 0 10px rgba(255,138,42,.6); }
+  #w-res { font-size: 20px; opacity: .7; }
+  #w-alt { font-size: 12px; opacity: .65; margin-top: 2px; }
+  #nades { font-size: 18px; color: var(--orange); margin-top: 4px; letter-spacing: .25em; }
+  #vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,30,60,.55) 100%); }
+  #shield-flash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(63,246,255,.45) 100%); }
+  #scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at center, transparent 0 33vh, rgba(10,4,20,.96) 33.3vh); }
+  #scope::before, #scope::after { content: ""; position: absolute; background: rgba(255,63,180,.85); }
+  #scope::before { left: 50%; top: 18vh; bottom: 18vh; width: 1px; }
+  #scope::after { top: 50%; left: calc(50% - 32vh); right: calc(50% - 32vh); height: 1px; }
+  #scoreboard { display: none; position: absolute; left: 50%; top: 18%; transform: translateX(-50%); min-width: 440px; background: rgba(22,12,36,.85); border: 2px solid var(--pink); padding: 16px 24px; box-shadow: 0 0 24px rgba(255,63,180,.4); }
+  #scoreboard h2, .overlay h1 { margin: 0 0 10px; color: var(--pink); font-weight: normal; letter-spacing: .15em; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--orange); font-weight: normal; font-size: 13px; padding: 4px 8px; }
+  td { padding: 5px 8px; border-top: 1px solid rgba(242,230,204,.15); }
+  tr.you td { color: var(--cyan); }
+  .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px; }
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, rgba(22,12,36,.55), rgba(22,12,36,.88)); text-transform: uppercase; letter-spacing: .08em; }
+  .title { font-size: 72px; letter-spacing: .3em; margin: 0; background: linear-gradient(180deg, #fff3d6 0%, #ffb35a 48%, #ff3fb4 52%, #7a3cff 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(255,63,180,.55)); font-style: italic; }
+  .subtitle { color: var(--cyan); margin: 4px 0 26px; font-size: 14px; letter-spacing: .4em; }
+  .panel { background: rgba(22,12,36,.7); border: 1px solid rgba(63,246,255,.4); padding: 18px 24px; display: grid; grid-template-columns: auto 200px 52px; gap: 10px 14px; align-items: center; font-size: 13px; }
+  .panel select, .panel input[type=range] { width: 100%; accent-color: var(--pink); }
+  select { background: var(--ink); color: var(--cream); border: 1px solid var(--cyan); padding: 3px; font: inherit; }
+  button { margin-top: 22px; font: inherit; font-size: 20px; letter-spacing: .25em; text-transform: uppercase; color: var(--ink); background: linear-gradient(180deg, #ffd27a, var(--orange));
+    border: 0; padding: 12px 42px; cursor: pointer; box-shadow: 0 0 20px rgba(255,138,42,.6); clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); }
+  button:hover { filter: brightness(1.15); }
+  button.secondary { font-size: 14px; padding: 8px 26px; background: linear-gradient(180deg, #9ff, var(--cyan)); margin-left: 10px; }
+  .controls { margin-top: 22px; font-size: 12px; opacity: .8; text-align: center; line-height: 1.7; text-transform: none; letter-spacing: .03em; max-width: 760px; }
+  .controls b { color: var(--orange); font-weight: normal; }
+  #results table { width: 420px; background: rgba(22,12,36,.7); }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="score"></div>
+  <div id="killfeed"></div>
+  <div id="vignette"></div>
+  <div id="shield-flash"></div>
+  <div id="scope"></div>
+  <div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
+  <div id="hitmarker"></div>
+  <div id="center-msg"></div>
+  <div id="prompt"></div>
+  <div id="respawn"></div>
+  <canvas id="sensor" width="170" height="170"></canvas>
+  <div id="vitals"><div id="shield-bar"><div id="shield-fill"></div></div><div id="health-bar"><div id="health-fill"></div></div></div>
+  <div id="weapon-info"><div id="w-name"></div><div><span id="w-mag"></span><span id="w-res"></span></div><div id="w-alt"></div><div id="nades"></div></div>
+  <div id="scoreboard"></div>
+</div>
+
+<div id="menu" class="overlay">
+  <h1 class="title">SHOCKLINE</h1>
+  <div class="subtitle">working title · arena feel test v0.2</div>
+  <div class="panel">
+    <label for="opt-diff">Bot skill</label>
+    <select id="opt-diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select><span></span>
+    <label for="opt-bots">Bots</label><input id="opt-bots" type="range" min="1" max="7" step="1"><span id="opt-bots-val"></span>
+    <label for="opt-sens">Look sensitivity</label><input id="opt-sens" type="range" min="0.2" max="3" step="0.05"><span id="opt-sens-val"></span>
+    <label for="opt-fov">Field of view</label><input id="opt-fov" type="range" min="60" max="105" step="1"><span id="opt-fov-val"></span>
+    <label for="opt-vol">Volume</label><input id="opt-vol" type="range" min="0" max="1" step="0.05"><span id="opt-vol-val"></span>
+    <label for="opt-invert">Invert look</label><input id="opt-invert" type="checkbox"><span></span>
+  </div>
+  <div><button id="play">Play</button><button id="restart" class="secondary" style="display:none">Restart</button></div>
+  <div class="controls">
+    <b>Move</b> WASD · <b>Jump</b> Space · <b>Crouch</b> Ctrl/C · <b>Fire</b> Left mouse · <b>Zoom</b> Right mouse · <b>Melee</b> F · <b>Grenade</b> G ·
+    <b>Reload</b> R · <b>Swap weapon</b> Q / wheel · <b>Pick up</b> hold E · <b>Scores</b> Tab · <b>Pause</b> Esc<br>
+    <b>Controller:</b> sticks move/aim · A jump · RT fire · LT grenade · B melee · X reload / hold to pick up · Y swap · click right stick zoom · click left stick crouch · Start pause
+  </div>
+</div>
+
+<div id="results" class="overlay hidden"></div>
+
+<script type="module" src="src/game.js"></script>
+</body>
+</html>

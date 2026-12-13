@@ -1,0 +1,228 @@
+# Top-down layout sheets for the first three SHOCKLINE arenas. Writes SVGs.
+import math, sys
+OUT = sys.argv[1]
+
+H = {  # height colour key
+    'pit': ('#1d2a44', 'Pit, 2 m below the floor'),
+    'floor': ('#3b3550', 'Ground floor'),
+    'low': ('#6c6488', 'Low cover, about 1.3 m (jump over)'),
+    'mid': ('#9b8fb8', 'Tower top or catwalk, 2.5 to 3 m'),
+    'high': ('#d9cfb8', 'Base deck, 3 m'),
+    'top': ('#f2e6cc', 'Bunker roof, 6.5 m'),
+    'wall': ('#160c24', 'Wall, full height'),
+}
+EMBER, TIDE = '#e8642a', '#2f7fd6'
+PICK = {'rail': ('#ff4fd8', 'Longshot Rail (power, 120 s)'), 'scatter': ('#ffb36b', 'Scatter Cannon (power, 90 s)'),
+        'orb': ('#3ff6ff', 'Bounce Orb Launcher (power, 120 s)'), 'marks': ('#c87a3a', 'Coil Marksman (45 s)'),
+        'arc': ('#7ff6ff', 'Arc Repeater (30 s)'), 'carb': ('#ffd27a', 'VK-3 Carbine (30 s)'),
+        'hp': ('#ff3f5a', 'Health pack (30 s)'), 'gren': ('#a0e060', 'Grenades (20 s)'), 'lift': ('#ffffff', 'Lift or jump pad')}
+
+
+class Sheet:
+    def __init__(self, w_m, d_m, scale=11, title='', sub=''):
+        self.s = scale; self.w = w_m; self.d = d_m
+        self.ox = 40 + w_m / 2 * scale; self.oy = 110 + d_m / 2 * scale
+        self.W = int(w_m * scale + 80 + 330); self.H = int(d_m * scale + 170)
+        self.el = []; self.top = []
+        self.title, self.sub = title, sub
+    def P(self, x, z): return self.ox + x * self.s, self.oy + z * self.s
+    def rect(self, x0, z0, x1, z1, kind=None, fill=None, stroke='#00000055', sw=1, op=1, dash=None):
+        X0, Y0 = self.P(min(x0, x1), min(z0, z1)); X1, Y1 = self.P(max(x0, x1), max(z0, z1))
+        f = fill or H[kind][0]
+        d = f' stroke-dasharray="{dash}"' if dash else ''
+        self.el.append(f'<rect x="{X0:.1f}" y="{Y0:.1f}" width="{X1-X0:.1f}" height="{Y1-Y0:.1f}" fill="{f}" stroke="{stroke}" stroke-width="{sw}" opacity="{op}"{d}/>')
+    def mirror_rect(self, x0, z0, x1, z1, kind=None, **k):
+        self.rect(x0, z0, x1, z1, kind, **k); self.rect(-x0, z0, -x1, z1, kind, **k)
+    def ramp(self, x0, z0, x1, z1, up='x+'):
+        self.rect(x0, z0, x1, z1, fill='#857aa0')
+        # chevrons pointing uphill
+        cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+        dx = {'x+': 1, 'x-': -1}.get(up, 0); dz = {'z+': 1, 'z-': -1}.get(up, 0)
+        for t in (-0.25, 0.1):
+            L = abs(x1 - x0) if dx else abs(z1 - z0)
+            px, pz = cx + dx * t * L, cz + dz * t * L
+            a = self.P(px - dx * 0.8 + dz * 0.9, pz - dz * 0.8 + dx * 0.9); b = self.P(px, pz); c = self.P(px - dx * 0.8 - dz * 0.9, pz - dz * 0.8 - dx * 0.9)
+            self.el.append(f'<polyline points="{a[0]:.1f},{a[1]:.1f} {b[0]:.1f},{b[1]:.1f} {c[0]:.1f},{c[1]:.1f}" fill="none" stroke="#f2e6cc" stroke-width="1.6" opacity=".8"/>')
+    def mirror_ramp(self, x0, z0, x1, z1, up):
+        self.ramp(x0, z0, x1, z1, up); self.ramp(-x0, z0, -x1, z1, {'x+': 'x-', 'x-': 'x+'}.get(up, up))
+    def pick(self, x, z, kind):
+        X, Y = self.P(x, z); c = PICK[kind][0]
+        if kind == 'lift':
+            self.top.append(f'<circle cx="{X:.1f}" cy="{Y:.1f}" r="7" fill="none" stroke="#fff" stroke-width="2"/><circle cx="{X:.1f}" cy="{Y:.1f}" r="2.5" fill="#fff"/>')
+        elif kind in ('rail', 'scatter', 'orb'):
+            pts = ' '.join(f'{X + 9 * math.cos(a):.1f},{Y + 9 * math.sin(a):.1f}' for a in [i * math.pi / 2 + math.pi / 4 for i in range(4)])
+            self.top.append(f'<polygon points="{pts}" fill="{c}" stroke="#160c24" stroke-width="2" transform="rotate(45 {X:.1f} {Y:.1f})"/>')
+        else:
+            self.top.append(f'<circle cx="{X:.1f}" cy="{Y:.1f}" r="5.5" fill="{c}" stroke="#160c24" stroke-width="1.5"/>')
+    def mpick(self, x, z, kind): self.pick(x, z, kind); self.pick(-x, z, kind)
+    def spawn(self, x, z, team):
+        X, Y = self.P(x, z)
+        self.top.append(f'<path d="M{X-5:.1f},{Y+4:.1f} L{X:.1f},{Y-6:.1f} L{X+5:.1f},{Y+4:.1f} Z" fill="{team}" stroke="#160c24" stroke-width="1"/>')
+    def callout(self, x, z, text, size=12, color='#f2e6cc', anchor='middle'):
+        X, Y = self.P(x, z)
+        self.top.append(f'<text x="{X:.1f}" y="{Y:.1f}" fill="{color}" font-size="{size}" text-anchor="{anchor}" font-family="Arial Narrow, Arial" letter-spacing="1" style="paint-order:stroke" stroke="{'#f2e6cc' if color == '#160c24' else '#160c24'}" stroke-width="{2 if color == '#160c24' else 3}">{text.upper()}</text>')
+    def sight(self, x0, z0, x1, z1, color='#ff4fd8', label=None):
+        A = self.P(x0, z0); B = self.P(x1, z1)
+        self.top.append(f'<line x1="{A[0]:.1f}" y1="{A[1]:.1f}" x2="{B[0]:.1f}" y2="{B[1]:.1f}" stroke="{color}" stroke-width="1.5" stroke-dasharray="6 4" opacity=".85"/>')
+        if label:
+            self.top.append(f'<text x="{(A[0]+B[0])/2:.1f}" y="{(A[1]+B[1])/2 - 5:.1f}" fill="{color}" font-size="10" text-anchor="middle" font-family="Arial">{label}</text>')
+    def legend(self, kinds, picks, notes):
+        x = self.W - 310; y = 120
+        out = [f'<text x="{x}" y="{y-20}" fill="#f2e6cc" font-size="13" font-family="Arial" letter-spacing="2">KEY</text>']
+        for k in kinds:
+            out.append(f'<rect x="{x}" y="{y-10}" width="16" height="12" fill="{H[k][0]}" stroke="#ffffff33"/><text x="{x+24}" y="{y}" fill="#e8dcc4" font-size="11" font-family="Arial">{H[k][1]}</text>'); y += 18
+        out.append(f'<rect x="{x}" y="{y-10}" width="16" height="12" fill="#857aa0"/><text x="{x+24}" y="{y}" fill="#e8dcc4" font-size="11" font-family="Arial">Ramp, arrows point uphill</text>'); y += 18
+        out.append(f'<path d="M{x+3},{y+1} L{x+8},{y-9} L{x+13},{y+1} Z" fill="{EMBER}"/><path d="M{x+15},{y+1} L{x+20},{y-9} L{x+25},{y+1} Z" fill="{TIDE}"/><text x="{x+32}" y="{y}" fill="#e8dcc4" font-size="11" font-family="Arial">Spawn points (Ember, Tide)</text>'); y += 26
+        for p in picks:
+            c = PICK[p][0]
+            if p in ('rail', 'scatter', 'orb'): out.append(f'<rect x="{x+3}" y="{y-9}" width="10" height="10" fill="{c}" transform="rotate(45 {x+8} {y-4})"/>')
+            elif p == 'lift': out.append(f'<circle cx="{x+8}" cy="{y-4}" r="6" fill="none" stroke="#fff" stroke-width="2"/>')
+            else: out.append(f'<circle cx="{x+8}" cy="{y-4}" r="5" fill="{c}"/>')
+            out.append(f'<text x="{x+24}" y="{y}" fill="#e8dcc4" font-size="11" font-family="Arial">{PICK[p][1]}</text>'); y += 18
+        y += 14
+        out.append(f'<text x="{x}" y="{y}" fill="#f2e6cc" font-size="13" font-family="Arial" letter-spacing="2">NOTES</text>'); y += 20
+        for n in notes:
+            words, line = n.split(), ''
+            for w in words:
+                if len(line + w) > 50: out.append(f'<text x="{x}" y="{y}" fill="#cfc4b0" font-size="11" font-family="Arial">{line}</text>'); y += 15; line = ''
+                line += w + ' '
+            out.append(f'<text x="{x}" y="{y}" fill="#cfc4b0" font-size="11" font-family="Arial">{line}</text>'); y += 21
+        self.H = max(self.H, y + 20)
+        self.top += out
+    def save(self, path):
+        sb = []
+        X0, Y0 = self.P(-self.w / 2, self.d / 2)
+        for m in range(0, 11, 10):
+            pass
+        bar = f'<line x1="40" y1="{self.H-30}" x2="{40+10*self.s}" y2="{self.H-30}" stroke="#f2e6cc" stroke-width="2"/><text x="{45+10*self.s}" y="{self.H-26}" fill="#f2e6cc" font-size="11" font-family="Arial">10 m</text>'
+        svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{self.W}" height="{self.H}" viewBox="0 0 {self.W} {self.H}">
+<rect width="100%" height="100%" fill="#1a1424"/>
+<text x="40" y="44" fill="#f2e6cc" font-size="24" font-family="Arial Narrow, Arial" letter-spacing="3">{self.title.upper()}</text>
+<text x="40" y="68" fill="#bfb3a0" font-size="13" font-family="Arial" letter-spacing="1">{self.sub}</text>
+{''.join(self.el)}
+{''.join(self.top)}
+{bar}
+</svg>'''
+        open(path, 'w').write(svg)
+
+
+# ------------------------------------------------------------------ RELAY
+s = Sheet(74, 50, 11, 'Map 1: Relay (4v4, Slayer and CTF)', 'Canyon research relay at sunset. Evolves the feel-test arena: same bases and tower, new side pits and catwalks. 74 x 50 m.')
+s.rect(-37, -25, 37, 25, 'floor')
+# side pits
+for sz in (-1, 1):
+    s.rect(-7, sz * 15, 7, sz * 22.5, 'pit')
+    s.mirror_ramp(7, sz * 16, 11, sz * 21, 'x+')  # ramps out of the pit up to the floor
+s.callout(-4.5, -21.5, 'Dish pit', 11); s.callout(-4.5, 22, 'Solar pit', 11)
+# bridges over the pits (catwalk height) connecting the two catwalk runs
+for sz in (-1, 1):
+    s.rect(-2, sz * 14.5, 2, sz * 24, 'mid', op=.9)
+    s.rect(-28, sz * 22.5, 28, sz * 24.5, 'mid', op=.9)
+s.callout(6, -23.1, 'Dish bridge', 10, '#160c24'); s.callout(6, 23.9, 'Solar bridge', 10, '#160c24')
+# bases
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    s.rect(sx * 22, -10, sx * 36, 10, 'high')
+    s.rect(sx * 30, -4, sx * 36, 4, 'top')
+    s.rect(sx * 22.2, -10, sx * 22.6, 10, fill=col, stroke='none')
+    s.rect(sx * 22.4, -3, sx * 23, 3, 'low')
+    s.rect(sx * 15.6, -3, sx * 16.4, 3, 'low')
+    for pz in (-6, 6): s.rect(sx * 9, pz - 1, sx * 11, pz + 1, 'wall')
+    for sz in (-1, 1):
+        s.rect(sx * 24, sz * 13.5, sx * 26, sz * 15.5, 'low'); s.rect(sx * 26, sz * 10, sx * 28, sz * 12.5, 'low')
+        s.rect(sx * 17, sz * 17.8, sx * 19.4, sz * 20.2, 'low')
+        s.rect(sx * 28, sz * 22.5, sx * 36, sz * 24.5, 'mid', op=.9)  # catwalk into the base corner
+# ramps up to decks
+s.mirror_ramp(-22, -10, -14, -7, 'x-'); s.mirror_ramp(-22, 7, -14, 10, 'x-')
+# center tower
+s.rect(-4, -4, 4, 4, 'mid'); s.rect(-4, -4, -3.4, 4, 'low'); s.rect(3.4, -4, 4, 4, 'low')
+s.ramp(-1.5, -12, 1.5, -4, 'z+'); s.ramp(-1.5, 4, 1.5, 12, 'z-')
+# lane walls at the pit edge, with gaps
+for sz in (-1, 1):
+    s.mirror_rect(1.5, sz * 12.4, 6.5, sz * 13.2, 'low')
+    s.mirror_rect(4.5, sz * 7, 6, sz * 9, 'low')
+# outer walls
+for r in ((-37, -25, 37, -24.6), (-37, 24.6, 37, 25), (-37, -25, -36.6, 25), (36.6, -25, 37, 25)): s.rect(*r, 'wall')
+# pickups
+s.pick(0, 0, 'rail'); s.pick(0, -19, 'scatter'); s.pick(0, 19, 'scatter')
+s.mpick(-26.5, 0, 'arc'); s.mpick(-13, -3, 'carb'); s.mpick(-33, -19, 'hp'); s.mpick(-33, 19, 'hp')
+s.mpick(-6, -10.5, 'gren'); s.mpick(-6, 10.5, 'gren'); s.pick(0, -23.5, 'marks'); s.pick(0, 23.5, 'marks')
+s.mpick(-29, -23.5, 'lift'); s.mpick(-29, 23.5, 'lift'); s.mpick(-33, 0, 'lift')
+# spawns
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    for x, z in ((27, -6.5), (27, 6.5), (34.5, -7), (34.5, 7), (31, -20), (31, 20), (20, -14), (20, 14)): s.spawn(sx * x, z, col)
+# callouts
+s.callout(-29, -11.2, 'Ember deck', 12, EMBER); s.callout(29, -11.2, 'Tide deck', 12, TIDE)
+s.callout(-33, 0.5, 'Bunker', 10, '#160c24'); s.callout(33, 0.5, 'Bunker', 10, '#160c24')
+s.callout(0, 1.5, 'Tower', 12, '#160c24'); s.callout(-10, -8, 'Pillars', 10); s.callout(10, -8, 'Pillars', 10)
+s.callout(-18, 2, 'Courtyard', 10); s.callout(18, 2, 'Courtyard', 10)
+s.sight(-3, 0, -23, -8, label='rail: tower to deck 21 m'); s.sight(-30, 23.5, 30, 23.5, '#3ff6ff', None)
+s.callout(-14, 21.6, 'Catwalk lane: long, exposed, fast', 10, '#3ff6ff')
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'top', 'wall'], ['rail', 'scatter', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Three routes between bases: the ground courtyard through the tower, the catwalk lane along each wall, and the pits underneath.',
+    'The tower top holds the Rail. It sees both decks but has no hard cover from either catwalk, so holding it costs you.',
+    'Each pit has a Scatter Cannon. Pits are fast and safe from the Rail but anyone on the bridge above can drop grenades in.',
+    'Bunker roofs are reached by the lift at the back of each base. Good for defence, a dead end if you get pushed.',
+    'GUESS: timings, sizes and the spawn list are first numbers to test in a 4v4 greybox, not tuned values.'])
+s.save(f'{OUT}/map-relay.svg')
+
+# ------------------------------------------------------------------ SPINDLE (bubble/flow diagram)
+s = Sheet(64, 40, 12, 'Map 2: Spindle (4v4, Slayer)', 'Interior of a spinning orbital ring. Tight corridors, one big glass atrium. 64 x 40 m. Blockout sketch.')
+s.rect(-32, -20, 32, 20, fill='#120c1c', stroke='none')
+s.rect(-30, -18, 30, 18, 'floor')
+s.rect(-9, -9, 9, 9, 'pit')  # atrium floor sunk
+s.rect(-9, -9, 9, -7.6, 'mid'); s.rect(-9, 7.6, 9, 9, 'mid')  # atrium balconies
+s.callout(0, 3.5, 'Atrium (sunken 2 m, low gravity)', 12)
+s.callout(0, -10.3, 'Earth window: long view, no cover', 10, '#3ff6ff')
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    s.rect(sx * 20, -8, sx * 30, 8, 'high'); s.rect(sx * 20, -8, sx * 20.4, 8, fill=col, stroke='none')
+    s.rect(sx * 12, -18, sx * 14, -9, 'wall'); s.rect(sx * 12, 9, sx * 14, 18, 'wall')
+    s.rect(sx * 9, -2, sx * 20, 2, 'mid')   # spine corridor upper
+    s.rect(sx * 14, -18, sx * 20, -12, 'low', op=.6); s.rect(sx * 14, 12, sx * 20, 18, 'low', op=.6)
+    for x, z in ((26, -5), (26, 5), (29, 0), (22, -14), (22, 14)): s.spawn(sx * x, z, col)
+    s.pick(sx * 24, 0, 'carb'); s.pick(sx * 17, -15, 'arc'); s.pick(sx * 17, 15, 'hp'); s.pick(sx * 11, 0, 'lift')
+s.ramp(-12, -18, -9, -12, 'z+'); s.ramp(9, 12, 12, 18, 'z-')
+s.callout(-25, -9.4, 'Ember dock', 12, EMBER); s.callout(25, -9.4, 'Tide dock', 12, TIDE)
+s.callout(-15, 0.4, 'Spine', 10, '#160c24'); s.callout(15, 0.4, 'Spine', 10, '#160c24')
+s.callout(0, -16.6, 'Outer ring corridor (curves up out of sight)', 11); s.callout(0, 17.4, 'Outer ring corridor', 11)
+s.pick(0, 0, 'orb'); s.pick(0, -15, 'marks'); s.pick(0, 15, 'gren')
+s.mpick(-6, -8.3, 'lift'); s.mpick(-6, 8.3, 'lift')
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Hook: the outer corridors curve upward because the ring spins, so you cannot see far down them. Short sightlines, lots of corners.',
+    'The atrium is the one open space. Low gravity inside it means huge jumps and slow falls, which makes grenade and Orb fights there feel different.',
+    'The Bounce Orb Launcher sits on the atrium floor. Grabbing it means dropping into the lowest, most exposed spot on the map.',
+    'Upper spine corridors let you cross over the atrium on a balcony and shoot down into it.',
+    'GUESS: low gravity needs a feel test. If it confuses players, drop it and keep the layout.'])
+s.save(f'{OUT}/map-spindle.svg')
+
+# ------------------------------------------------------------------ CISTERN
+s = Sheet(70, 46, 11, 'Map 3: Cistern (4v4 and 8v8 later, Slayer, CTF, King of the Hill)', 'Coolant pumping works on an ice moon. Three lanes over a shallow coolant channel. 70 x 46 m. Blockout sketch.')
+s.rect(-35, -23, 35, 23, 'floor')
+s.rect(-5, -23, 5, 23, 'pit')   # coolant channel running across the middle
+s.callout(0, -19, 'Coolant channel', 11, '#3ff6ff'); s.callout(0, -17.6, 'shallow, slows you 30%', 9, '#3ff6ff')
+for z in (-12, 0, 12):
+    s.rect(-5, z - 1.6, 5, z + 1.6, 'mid', op=.95)  # three bridges
+s.callout(0, -14.2, 'North bridge', 10); s.callout(0, 3.2, 'Pump bridge', 10); s.callout(0, 15.6, 'South bridge', 10)
+s.rect(-2.5, -2.5, 2.5, 2.5, 'top'); s.callout(0, 0.5, 'Pump', 9, '#160c24')
+for sx, col in ((-1, EMBER), (1, TIDE)):
+    s.rect(sx * 25, -9, sx * 35, 9, 'high'); s.rect(sx * 25, -9, sx * 25.4, 9, fill=col, stroke='none')
+    s.rect(sx * 12, -23, sx * 13, -14, 'wall'); s.rect(sx * 12, 14, sx * 13, 23, 'wall')
+    s.rect(sx * 12, -6, sx * 13, 6, 'wall')
+    for z in (-17, 17): s.rect(sx * 16, z - 2, sx * 19, z + 2, 'low')
+    for z in (-6, 6): s.rect(sx * 18, z - 1, sx * 20, z + 1, 'low')
+    s.rect(sx * 6, -9, sx * 8, -6, 'low'); s.rect(sx * 6, 6, sx * 8, 9, 'low')
+    for x, z in ((30, -5), (30, 5), (33, 0), (28, -18), (28, 18), (22, 0)): s.spawn(sx * x, z, col)
+    s.pick(sx * 22, 0, 'carb'); s.pick(sx * 10, -18, 'marks'); s.pick(sx * 10, 18, 'arc'); s.pick(sx * 31, -15, 'hp'); s.pick(sx * 31, 15, 'hp')
+    s.pick(sx * 26, 0, 'lift')
+s.mirror_ramp(-25, -9, -20, -5, 'x-'); s.mirror_ramp(-25, 5, -20, 9, 'x-')
+s.pick(0, -7, 'rail'); s.pick(0, 7, 'scatter')
+s.pick(0, 20, 'orb')
+s.callout(-30, -10.2, 'Ember intake', 12, EMBER); s.callout(30, -10.2, 'Tide intake', 12, TIDE)
+s.callout(-16, -21, 'North lane', 10); s.callout(-16, 22, 'South lane', 10); s.callout(-16, -0.8, 'Middle lane', 10)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'top', 'wall'], ['rail', 'scatter', 'orb', 'marks', 'arc', 'carb', 'hp', 'lift'], [
+    'Classic three-lane layout: every lane crosses the coolant channel on a bridge, and walls between lanes stop you seeing across the whole map.',
+    'Power weapons sit down in the channel under the bridges, so taking one means wading slowly while people above shoot down.',
+    'The pump in the middle is a natural King of the Hill zone and the main landmark for callouts.',
+    'Built bigger than the others so it can scale to 8v8 later by opening the side lanes wider.',
+    'GUESS: the slow-down water is a test. It must never feel like a punishment for just crossing the map, so the bridges stay quick.'])
+s.save(f'{OUT}/map-cistern.svg')
+print('ok')

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHOCKLINE concept viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1424; font-family: "Eurostile", "Arial Narrow", Arial, sans-serif; color: #f2e6cc; }
+  canvas { display: block; }
+  #title { z-index: 2; position: fixed; top: 18px; left: 24px; font-size: 22px; letter-spacing: .12em; text-transform: uppercase; }
+  #title small { display: block; font-size: 13px; opacity: .65; letter-spacing: .08em; margin-top: 4px; }
+  .lbl { z-index: 2; position: fixed; transform: translateX(-50%); text-align: center; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+  .lbl i { display: block; font-style: normal; font-size: 11px; opacity: .6; text-transform: none; letter-spacing: .02em; margin-top: 2px; }
+  #nav { position: fixed; right: 18px; top: 18px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
+  #nav a { color: #f2e6cc; text-decoration: none; border: 1px solid #f2e6cc55; padding: 4px 9px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  #nav a.on { background: #3ff6ff; color: #160c24; border-color: #3ff6ff; }
+  body.shot #nav { display: none; }
+  #hint { position: fixed; bottom: 14px; right: 18px; font-size: 12px; opacity: .5; }
+  body.shot #hint { display: none; }
+</style>
+</head>
+<body>
+<div id="title"></div>
+<div id="nav"></div>
+<div id="hint">Drag to turn the models</div>
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { spacemanModel, gunModel, TEAMS, HELMETS, WEAPON_INFO, COSMETIC_PAINTS, mat } from './src/models.js';
+
+const qs = new URLSearchParams(location.search);
+const SCENE = qs.get('scene') || 'lineup';
+if (qs.has('shot')) document.body.classList.add('shot');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+// soft retro-sunset studio backdrop
+{
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+  const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#1c1230'); gr.addColorStop(0.55, '#4a2a55'); gr.addColorStop(0.8, '#a8546a'); gr.addColorStop(1, '#2a1a30');
+  x.fillStyle = gr; x.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t;
+}
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 200);
+scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x3a2a30, 1.1));
+const key = new THREE.DirectionalLight(0xfff0dd, 2.6); key.position.set(-4, 7, -6); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.5, far: 30 });
+key.shadow.bias = -0.0004; scene.add(key);
+const rim = new THREE.DirectionalLight(0xff9a70, 1.6); rim.position.set(5, 3, 6); scene.add(rim);
+const fill = new THREE.DirectionalLight(0x80c8ff, 0.7); fill.position.set(6, 2, -3); scene.add(fill);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: 0x2c2338, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(30, 60, 0x5a4870, 0x3a2e4a); grid.position.y = 0.002; scene.add(grid);
+
+const turnables = [];
+const labels = [];
+function label(text, sub, pos) { const p = pos.clone(); p.x = -p.x; labels.push({ text, sub, pos: p }); }
+function place(obj, x, z = 0, yaw = 0, turn = true) { obj.position.set(-x, 0, z); obj.rotation.y = yaw; scene.add(obj); if (turn) turnables.push(obj); return obj; }
+function armed(m, gun = 'carbine') { const gm = gunModel(gun); m.userData.gunHold.add(gm); return m; }
+
+// The prototype's current soldier, rebuilt here for the before/after comparison.
+function oldSoldier(color) {
+  const g = new THREE.Group();
+  const P = (gr, w, h, d, x, y, z, m) => { const k = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); k.position.set(x, y, z); k.castShadow = true; gr.add(k); };
+  const armor = mat(color, { metal: 0.35, rough: 0.45 }), under = mat(0x2b2833, { metal: 0.3, rough: 0.7 }), cream = mat(0xe8dcc4, { rough: 0.5 });
+  for (const s of [-1, 1]) { P(g, 0.2, 0.82, 0.24, s * 0.13, 0.41, 0, under); P(g, 0.22, 0.12, 0.3, s * 0.13, 0.06, -0.03, cream); }
+  P(g, 0.62, 0.66, 0.38, 0, 1.18, 0, armor); P(g, 0.36, 0.2, 0.4, 0, 1.32, -0.02, cream);
+  P(g, 0.18, 0.5, 0.22, -0.4, 1.2, -0.08, armor); P(g, 0.18, 0.5, 0.22, 0.4, 1.2, -0.08, armor);
+  P(g, 0.32, 0.32, 0.34, 0, 1.7, 0, cream); P(g, 0.26, 0.1, 0.05, 0, 1.71, -0.17, mat(0x3ff6ff, { emissive: 2.2 }));
+  P(g, 0.05, 0.14, 0.05, 0.12, 1.92, 0.06, under);
+  return g;
+}
+
+const SCENES = {
+  lineup: {
+    title: 'Spaceman Mk2', sub: 'Front, side, back, and the two teams',
+    build() {
+      const T = TEAMS.tide.color, E = TEAMS.ember.color;
+      place(armed(spacemanModel({ team: T })), -2.6, 0, 0.12); label('Front', 'Tide team, Slot helmet', new THREE.Vector3(-2.6, -0.15, 0));
+      place(armed(spacemanModel({ team: T })), -0.9, 0, -Math.PI / 2); label('Side', 'chunky boots, big gloves', new THREE.Vector3(-0.9, -0.15, 0));
+      place(armed(spacemanModel({ team: T })), 0.85, 0, Math.PI); label('Back', 'shield meter on the pack', new THREE.Vector3(0.85, -0.15, 0));
+      place(armed(spacemanModel({ team: E })), 2.6, 0, 0.5); label('Ember team', 'same body, team band swaps', new THREE.Vector3(2.6, -0.15, 0));
+      camera.position.set(0, 1.3, -8.0); camera.lookAt(0, 0.95, 0);
+    },
+  },
+  hero: {
+    title: 'Spaceman Mk2', sub: 'Hero three-quarter view',
+    build() {
+      place(armed(spacemanModel({ team: TEAMS.tide.color })), -0.55, 0, -0.55);
+      place(armed(spacemanModel({ team: TEAMS.ember.color, helmet: 'hare' }), 'rail'), 0.75, 0.9, 0.35);
+      camera.position.set(0.4, 1.0, -4.6); camera.lookAt(0.1, 1.0, 0);
+    },
+  },
+  helmets: {
+    title: 'Helmet cosmetics', sub: 'Same head volume and hitbox, six silhouettes',
+    build() {
+      const keys = Object.keys(HELMETS);
+      keys.forEach((k, i) => {
+        const x = (i - (keys.length - 1) / 2) * 1.1;
+        place(armed(spacemanModel({ team: [TEAMS.tide.color, TEAMS.ember.color][i % 2], helmet: k })), x, 0, -0.35);
+        label(HELMETS[k].name, HELMETS[k].note, new THREE.Vector3(x, -0.12, 0));
+      });
+      camera.position.set(0, 1.5, -8.6); camera.lookAt(0, 0.95, 0);
+    },
+  },
+  states: {
+    title: 'Shield readability', sub: 'You can read an enemy\'s shield from the front and from behind',
+    build() {
+      const T = TEAMS.ember.color;
+      [[1, 'Full shield'], [0.5, 'Half shield'], [0, 'Shield broken']].forEach(([s, n], i) => {
+        const x = -3.3 + i * 2.1;
+        place(armed(spacemanModel({ team: T, shields: s })), x - 0.38, 0, -0.3);
+        place(spacemanModel({ team: T, shields: s }), x + 0.42, 0.5, Math.PI + 0.25);
+        label(n, s === 0 ? 'collar and nodes go red, headshots now count' : s === 1 ? 'collar, nodes and 3 pack lights lit' : 'pack lights drain one by one', new THREE.Vector3(x, -0.15, 0));
+      });
+      const old = place(oldSoldier(T), 3.3, 0, -0.3); label('Old prototype bot', 'for comparison', new THREE.Vector3(3.3, -0.15, 0));
+      camera.position.set(0, 1.4, -10.4); camera.lookAt(0, 0.92, 0);
+    },
+  },
+  cosmetics: {
+    title: 'Cosmetic range', sub: 'Paint, secondary colour, helmet and visor tint. Team band always stays team coloured in team modes',
+    build() {
+      const sets = [
+        { team: COSMETIC_PAINTS.olive, helmet: 'bulwark', visor: 0xffb030, n: 'Bulwark / Olive', s: 'amber visor' },
+        { team: COSMETIC_PAINTS.violet, helmet: 'dome', n: 'Dome / Violet', s: 'free-for-all paint' },
+        { team: COSMETIC_PAINTS.gold, helmet: 'porthole', visor: 0x7fff9a, n: 'Porthole / Gold', s: 'brass trim set' },
+        { team: COSMETIC_PAINTS.graphite, helmet: 'mast', visor: 0xff4fd8, paint2: 0xff4fd8, n: 'Mast / Graphite', s: 'magenta visor' },
+        { team: COSMETIC_PAINTS.rose, helmet: 'hare', paint2: 0xf4f4f0, n: 'Hare / Rose', s: 'white crest' },
+        { team: COSMETIC_PAINTS.snow, helmet: 'slot', visor: 0xff8a2a, n: 'Slot / Snow', s: 'orange visor' },
+      ];
+      sets.forEach((o, i) => {
+        const x = (i - 2.5) * 1.05;
+        place(armed(spacemanModel(o), ['carbine', 'arc', 'pistol', 'marksman', 'scatter', 'carbine'][i]), x, 0, -0.3);
+        label(o.n, o.s, new THREE.Vector3(x, -0.15, 0));
+      });
+      camera.position.set(0, 1.35, -10.2); camera.lookAt(0, 0.92, 0);
+    },
+  },
+  weapons: {
+    title: 'Weapon sandbox', sub: 'Side profiles at the same scale. Every gun reads by silhouette alone',
+    build() {
+      floor.visible = false; grid.visible = false;
+      const ids = Object.keys(WEAPON_INFO);
+      const cols = 3;
+      ids.forEach((id, i) => {
+        const r = Math.floor(i / cols), c = i % cols;
+        const n = Math.min(cols, ids.length - r * cols);
+        const x = (c - (n - 1) / 2) * 1.75, y = 2.05 - r * 0.86;
+        const g = gunModel(id); g.scale.setScalar(1.35);
+        g.position.set(-x, y, 0); g.rotation.y = Math.PI / 2; scene.add(g); turnables.push(g);
+        label(WEAPON_INFO[id].name, WEAPON_INFO[id].read, new THREE.Vector3(x, y - 0.28, 0));
+      });
+      camera.position.set(0, 1.12, -8.0); camera.lookAt(0, 1.12, 0);
+    },
+  },
+};
+
+const S = SCENES[SCENE] || SCENES.lineup;
+S.build();
+document.getElementById('title').innerHTML = `${S.title}<small>${S.sub}</small>`;
+document.getElementById('nav').innerHTML = Object.keys(SCENES).map((k) => `<a href="?scene=${k}" class="${k === SCENE ? 'on' : ''}">${k}</a>`).join('');
+const lblEls = labels.map((l) => { const d = document.createElement('div'); d.className = 'lbl'; d.innerHTML = `${l.text}<i>${l.sub || ''}</i>`; document.body.appendChild(d); return d; });
+
+let drag = null, spin = 0;
+addEventListener('pointerdown', (e) => { drag = e.clientX; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => { if (drag !== null) { spin += (e.clientX - drag) * 0.01; drag = e.clientX; } });
+const base = turnables.map((t) => t.rotation.y);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+const v = new THREE.Vector3(); let frames = 0;
+function frame() {
+  turnables.forEach((t, i) => { t.rotation.y = base[i] + spin; });
+  renderer.render(scene, camera);
+  labels.forEach((l, i) => { v.copy(l.pos).project(camera); lblEls[i].style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; lblEls[i].style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`; });
+  if (!qs.has('shot')) requestAnimationFrame(frame);
+  else if (++frames < 4) requestAnimationFrame(frame);
+  else { const im = new Image(); im.src = renderer.domElement.toDataURL('image/png'); im.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:0'; document.body.appendChild(im); renderer.domElement.style.display = 'none'; }
+}
+frame();
+window.__ready = true;
+</script>
+</body>
+</html>
