@@ -21,6 +21,7 @@ export const T = {
   maxHealth: 45,        // health does NOT regenerate; grab health packs (GUESS)
   shieldDelay: 4.5,     // seconds after last hit before shields recharge
   shieldRate: 35,       // per second (2 s from empty to full)
+  headShieldMult: 1.1,  // precision weapons (ones with headMult) do +10% to shields on a head hit
 
   meleeDamage: 72,      // bleeds through shields; from behind = instant kill
   meleeRange: 2.3,
@@ -42,17 +43,19 @@ export const T = {
   timeLimit: 600,
 };
 
-// headMult only applies to bullets that hit an unshielded head.
+// headMult only applies to bullets that hit an unshielded head (the "finisher").
+// While shields are up, a head hit from a headMult weapon does T.headShieldMult instead.
+// falloff: [[metres, damage multiplier], ...] - a curve, flat before the first point and after the last.
 export const WEAPONS = {
   carbine: {
     feel: { kick: 0.9, kickYaw: 0.3, recover: 14, vmKick: 0.035, vmRot: 0.06, fov: 0, shake: 0, flash: [0xffa040, 0.22], rumble: [0.25, 0.4, 50], muzzle: -0.59 },
     id: 'carbine', name: 'VK-3 Carbine', mode: 'burst', burst: 3, burstGap: 0.065,
-    cooldown: 0.46, damage: 7, headMult: 3, spread: 0.004, mag: 36, reserve: 108,
+    cooldown: 0.46, damage: 7, headMult: 3.3, spread: 0.004, mag: 36, reserve: 108,
     reload: 1.9, zoom: 2, auto: true, priority: 3, botRange: [6, 45], sound: 'carbine', tracer: 0xffd27a,
   },
   pistol: {
     feel: { kick: 2.5, kickYaw: 0.4, recover: 11, vmKick: 0.07, vmRot: 0.32, fov: 1, shake: 0.01, flash: [0xfff0b0, 0.36], rumble: [0.5, 0.6, 80], muzzle: -0.23 },
-    id: 'pistol', name: 'Mag Pistol', mode: 'semi', cooldown: 0.3, damage: 15, headMult: 3,
+    id: 'pistol', name: 'Mag Pistol', mode: 'semi', cooldown: 0.3, damage: 15, headMult: 3.3,
     spread: 0.008, mag: 12, reserve: 48, reload: 1.4, zoom: 2, auto: false, priority: 2,
     botRange: [3, 32], sound: 'pistol', tracer: 0xffe9b0,
   },
@@ -65,7 +68,10 @@ export const WEAPONS = {
   scatter: {
     feel: { kick: 6, kickYaw: 1.0, recover: 7, vmKick: 0.16, vmRot: 0.45, fov: 4, shake: 0.06, flash: [0xff8a2a, 0.6], rumble: [1.0, 0.8, 220], muzzle: -0.48 },
     id: 'scatter', name: 'Scatter Cannon', mode: 'semi', pellets: 9, cooldown: 0.9, damage: 13,
-    bleed: true, spread: 0.075, falloff: [6, 16], mag: 6, reserve: 18, reload: 2.2, zoom: 0,
+    bleed: true, spread: 0.075,
+    // Point blank (<= 2.5 m) is a one-shot: 9 x 13 x 1.6 = 187 vs 115 shield+health, so ~6 of 9 pellets kill.
+    // Then a steep drop: full 117 at 5 m, about half by 9 m, chip damage past 13 m.
+    falloff: [[2.5, 1.6], [5, 1], [13, 0.2]], mag: 6, reserve: 18, reload: 2.2, zoom: 0,
     auto: true, priority: 4, botRange: [0, 8], sound: 'scatter', tracer: 0xffb36b,
   },
   rail: {
@@ -77,7 +83,7 @@ export const WEAPONS = {
   // v0.3 design pass: two new weapons. GUESS: all numbers.
   marksman: {
     feel: { kick: 3.2, kickYaw: 0.35, recover: 9, vmKick: 0.08, vmRot: 0.22, fov: 1.5, shake: 0.012, flash: [0xff9a40, 0.4], rumble: [0.6, 0.5, 110], muzzle: -0.73 },
-    id: 'marksman', name: 'Coil Marksman', mode: 'semi', cooldown: 0.42, damage: 16, headMult: 3,
+    id: 'marksman', name: 'Coil Marksman', mode: 'semi', cooldown: 0.42, damage: 16, headMult: 3.3,
     spread: 0.002, mag: 10, reserve: 30, reload: 2.0, zoom: 3, auto: false, priority: 3,
     botRange: [12, 70], sound: 'marksman', tracer: 0xffa860,
   },
