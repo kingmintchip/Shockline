@@ -13,8 +13,10 @@
     "Pump": 96,
     "Catwalks-col": 36,
     "Rails": 72,
-    "Cover-col": 144,
     "TeamTrim": 24,
+    "ServerCabinets": 2880,
+    "Consoles": 264,
+    "PipeRuns": 2704,
     "Water": 12,
     "PickupPads": 156,
     "Lifts": 160
