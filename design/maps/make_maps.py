@@ -345,3 +345,67 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'or
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-halcyon.svg')
 print('halcyon ok')
+
+# ------------------------------------------------------------------ STARLITE MOTOR COURT (Googie, added after the mood board)
+# Point-symmetric like Halcyon. Quake / Skulltag ideas: the round diner is the multi-floor centre room (sunken lounge,
+# diner floor, canopy roofs, the rocket sign's star) with a loop round it through the lot, the lanes and the pool court;
+# each motel wing (base) has three ways in; the Orb sits on the star, reached only by jump pad (the zed trick), and
+# the Rail and Scatter sit in dead-end alleys on the centre line.
+s = Sheet(52, 44, 15, 'Map 6: Starlite Motor Court (4v4, Slayer, King of the Hill)', 'Opening night, 1958. A rocket diner, motel and bowling alley under boomerang canopies. 52 x 44 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+s.rect(-26, -22, 26, 22, 'floor')
+# the diner: a sunken lounge trench (1.5 m) under the rocket sign, ramps down at both ends, booth counters round it
+s.rect(-7, -1.4, 7, 1.4, 'pit')
+rramp(-10, -1.4, -7, 1.4, 'x-')
+s.rect(-0.6, -0.6, 0.6, 0.6, 'wall')                       # rocket pylon, holds up the star
+s.rect(-1.5, -1, 1.5, 1, 'mid')                            # the star platform (3 m), jump pads either side
+s.pick(-0.5, -0.9, 'lift'); s.pick(0.5, 0.9, 'lift')
+rrect(-8, -4.6, -3, -3.8, 'low'); rrect(3, -4.6, 8, -3.8, 'low')
+rrect(-9.5, -6.5, -8.5, -5.5, 'wall'); rrect(8.5, -6.5, 9.5, -5.5, 'wall')   # diner columns
+# motel wings (team bases, 3 m decks): two front ramps and a canopy walkway each
+rrect(-26, -12, -20, 12, 'high')
+s.rect(-20.4, -12, -20, 12, fill=EMBER, stroke='none'); s.rect(20, -12, 20.4, 12, fill=TIDE, stroke='none')
+rramp(-20, -8, -15, -5.5, 'x-'); rramp(-20, 5.5, -15, 8, 'x-')
+rrect(-23, -2.5, -22.4, 2.5, 'low')
+# boomerang canopies (3 m): each leaves one wing, passes the diner and drops by ramp near the other side
+rrect(-20, -12, 6, -10, 'mid', op=.9)
+rramp(6, -12, 12, -10, 'x-')
+rpick(-3, -11, 'lift')
+# the Rail and Scatter alleys: dead ends on the centre line, the canopy looks down into their mouths
+rrect(-2.5, -22, -2, -15, 'wall'); rrect(2, -22, 2.5, -15, 'wall')
+# bowling lanes (north-east, turned twin south-west): a corridor with ball-return dividers, open at both ends
+rrect(6, -16, 20, -15.4, 'wall')
+rrect(8, -19.4, 18, -18.8, 'low')
+# parking lot (north-west, twin south-east): tail-fin cars and atomic pumps break the long diagonals
+rrect(-16, -19, -12, -17.4, 'low'); rrect(-9, -16, -5, -14.4, 'low'); rrect(-13, -14, -12, -13, 'low')
+# pool court in front of each wing: loungers, a partition and the vacancy sign that blocks the base-to-base line
+rrect(13, -8, 17.5, -7.4, 'low'); rrect(13, -4, 17.5, -3.4, 'low')
+rrect(-11.6, 3.5, -11, 9.5, 'wall')
+rrect(-13, -1, -12, 1, 'wall')
+rrect(-17, 2.5, -16, 3.5, 'low')
+# pickups: power weapons on the centre line, the rest in turned pairs
+s.pick(0, 0, 'orb'); s.pick(0, -19.5, 'rail'); s.pick(0, 19.5, 'scatter')
+rpick(-14, -11, 'marks'); rpick(-24, 8, 'carb'); rpick(-10, -17, 'arc')
+rpick(-25, -20, 'hp'); rpick(-5, 6.5, 'hp'); rpick(-22, 15, 'gren')
+for x, z in ((-23.5, -5), (-23.5, 5), (-25, 0), (-25, -17), (-24, 17), (-16, -9.5), (-12, 18), (-18, -2)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 2.3, 'Rocket', 10, '#160c24'); s.callout(-4.5, 0.4, 'Lounge', 10)
+s.callout(-23, -12.8, 'Ember wing', 12, EMBER); s.callout(23, 13.6, 'Tide wing', 12, TIDE)
+s.callout(-8, -12.6, 'North canopy', 10, '#160c24'); s.callout(8, 13.2, 'South canopy', 10, '#160c24')
+s.callout(-11, -20.8, 'Lot', 11); s.callout(11, 21.6, 'Lot', 11)
+s.callout(13, -20.8, 'Lanes', 11); s.callout(-13, 21.6, 'Lanes', 11)
+s.callout(0, -14, 'Rail alley', 10); s.callout(0, 14.6, 'Scatter alley', 10)
+s.callout(14.5, -5.4, 'Pool', 10, '#9fe8ff'); s.callout(-14.5, 6, 'Pool', 10, '#9fe8ff')
+s.callout(-12.5, -1.6, 'Vacancy', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and Ember becomes Tide. The Orb sits dead centre on the rocket sign\'s star; the Rail and Scatter sit on the centre line.',
+    'Quake idea: the diner is one multi-floor room (lounge trench, diner floor, canopies and star at 3 m) with a loop round it: lot, lanes, pool court.',
+    'Each motel wing has three ways in: two front ramps and a canopy walkway. The vacancy sign and pool partition break the base-to-base line.',
+    'The star is reached only by the two jump pads beside the lounge. You fly in full view of both canopies: the zed trick.',
+    'Rail and Scatter sit in dead-end alleys. Fast to grab, easy to get trapped, and the canopy looks straight down into them.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values. Searchlights come with the dressing pass.'])
+s.save(f'{OUT}/map-starlite.svg')
+print('starlite ok')

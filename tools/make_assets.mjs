@@ -13,7 +13,7 @@ const glbs = {
   spaceman_mk2: 'godot/spaceman_mk2.glb',
   ...Object.fromEntries(['slot', 'dome', 'porthole', 'mast', 'bulwark', 'hare'].map((k) => [`helmet_${k}`, `godot/helmets/helmet_${k}.glb`])),
   ...Object.fromEntries(['carbine', 'pistol', 'arc', 'marksman', 'scatter', 'rail', 'orb', 'grenade_frag', 'grenade_pulse'].map((k) => [k, `godot/weapons/${k}.glb`])),
-  ...Object.fromEntries(['relay', 'spindle', 'cistern', 'confetti', 'halcyon'].map((k) => [`map_${k}`, `godot/maps/${k}_blockout.glb`])),
+  ...Object.fromEntries(['relay', 'spindle', 'cistern', 'confetti', 'halcyon', 'starlite'].map((k) => [`map_${k}`, `godot/maps/${k}_blockout.glb`])),
 };
 
 const textures = {};
@@ -56,7 +56,7 @@ for (const [k, f] of Object.entries(glbs)) out += `  ${k}: '${stripImages(fs.rea
 out += '};\nexport const TEXTURES = {\n';
 for (const [k, b] of Object.entries(textures)) out += `  ${JSON.stringify(k)}: '${b}',\n`;
 out += '};\nexport const LEVELS = {\n';
-for (const k of ['relay', 'spindle', 'cistern', 'confetti', 'halcyon']) out += `  ${k}: ${fs.readFileSync(path.join(ex, 'web', `${k}_level.json`), 'utf8')},\n`;
+for (const k of ['relay', 'spindle', 'cistern', 'confetti', 'halcyon', 'starlite']) out += `  ${k}: ${fs.readFileSync(path.join(ex, 'web', `${k}_level.json`), 'utf8')},\n`;
 out += '};\n';
 fs.writeFileSync(path.join(web, 'src', 'assets_data.js'), out);
 console.log('src/assets_data.js', (out.length / 1e6).toFixed(2), 'MB,', Object.keys(textures).length, 'textures, from', ex);

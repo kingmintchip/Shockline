@@ -12,6 +12,7 @@ const SPACES = {
   cistern: { seconds: 4.2, decay: 1.6, bright: 0.3, echo: 0.11, echoGain: 0.25, wet: 0.65, amb: 0.36 }, // concrete channel over water: long, dark, wet
   confetti: { seconds: 2.8, decay: 2.2, bright: 0.7, echo: 0.0, echoGain: 0, wet: 0.5, amb: 0.3 },     // tiled indoor fun-plex atrium: bright, roomy
   halcyon: { seconds: 3.2, decay: 2.0, bright: 0.8, echo: 0.16, echoGain: 0.18, wet: 0.5, amb: 0.3 },   // glossy expo hall: bright tail, soft slap off the dome
+  starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
 };
 
 export class Sfx {
@@ -61,7 +62,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;

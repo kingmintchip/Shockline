@@ -44,6 +44,13 @@ The fifth map, built with the mood board, greybox, synthesis process: a 2001 lau
 - The look: gloss white and brushed aluminium, candy plastics (tangerine and sea-blue team pods, lime and grape display pods), lava-lamp columns, blob sofas, orb speakers, egg kiosks and a chrome swoosh sculpture. `make_textures.py` has a new `y2k` theme, `build_map.py` a `dress_y2k` pass, and `make_maps.py` draws the plan.
 - Sound: a bright hall reverb with a soft slap off the dome, and an ambience loop (hall air, a dreamy PA pad, crowd murmur, kiosks chiming). `python3 tools/audio/build_sfx.py --ambience amb_halcyon` re-renders just that loop.
 
+## v0.10: Starlite Motor Court (Googie map, greybox)
+The sixth map, at step 2 of mood board, greybox, synthesis: opening night 1958 at a roadside rocket diner, motel and bowling alley. Pick **Starlite Motor Court** in the map menu, or open `?map=starlite`. It is plain grey for now: the Googie dressing, searchlights and sound come next.
+- The diner is the multi-floor centre room: a 1.5 m lounge trench under the rocket sign, the diner floor, and two 3 m boomerang canopies, with a loop round it through the parking lot, the bowling lanes and the pool court.
+- Point-symmetric. The Orb sits on the rocket sign's star, reached only by the two jump pads beside the lounge, in full view of both canopies. The Rail and Scatter sit in dead-end alleys on the centre line.
+- Each motel wing (team base, 3 m deck) has three ways in: two front ramps and a canopy walkway. The vacancy sign and pool partitions break the base-to-base sightline.
+- `make_maps.py` draws the plan; `build_map.py -- starlite` builds it. Two new map options there: `pad_side_by_mark` (a pad goes on the side of a platform its plan mark is on, so the star gets one each side) and `catwalk_pickups` (a pickup drawn on a catwalk sits on top of it).
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 
