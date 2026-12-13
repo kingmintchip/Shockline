@@ -1,0 +1,534 @@
+"""Map greyboxes generated from the plan SVGs in reference/ (Relay, Spindle, Cistern).
+
+    blender -b -P blender/scripts/build_map.py -- relay
+    blender -b -P blender/scripts/build_map.py -- spindle
+    blender -b -P blender/scripts/build_map.py -- cistern      (add "norender" to skip renders)
+
+Edit a plan SVG (or the MAPS table below) and re-run: the 3D blockout follows.
+The play space is centred on the origin, north (top of the plan) is Blender +Y = Godot -Z.
+
+Godot import notes
+    meshes ending in "-col" get a static trimesh collider on import
+    empties: Spawn_<Team>_NN (their -Z faces the map centre), Pickup_<Weapon>_NN, Lift_NN, JumpPad_NN,
+             Zone_<Name> (an axis-aligned box: position = centre, scale = half extents in metres)
+"""
+import json
+import math
+import os
+import re
+import sys
+
+import bpy
+from mathutils import Matrix, Vector
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import shk_lib as L  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern")), "relay")
+
+# heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
+BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
+          "wall": 9.0, "pillar": 4.5, "tall_crate": 2.2, "step": 1.0}
+MAPS = {
+    "relay": {"title": "Relay", "H": {}, "props": "canyon", "tall_crates": True},
+    # Docks are drawn as decks but no ramp reaches them, so they are a 1 m step (jumpable) instead of 3 m.
+    "spindle": {"title": "Spindle", "H": {"deck": 1.0, "wall": 7.5}, "ceiling": 7.5,
+                "zones": {"pit": "LowGravity"}, "glass_over_pit": True},
+    # Shallow coolant channel with flat bridges across it; the pump is a solid block (King of the Hill).
+    "cistern": {"title": "Cistern", "H": {"pit": -1.2, "catwalk": 0.0}, "water": -0.6,
+                "zones": {"pit": "Water", "bunker": "Hill"}, "solid_bunker": 4.5},
+}
+CFG = MAPS[NAME]
+H = dict(BASE_H, **CFG["H"])
+SVG = os.path.join(ROOT, "reference", f"map-{NAME}.svg")
+
+FILL = {"#3b3550": "ground", "#1d2a44": "pit", "#857aa0": "ramp", "#9b8fb8": "catwalk",
+        "#d9cfb8": "deck", "#f2e6cc": "bunker", "#6c6488": "cover", "#160c24": "wall",
+        "#e8642a": "trim_ember", "#2f7fd6": "trim_tide"}
+PICKUPS = {"#ff4fd8": "Rail", "#ffb36b": "Scatter", "#3ff6ff": "Orb", "#c87a3a": "Marksman", "#7ff6ff": "Arc",
+           "#ffd27a": "Carbine", "#ff3f5a": "Health", "#a0e060": "Grenades"}
+POWER = ("Rail", "Scatter", "Orb")
+
+
+# ------------------------------------------------------------------ plan parsing
+class R:
+    def __init__(self, kind, x0, y0, x1, y1):
+        self.kind, self.x0, self.y0, self.x1, self.y1 = kind, x0, y0, x1, y1
+        self.uphill = None
+
+    def contains(self, x, y, pad=0.0):
+        return self.x0 - pad <= x <= self.x1 + pad and self.y0 - pad <= y <= self.y1 + pad
+
+    w = property(lambda s: s.x1 - s.x0)
+    h = property(lambda s: s.y1 - s.y0)
+    cx = property(lambda s: (s.x0 + s.x1) / 2)
+    cy = property(lambda s: (s.y0 + s.y1) / 2)
+
+
+def parse_plan():
+    s = open(SVG, encoding="utf8").read()
+    raw = []
+    for a in re.finditer(r"<rect ([^>]*)/>", s):
+        at = dict(re.findall(r'(\w[\w-]*)="([^"]*)"', a.group(1)))
+        if "x" in at and at.get("fill") in FILL:
+            raw.append((FILL[at["fill"]], *(float(at[k]) for k in ("x", "y", "width", "height"))))
+    raw = [r for r in raw if r[1] < 860]                      # legend lives to the right of the plan
+    g = max((r for r in raw if r[0] == "ground"), key=lambda r: r[3] * r[4])
+    bar = re.search(r'<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2" stroke="#f2e6cc"', s)
+    px = (float(bar.group(3)) - float(bar.group(1))) / 10.0   # the plan's 10 m scale bar
+    ox, oy = g[1], g[2]
+    mx = lambda v: (float(v) - ox) / px   # noqa: E731
+    my = lambda v: (float(v) - oy) / px   # noqa: E731
+    rects = [R(k, mx(x), my(y), mx(x + w), my(y + h)) for k, x, y, w, h in raw]
+    arrows = []
+    for a in re.finditer(r'<polyline points="([^"]*)"', s):
+        p = [tuple(map(float, q.split(","))) for q in a.group(1).split()]
+        if len(p) == 3:
+            tip = Vector((mx(p[1][0]), my(p[1][1])))
+            base = Vector(((mx(p[0][0]) + mx(p[2][0])) / 2, (my(p[0][1]) + my(p[2][1])) / 2))
+            arrows.append((tip, tip - base))
+    for r in rects:
+        if r.kind == "ramp":
+            for tip, d in arrows:
+                if r.contains(tip.x, tip.y):
+                    r.uphill = ((1 if d.x > 0 else -1), 0) if abs(d.x) > abs(d.y) else (0, (1 if d.y > 0 else -1))
+                    break
+    marks = []
+    for a in re.finditer(r'<polygon points="[^"]*" fill="(#\w+)"[^>]*transform="rotate\(45 ([\d.]+) ([\d.]+)\)"', s):
+        if a.group(1) in PICKUPS and float(a.group(2)) < 860:
+            marks.append(("Pickup", PICKUPS[a.group(1)], mx(a.group(2)), my(a.group(3))))
+    for a in re.finditer(r'<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+|none)"', s):
+        cx, cy, fill = float(a.group(1)), float(a.group(2)), a.group(4)
+        if cx > 860:
+            continue
+        if fill in PICKUPS:
+            marks.append(("Pickup", PICKUPS[fill], mx(cx), my(cy)))
+        elif fill == "none":
+            marks.append(("Lift", "", mx(cx), my(cy)))
+    for a in re.finditer(r'<path d="M([\d.]+),([\d.]+) L([\d.]+),([\d.]+) L([\d.]+),([\d.]+) Z" fill="(#\w+)"', s):
+        xs = [float(a.group(i)) for i in (1, 3, 5)]
+        ys = [float(a.group(i)) for i in (2, 4, 6)]
+        team = {"#e8642a": "Ember", "#2f7fd6": "Tide"}.get(a.group(7))
+        if team and xs[0] < 860:
+            marks.append(("Spawn", team, mx(sum(xs) / 3), my(sum(ys) / 3)))
+    return rects, marks, R("ground", 0, 0, g[3] / px, g[4] / px)
+
+
+# ------------------------------------------------------------------ geometry
+W = D = 0.0
+
+
+def bl(mx, my, z=0.0):
+    return Vector((mx - W / 2, -(my - D / 2), z))
+
+
+def _slab(bm, x0, y0, x1, y1, b, tops):
+    cs = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    lo = [bm.verts.new(bl(x, y, b)) for x, y in cs]
+    hi = [bm.verts.new(bl(x, y, t)) for (x, y), t in zip(cs, tops)]
+    bm.faces.new(lo[::-1]); bm.faces.new(hi)
+    for i in range(4):
+        j = (i + 1) % 4
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+
+
+IDENT_INV = L.PROTO_TO_BL.inverted()
+
+
+class Level:
+    def __init__(self):
+        self.parts = {}
+        self.cols = []      # collision slabs for the web build, in three.js space (x east, y up, z south)
+
+
+    def builder(self, name):
+        if name not in self.parts:
+            self.parts[name] = L.MeshBuilder(base=IDENT_INV)   # geometry is already in Blender space
+        return self.parts[name]
+
+    def slab(self, part, mat, x0, y0, x1, y1, b, t, tops=None):
+        if x1 - x0 < 1e-3 or y1 - y0 < 1e-3:
+            return
+        if part.endswith("-col"):
+            self.cols.append({"part": part[:-4], "x0": round(x0 - W / 2, 3), "z0": round(y0 - D / 2, 3),
+                              "x1": round(x1 - W / 2, 3), "z1": round(y1 - D / 2, 3), "b": round(b, 3),
+                              "tops": [round(v, 3) for v in (tops or (t, t, t, t))]})
+        self.builder(part).add(_slab, (x0, y0, x1, y1, b, tops or (t, t, t, t)), mat, Matrix.Identity(4),
+                               sharp_angle=20)
+
+    def lathe(self, part, mat, prof, at, n=24, rot=None):
+        M = Matrix.Translation(at) @ (rot or Matrix.Identity(4)) @ L.PROTO_TO_BL
+        self.builder(part).add(L._lathe, (prof, n), mat, M)
+
+    def build(self, coll):
+        return {k: b.build(k, coll) for k, b in self.parts.items()}
+
+
+def cells_without(outer, holes):
+    xs = sorted({outer.x0, outer.x1, *[c for h in holes for c in (h.x0, h.x1) if outer.x0 < c < outer.x1]})
+    ys = sorted({outer.y0, outer.y1, *[c for h in holes for c in (h.y0, h.y1) if outer.y0 < c < outer.y1]})
+    out = []
+    for xa, xb in zip(xs, xs[1:]):
+        for ya, yb in zip(ys, ys[1:]):
+            if not any(h.contains((xa + xb) / 2, (ya + yb) / 2) for h in holes):
+                out.append((xa, ya, xb, yb))
+    return out
+
+
+def surface_height(rects, x, y, kinds=("tower", "deck", "pit", "ground")):
+    level = {"tower": H["tower"], "deck": H["deck"], "catwalk": H["catwalk"], "pit": H["pit"], "ground": 0.0}
+    for k in kinds:
+        for r in rects:
+            if r.kind == k and r.contains(x, y, 0.01):
+                return level[k]
+    return None
+
+
+WEB_ZONES = []
+
+
+def add_zone(coll, name, x0, y0, x1, y1, z0, z1):
+    WEB_ZONES.append({"name": name, "min": [x0 - W / 2, z0, y0 - D / 2], "max": [x1 - W / 2, z1, y1 - D / 2]})
+    e = bpy.data.objects.new(f"Zone_{name}", None)
+    e.empty_display_type = "CUBE"
+    e.location = bl((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    e.scale = ((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)
+    coll.objects.link(e)
+    return e
+
+
+def main():
+    global W, D
+    sc = L.reset_scene()
+    rects, marks, ground = parse_plan()
+    W, D = ground.w, ground.h
+    by = lambda k: [r for r in rects if r.kind == k]  # noqa: E731
+    for r in by("catwalk"):            # a big square of catwalk colour is a tower; thin bands are catwalks/bridges
+        if abs(r.w - r.h) < 0.5 and r.w > 6:
+            r.kind = "tower"
+
+    m = L.material
+    mat = {
+        "floor": m("M_Grey_Floor", 0x8A8296, rough=0.85), "pit": m("M_Grey_Pit", 0x3A4A6C, rough=0.85),
+        "cover": m("M_Grey_Cover", 0x6F6690, rough=0.8), "wall": m("M_Grey_Wall", 0x4A4060, rough=0.9),
+        "ramp": m("M_Grey_Ramp", 0xA49ABD, rough=0.8), "catwalk": m("M_Grey_Catwalk", 0xB8AFD0, rough=0.7, metal=0.2),
+        "deck": m("M_Grey_Deck", 0xD9CFB8, rough=0.8), "bunker": m("M_Grey_Bunker", 0xF2E6CC, rough=0.7),
+        "metal": m("M_Grey_Metal", 0x8D93A0, rough=0.35, metal=0.8),
+        "ember": m("M_Team_Ember", 0xE8642A, emissive=1.5), "tide": m("M_Team_Tide", 0x2F7FD6, emissive=1.5),
+        "lift": m("M_Lift", 0x3FF6FF, emissive=2.5),
+        "dish": m("M_Prop_Dish", 0xEEE3CC, rough=0.4, metal=0.1), "solar": m("M_Prop_Solar", 0x1D2A44, rough=0.2, metal=0.6),
+        "water": m("M_Water_Coolant", 0x3FD8FF, rough=0.05, metal=0.0, alpha=0.45),
+        "window": m("M_Glass_Window", 0x9FE8FF, rough=0.05, metal=0.2, alpha=0.18),
+        "ceiling": m("M_Grey_Ceiling", 0x5A5270, rough=0.9),
+    }
+    lv = Level()
+    notes = []
+
+    # ---- ramps: which surfaces each end joins
+    ramps = []
+    for r in by("ramp"):
+        ux, uy = r.uphill or (0, 0)
+        if ux:
+            hi_pt = (r.x1 + 0.5 if ux > 0 else r.x0 - 0.5, r.cy)
+            lo_pt = (r.x0 - 0.5 if ux > 0 else r.x1 + 0.5, r.cy)
+        else:
+            hi_pt = (r.cx, r.y1 + 0.5 if uy > 0 else r.y0 - 0.5)
+            lo_pt = (r.cx, r.y0 - 0.5 if uy > 0 else r.y1 + 0.5)
+        hi = surface_height(rects, *hi_pt) or 0.0
+        lo = surface_height(rects, *lo_pt) or 0.0
+        if hi == lo == 0.0:
+            # a ramp up to nothing: it climbs to the nearest catwalk within 8 m, joined by a short bridge
+            for c in by("catwalk"):
+                if ux == 0:
+                    near = c.x0 <= r.x1 + 0.5 and c.x1 >= r.x0 - 0.5
+                    end = r.y1 if uy > 0 else r.y0
+                    gap = (c.y0 - end) if uy > 0 else (end - c.y1)
+                    if near and -0.1 <= gap <= 8:
+                        far = c.y1 if uy > 0 else c.y0
+                        lv.slab("Catwalks-col", mat["catwalk"], r.x0, min(end, far), r.x1, max(end, far),
+                                H["catwalk"] - 0.3, H["catwalk"])
+                        hi = H["catwalk"]; notes.append(f"ramp at {r.cx:.0f},{r.cy:.0f} m bridged to a catwalk")
+                        break
+                else:
+                    near = c.y0 <= r.y1 + 0.5 and c.y1 >= r.y0 - 0.5
+                    end = r.x1 if ux > 0 else r.x0
+                    gap = (c.x0 - end) if ux > 0 else (end - c.x1)
+                    if near and -0.1 <= gap <= 8:
+                        far = c.x1 if ux > 0 else c.x0
+                        lv.slab("Catwalks-col", mat["catwalk"], min(end, far), r.y0, max(end, far), r.y1,
+                                H["catwalk"] - 0.3, H["catwalk"])
+                        hi = H["catwalk"]; notes.append(f"ramp at {r.cx:.0f},{r.cy:.0f} m bridged to a catwalk")
+                        break
+        elif hi == lo:
+            lo = 0.0
+        ramps.append((r, lo, hi, ux, uy))
+
+    # ---- floor with holes for pits and ramps that dig down into them
+    holes = by("pit") + [r for r, lo, hi, *_ in ramps if min(lo, hi) < 0]
+    for c in cells_without(ground, holes):
+        lv.slab("Floor-col", mat["floor"], *c, H["pit"] - 0.5, 0.0)
+    for p in by("pit"):
+        lv.slab("Pit-col", mat["pit"], p.x0, p.y0, p.x1, p.y1, H["pit"] - 0.5, H["pit"])
+    for r, lo, hi, ux, uy in ramps:
+        tops = {(1, 0): (lo, hi, hi, lo), (-1, 0): (hi, lo, lo, hi), (0, 1): (lo, lo, hi, hi),
+                (0, -1): (hi, hi, lo, lo)}.get((ux, uy), (lo,) * 4)
+        lv.slab("Ramps-col", mat["ramp"], r.x0, r.y0, r.x1, r.y1, min(lo, hi, 0) - 0.5, 0, tops)
+    # perimeter wall just outside the play space
+    t = 1.0
+    for x0, y0, x1, y1 in ((-t, -t, W + t, 0), (-t, D, W + t, D + t), (-t, 0, 0, D), (W, 0, W + t, D)):
+        lv.slab("Walls-col", mat["wall"], x0, y0, x1, y1, H["pit"] - 0.5, H["wall"])
+
+    # ---- decks, towers, bunkers
+    for r in by("deck"):
+        lv.slab("Decks-col", mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+    for r in by("tower"):
+        lv.slab("Tower-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
+    for r in by("bunker"):
+        if CFG.get("solid_bunker"):
+            base = surface_height(rects, r.cx, r.cy, ("pit", "ground")) or 0.0
+            lv.slab("Pump-col", mat["bunker"], r.x0, r.y0, r.x1, r.y1, base, CFG["solid_bunker"])
+            for i in range(3):     # pipe rings so the landmark reads as machinery
+                k = 0.6 + i * 1.1
+                lv.slab("Pump-col", mat["metal"], r.x0 - 0.15, r.y0 - 0.15, r.x1 + 0.15, r.y1 + 0.15, k, k + 0.3)
+            lv.lathe("Pump", mat["lift"], [(0, 0), (0.6, 0), (0.6, 0.25), (0, 0.25)], bl(r.cx, r.cy, CFG["solid_bunker"]))
+            continue
+        t, b, th = H["roof"], H["deck"], 0.4
+        east = r.x1 > W / 2
+        door_x = r.x0 if east else r.x1
+        cx, cy = r.cx, r.cy
+        lv.slab("Bunkers-col", mat["bunker"], r.x0, r.y0, r.x1, r.y0 + th, b, t)
+        lv.slab("Bunkers-col", mat["bunker"], r.x0, r.y1 - th, r.x1, r.y1, b, t)
+        back = r.x1 - th if east else r.x0
+        lv.slab("Bunkers-col", mat["bunker"], back, r.y0, back + th, r.y1, b, t)
+        fx = door_x if east else door_x - th
+        lv.slab("Bunkers-col", mat["bunker"], fx, r.y0, fx + th, cy - 1.4, b, t)
+        lv.slab("Bunkers-col", mat["bunker"], fx, cy + 1.4, fx + th, r.y1, b, t)
+        lv.slab("Bunkers-col", mat["bunker"], fx, cy - 1.4, fx + th, cy + 1.4, b + 2.6, t)
+        hole = R("hole", cx - 1.1, cy - 1.1, cx + 1.1, cy + 1.1)
+        for c in cells_without(R("roof", r.x0, r.y0, r.x1, r.y1), [hole]):
+            lv.slab("Bunkers-col", mat["bunker"], *c, t - 0.35, t)
+        for (x0, y0, x1, y1) in ((r.x0, r.y0, r.x1, r.y0 + 0.25), (r.x0, r.y1 - 0.25, r.x1, r.y1),
+                                 (back, r.y0, back + th, r.y1)):
+            lv.slab("Bunkers-col", mat["bunker"], x0, y0, x1, y1, t, t + 1.0)
+
+    # ---- catwalks and bridges
+    for r in by("catwalk"):
+        t = H["catwalk"]
+        lv.slab("Catwalks-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, t - 0.3, t)
+        along_x = r.w > r.h
+        if t > 0.5:
+            n = max(2, int((r.w if along_x else r.h) / 6) + 1)
+            for i in range(n):
+                f = i / (n - 1)
+                for side in (0, 1):
+                    if along_x:
+                        x = r.x0 + 0.3 + f * (r.w - 0.6); y = r.y0 + 0.3 if side == 0 else r.y1 - 0.3
+                    else:
+                        y = r.y0 + 0.3 + f * (r.h - 0.6); x = r.x0 + 0.3 if side == 0 else r.x1 - 0.3
+                    base = surface_height(rects, x, y, ("pit", "ground")) or 0.0
+                    lv.slab("CatwalkPosts-col", mat["metal"], x - 0.12, y - 0.12, x + 0.12, y + 0.12, base, t - 0.3)
+        # thin rails on long edges, with gaps where another catwalk joins
+        def rail_x(y, x0, x1):
+            gaps = sorted((b.x0, b.x1) for b in by("catwalk") + by("ramp")
+                          if b is not r and b.x0 < x1 and b.x1 > x0 and b.y0 - 0.1 <= y <= b.y1 + 0.1)
+            xa = x0
+            for g0, g1 in gaps + [(x1, x1)]:
+                lv.slab("Rails", mat["metal"], xa, y - 0.04, max(xa, g0), y + 0.04, t + 0.95, t + 1.0)
+                xa = max(xa, g1)
+
+        def rail_y(x, y0, y1):
+            gaps = sorted((b.y0, b.y1) for b in by("catwalk") + by("ramp")
+                          if b is not r and b.y0 < y1 and b.y1 > y0 and b.x0 - 0.1 <= x <= b.x1 + 0.1)
+            ya = y0
+            for g0, g1 in gaps + [(y1, y1)]:
+                lv.slab("Rails", mat["metal"], x - 0.04, ya, x + 0.04, max(ya, g0), t + 0.95, t + 1.0)
+                ya = max(ya, g1)
+        if along_x:
+            for yy in (r.y0 + 0.05, r.y1 - 0.05):
+                if 0.3 < yy < D - 0.3:
+                    rail_x(yy, r.x0, r.x1)
+        else:
+            for xx in (r.x0 + 0.05, r.x1 - 0.05):
+                if 0.3 < xx < W - 0.3:
+                    rail_y(xx, r.y0, r.y1)
+
+    # ---- cover, walls, trims
+    for r in by("cover"):
+        on = surface_height(rects, r.cx, r.cy) or 0.0
+        if CFG.get("tall_crates") and abs(r.w - r.h) < 0.1 and r.w > 2.2 and on == 0:
+            lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["tall_crate"])
+            toward = 1 if r.cx < W / 2 else -1                     # 1 m step faces the middle
+            sx0 = r.x1 if toward > 0 else r.x0 - 1.2
+            lv.slab("Cover-col", mat["cover"], sx0, r.y0 + 0.4, sx0 + 1.2, r.y1 - 0.4, 0, H["step"])
+            continue
+        lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, min(on, 0) if on < 0 else on, on + H["cover"])
+    for r in by("wall"):
+        full = min(r.w, r.h) < 1.0 or max(r.w, r.h) > 4.0
+        lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"] if full else H["pillar"])
+    for r in by("trim_ember") + by("trim_tide"):
+        mt = mat["ember"] if r.kind == "trim_ember" else mat["tide"]
+        lv.slab("TeamTrim", mt, r.x0, r.y0, r.x1, r.y1, H["deck"] - 0.6, H["deck"] + 0.02)
+
+    # ---- per-map dressing
+    if CFG.get("props") == "canyon":       # Relay callouts: Dish (north), Solar (south)
+        lv.lathe("Prop_Dish", mat["dish"], [(0, 0), (1.5, 0.25), (3.0, 1.0), (2.9, 1.08), (1.4, 0.38), (0, 0.12)],
+                 bl(W / 2, -0.6, 11.0), rot=Matrix.Rotation(-0.6, 4, "X"))
+        lv.slab("Prop_Dish", mat["metal"], W / 2 - 0.3, -0.8, W / 2 + 0.3, -0.2, H["wall"], 11.2)
+        for i in range(6):
+            x0 = W / 2 - 6 + i * 2.1
+            lv.slab("Prop_Solar", mat["solar"], x0, D + 0.2, x0 + 1.9, D + 1.6, H["wall"] + 0.3, H["wall"] + 0.4,
+                    tops=(H["wall"] + 0.9, H["wall"] + 0.9, H["wall"] + 0.3, H["wall"] + 0.3))
+    if CFG.get("water") is not None:
+        for p in by("pit"):
+            lv.slab("Water", mat["water"], p.x0, p.y0, p.x1, p.y1, CFG["water"] - 0.02, CFG["water"])
+    if CFG.get("ceiling"):
+        top = CFG["ceiling"]
+        pits = by("pit")
+        for c in cells_without(R("c", -1, -1, W + 1, D + 1), pits if CFG.get("glass_over_pit") else []):
+            lv.slab("Ceiling-col", mat["ceiling"], *c, top, top + 0.5)
+        for p in pits:
+            lv.slab("AtriumGlass-col", mat["window"], p.x0, p.y0, p.x1, p.y1, top + 0.2, top + 0.3)
+            for i in range(1, 4):   # window mullions
+                x = p.x0 + p.w * i / 4
+                lv.slab("Ceiling-col", mat["ceiling"], x - 0.15, p.y0, x + 0.15, p.y1, top, top + 0.5)
+
+    # ---- gameplay markers
+    coll = L.new_collection(CFG["title"])
+    mk = L.new_collection("Markers")
+    counts = {}
+    web = {"name": NAME, "title": CFG["title"], "size": [W, D], "wall": H["wall"], "ceiling": CFG.get("ceiling"),
+           "water": CFG.get("water"), "markers": [], "zones": []}
+
+    def in_kind(k, x, y):
+        return any(r.kind == k and r.contains(x, y) for r in rects)
+    for kind, sub, x, y in marks:
+        push = None
+        if kind == "Lift":
+            cw = next((r for r in by("catwalk") if r.contains(x, y)), None)
+            if cw:   # a pad drawn on a catwalk becomes a jump pad below it, just clear of the catwalk edge
+                if cw.w > cw.h:
+                    y = cw.y1 + 1.4 if cw.cy <= D / 2 else cw.y0 - 1.4
+                    push = [0, -1 if y > cw.cy else 1]
+                else:
+                    x = cw.x1 + 1.4 if cw.cx < W / 2 else cw.x0 - 1.4
+                    push = [-1 if x > cw.cx else 1, 0]
+                kind = "JumpPad"
+            z = surface_height(rects, x, y) or 0.0
+        elif in_kind("tower", x, y) or in_kind("deck", x, y):
+            z = surface_height(rects, x, y)
+        elif in_kind("pit", x, y):
+            z = H["pit"]
+        elif sub == "Marksman" and in_kind("catwalk", x, y):
+            z = H["catwalk"]
+        else:
+            z = surface_height(rects, x, y) or 0.0
+        web["markers"].append({"kind": kind, "sub": sub, "x": round(x - W / 2, 3), "y": round(z, 3),
+                               "z": round(y - D / 2, 3), "push": push})
+        key = f"{kind}_{sub}" if sub else kind
+        counts[key] = counts.get(key, 0) + 1
+        e = bpy.data.objects.new(f"{key}_{counts[key]:02d}", None)
+        e.empty_display_type = "SINGLE_ARROW" if kind == "Spawn" else "SPHERE"
+        e.empty_display_size = 0.6
+        e.location = bl(x, y, z)
+        if kind == "Spawn":
+            d = Vector((W / 2 - x, -(D / 2 - y)))
+            e.rotation_euler = (0, 0, math.atan2(-d.x, d.y))   # local +Y (Godot -Z forward) faces the centre
+        mk.objects.link(e)
+        if kind in ("Lift", "JumpPad"):
+            lv.lathe("Lifts", mat["lift"], [(0, 0), (0.9, 0), (0.9, 0.06), (0, 0.06)], bl(x, y, z), n=20)
+        if kind == "Pickup":
+            lv.slab("PickupPads", mat["metal"], x - 0.5, y - 0.5, x + 0.5, y + 0.5, z, z + 0.08)
+    for k, zname in CFG.get("zones", {}).items():
+        for r in by(k):
+            if k == "pit":
+                z0, z1 = H["pit"], (CFG.get("water") if zname == "Water" else CFG.get("ceiling", H["wall"]))
+                add_zone(mk, zname, r.x0, r.y0, r.x1, r.y1, z0, z1)
+            else:
+                add_zone(mk, zname, r.x0 - 3, r.y0 - 3, r.x1 + 3, r.y1 + 3, H["pit"], CFG.get("solid_bunker", 4) + 3)
+
+    web["zones"] = WEB_ZONES
+    web["cols"] = lv.cols
+    os.makedirs(os.path.join(ROOT, "export", "web"), exist_ok=True)
+    with open(os.path.join(ROOT, "export", "web", f"{NAME}_level.json"), "w") as fh:
+        json.dump(web, fh, separators=(",", ":"))
+
+    objs = lv.build(coll)
+    stats = {"size_m": [round(W, 1), round(D, 1)], "tris": {k: L.tri_count(o) for k, o in objs.items()},
+             "markers": counts, "notes": notes}
+    print("MAP_STATS", json.dumps(stats))
+    with open(os.path.join(ROOT, "export", f"{NAME}_stats.json"), "w") as fh:
+        json.dump(stats, fh, indent=2)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in list(coll.objects) + list(mk.objects):
+        o.select_set(True)
+    out = os.path.join(ROOT, "export", "godot", "maps", f"{NAME}_blockout.glb")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True, export_yup=True)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "source", f"{NAME}_blockout.blend"))
+    if "norender" not in ARGS:
+        render_views(sc, mk, objs)
+
+
+def render_views(sc, mk, objs):
+    L.setup_render(sc, 1800, 1220, bg=0x9A7FA8 if NAME == "relay" else (0x1A1830 if NAME == "spindle" else 0xA8B8C8))
+    sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
+    sun = bpy.data.lights.new("Sun", "SUN")
+    sun.energy = 4.5 if NAME != "spindle" else 2.0
+    sun.color = L.hex_rgb({"relay": 0xFFD7B0, "spindle": 0xDDE8FF, "cistern": 0xE8F4FF}[NAME])
+    sun.angle = math.radians(3)
+    so = bpy.data.objects.new("Sun", sun)
+    sc.collection.objects.link(so)
+    so.rotation_euler = (math.radians(55), 0, math.radians(-125))
+    if NAME == "spindle":        # interior lights so the station reads with the ceiling on
+        for x in (-20, 0, 20):
+            for y in (-10, 10):
+                p = bpy.data.lights.new("Lamp", "POINT"); p.energy = 1200; p.use_shadow = False; p.color = L.hex_rgb(0xCFE6FF)
+                po = bpy.data.objects.new("Lamp", p); sc.collection.objects.link(po); po.location = (x, y, 6.5)
+
+    src = os.path.join(ROOT, "blender", "source", "spaceman_mk2.blend")
+    with bpy.data.libraries.load(src, link=False) as (fr, to):
+        to.objects = [n for n in fr.objects if n in ("Mk2_Body", "Helmet_Slot")]
+    body = next(o for o in to.objects if o.name.startswith("Mk2_Body"))
+    helm = next(o for o in to.objects if o.name.startswith("Helmet_Slot"))
+    team_mats = {"Ember": L.material("M_Team_EmberSuit", 0xE8642A, rough=0.45),
+                 "Tide": L.material("M_Team_TideSuit", 0x2F7FD6, rough=0.45)}
+    figs = L.new_collection("Figures")
+    for e in mk.objects:
+        if e.name.startswith("Spawn_") and e.name.endswith(("_01", "_03", "_05", "_07")):
+            team = e.name.split("_")[1]
+            for src_ob in (body, helm):
+                o = src_ob.copy(); o.data = src_ob.data.copy(); o.modifiers.clear(); o.parent = None
+                o.hide_render = False
+                for i, sl in enumerate(o.material_slots):
+                    if sl.material and sl.material.name.startswith("M_Team"):
+                        o.data.materials[i] = team_mats[team]
+                base = Matrix.Translation(e.location) @ Matrix.Rotation(e.rotation_euler.z + math.pi, 4, "Z")
+                o.matrix_world = base @ (src_ob.matrix_world if src_ob is helm else Matrix.Identity(4))
+                figs.objects.link(o)
+
+    roof = [o for k, o in objs.items() if k in ("Ceiling-col", "AtriumGlass-col")]
+    for o in roof:
+        o.hide_render = True
+    cam = L.camera("Top", (0, 0, 80), (0, 0, 0), ortho=max(W, D * 1800 / 1220) + 4)
+    cam.rotation_euler = (0, 0, 0)
+    L.render(os.path.join(ROOT, "renders", f"{NAME}_top.png"))
+    cam.data.type = "PERSP"; cam.data.lens = 24
+    cam.location = (-0.65 * W, -0.8 * D, 0.46 * W); L.look_at(cam, (0, 0, 0))
+    L.render(os.path.join(ROOT, "renders", f"{NAME}_aerial.png"))
+    for o in roof:
+        o.hide_render = False
+    views = {
+        "relay": [("ember_deck", (-25.0, 6.5, 4.7), (0, 0, 2.2)), ("dish_pit", (-6.0, 19.5, 1.65), (2.0, 15.5, -0.6))],
+        "spindle": [("dock", (-W / 2 + 3, 0.5, 2.7), (0, 0, 0.0)), ("atrium", (-3, 11.0, 4.4), (1.0, 0, -1.5))],
+        "cistern": [("intake", (-W / 2 + 4, 1.0, 4.7), (0, 0, 0.5)), ("channel", (-5.0, -8.0, 1.6), (0, 3.0, -0.8))],
+    }[NAME]
+    cam.data.lens = 22
+    for tag, loc, tgt in views:
+        cam.location = loc; L.look_at(cam, tgt)
+        L.render(os.path.join(ROOT, "renders", f"{NAME}_{tag}.png"))
+
+
+main()

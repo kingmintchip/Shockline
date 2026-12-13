@@ -1,0 +1,38 @@
+{
+  "pistol": {
+    "tris": 1208,
+    "length_m": 0.276
+  },
+  "arc": {
+    "tris": 1924,
+    "length_m": 0.698
+  },
+  "marksman": {
+    "tris": 2284,
+    "length_m": 1.08
+  },
+  "scatter": {
+    "tris": 1160,
+    "length_m": 0.743
+  },
+  "rail": {
+    "tris": 1256,
+    "length_m": 1.25
+  },
+  "orb": {
+    "tris": 2620,
+    "length_m": 0.531
+  },
+  "grenade_pulse": {
+    "tris": 916,
+    "length_m": 0.132
+  },
+  "grenade_frag": {
+    "tris": 852,
+    "length_m": 0.114
+  },
+  "carbine": {
+    "tris": 2000,
+    "length_m": 0.908
+  }
+}

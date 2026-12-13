@@ -61,155 +61,109 @@ export function makeSky(radius = 300) {
   return new THREE.Mesh(geo, mat);
 }
 
+// Weapon pickups and their respawn times (seconds). Power weapons wait longer.
+const PICKUP = {
+  Rail: ['weapon', 'rail', 60], Scatter: ['weapon', 'scatter', 45], Orb: ['weapon', 'orb', 60], Marksman: ['weapon', 'marksman', 40],
+  Arc: ['weapon', 'arc', 30], Carbine: ['weapon', 'carbine', 25], Health: ['health', null, 30], Grenades: ['grenade', null, 20],
+};
+// Per-map light and sky. Spindle is a roofed station, so it gets interior lamps.
+const LOOK = {
+  relay: { hemi: 1.3, sun: 2.6, fog: [0x6a3a6e, 45, 160], lamps: [] },
+  spindle: { hemi: 1.0, sun: 1.6, fog: [0x2a2440, 40, 140], lamps: [[-20, -9], [0, -9], [20, -9], [-20, 9], [0, 9], [20, 9]] },
+  cistern: { hemi: 1.45, sun: 2.4, fog: [0x7a6a8a, 45, 160], lamps: [] },
+};
+
 export class World {
-  constructor(scene) {
+  // level: the JSON written by blender/scripts/build_map.py, visual: Object3D from the map's .glb
+  constructor(scene, level, visual) {
     this.scene = scene;
-    this.boxes = [];
-    this.spawns = [];
-    this.pickupSpots = [];
+    this.name = level.name; this.title = level.title;
+    this.size = level.size; this.look = LOOK[level.name] || LOOK.relay;
+    this.boxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
     this._q = [];
-    this.mats = {
-      floor: new THREE.MeshStandardMaterial({ map: panelTexture('#3b3550', '#241f33', { div: 2 }), roughness: 0.85, metalness: 0.1 }),
-      wall: new THREE.MeshStandardMaterial({ map: panelTexture('#e8dcc4', '#b8a888', { div: 1, stripe: '#d9773a' }), roughness: 0.6, metalness: 0.05 }),
-      panel: new THREE.MeshStandardMaterial({ map: panelTexture('#d9cfb8', '#a99b80', { div: 2 }), roughness: 0.55, metalness: 0.1 }),
-      chrome: new THREE.MeshStandardMaterial({ color: 0xcfd6e0, roughness: 0.18, metalness: 0.95 }),
-      orange: new THREE.MeshStandardMaterial({ map: panelTexture('#d9773a', '#9c4f22', { div: 1 }), roughness: 0.5, metalness: 0.2 }),
-      teal: new THREE.MeshStandardMaterial({ map: panelTexture('#2a9d9a', '#1b6664', { div: 1 }), roughness: 0.5, metalness: 0.2 }),
-      crate: new THREE.MeshStandardMaterial({ map: panelTexture('#5a5f6e', '#30333d', { div: 2, stripe: '#e0b030' }), roughness: 0.7, metalness: 0.3 }),
-      ramp: new THREE.MeshStandardMaterial({ map: panelTexture('#8a7f9e', '#5a5070', { div: 4 }), roughness: 0.8, metalness: 0.1 }),
-      neonPink: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3fb4, emissiveIntensity: 2.2 }),
-      neonCyan: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x3ff6ff, emissiveIntensity: 2.2 }),
-      neonOrange: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff8a2a, emissiveIntensity: 2.2 }),
-    };
-    this.build();
+    this.root = new THREE.Group(); scene.add(this.root);
+    this.dressVisual(visual);
+    this.root.add(visual);
+    for (const c of level.cols) this.addSlab(c);
+    for (const m of level.markers) {
+      const pos = new THREE.Vector3(m.x, m.y, m.z);
+      if (m.kind === 'Spawn') this.spawns.push({ pos, yaw: Math.atan2(m.x, m.z), team: m.sub });
+      else if (m.kind === 'Pickup' && PICKUP[m.sub]) {
+        const [kind, weapon, respawn] = PICKUP[m.sub];
+        this.pickupSpots.push({ kind, weapon, pos, respawn });
+      } else if (m.kind === 'Lift' || m.kind === 'JumpPad') this.pads.push({ kind: m.kind, pos, push: m.push });
+    }
+    for (const [x, z] of this.look.lamps) {
+      const l = new THREE.PointLight(0xcfe6ff, 40, 30, 1.6); l.position.set(x, (level.ceiling || 7) - 0.6, z); this.root.add(l);
+    }
     this.buildNav();
   }
 
-  addBox(cx, y0, cz, w, h, d, mat, opts = {}) {
-    if (opts.collide !== false) {
-      this.boxes.push(new THREE.Box3(new THREE.Vector3(cx - w / 2, y0, cz - d / 2), new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2)));
+  dispose() { this.scene.remove(this.root); }
+
+  // Grey Blender materials get a tiled panel texture; UVs are box-projected in metres.
+  dressVisual(root) {
+    const tex = panelTexture('#ffffff', '#8c8c96', { div: 2, noise: 14 });
+    const done = new Map();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const name = o.material.name || '';
+      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
+      o.receiveShadow = true;
+      if (/Grey|Prop/.test(name)) {
+        if (!done.has(o.material)) { const m = o.material.clone(); m.map = tex; done.set(o.material, m); }
+        o.material = done.get(o.material);
+        const g = o.geometry;
+        if (!g.attributes.uv) {
+          const P = g.attributes.position.array, N = g.attributes.normal.array, uv = new Float32Array((P.length / 3) * 2);
+          for (let i = 0, j = 0; i < P.length; i += 3, j += 2) {
+            const ax = Math.abs(N[i]), ay = Math.abs(N[i + 1]), az = Math.abs(N[i + 2]);
+            if (ay >= ax && ay >= az) { uv[j] = P[i] / TEX; uv[j + 1] = P[i + 2] / TEX; }
+            else if (ax >= az) { uv[j] = P[i + 2] / TEX; uv[j + 1] = P[i + 1] / TEX; }
+            else { uv[j] = P[i] / TEX; uv[j + 1] = P[i + 1] / TEX; }
+          }
+          g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        }
+      }
+    });
+  }
+
+  // A collision slab: flat ones become one box, sloped ones (ramps) become 0.2 m stairs, like the old arena.
+  addSlab(c) {
+    const [t0, t1, t2, t3] = c.tops; // corners (x0,z0) (x1,z0) (x1,z1) (x0,z1)
+    const hi = Math.max(t0, t1, t2, t3), lo = Math.min(t0, t1, t2, t3);
+    if (hi - lo < 0.01) {
+      this.boxes.push(new THREE.Box3(new THREE.Vector3(c.x0, c.b, c.z0), new THREE.Vector3(c.x1, hi, c.z1)));
+      return;
     }
-    if (!mat) return null;
-    const geo = new THREE.BoxGeometry(w, h, d);
-    scaleBoxUVs(geo, w, h, d);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(cx, y0 + h / 2, cz);
-    m.castShadow = opts.shadow !== false; m.receiveShadow = true;
-    this.scene.add(m);
-    return m;
-  }
-
-  neon(cx, y, cz, w, d, mat) { // thin glowing strip, no collision
-    this.addBox(cx, y, cz, w, 0.08, d, mat, { collide: false, shadow: false });
-  }
-
-  // Ramp along one axis: bottom at `from`, top at `to`. Visual wedge + invisible stair colliders.
-  addRamp(axis, from, to, across, width, y0, y1, mat) {
-    const L = Math.abs(to - from), rise = y1 - y0, s = Math.sign(to - from);
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0); shape.lineTo(L, 0); shape.lineTo(L, rise); shape.lineTo(0, 0);
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
-    geo.translate(-L / 2, 0, -width / 2);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / TEX, uv.getY(i) / TEX);
-    const mesh = new THREE.Mesh(geo, mat);
-    const dx = axis === 'x' ? s : 0, dz = axis === 'z' ? s : 0;
-    mesh.rotation.y = Math.atan2(-dz, dx);
-    const mid = (from + to) / 2;
-    mesh.position.set(axis === 'x' ? mid : across, y0, axis === 'z' ? mid : across);
-    mesh.castShadow = true; mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    const n = Math.ceil(rise / 0.2);
-    for (let k = 1; k <= n; k++) {
-      const a0 = from + (s * L * (k - 1)) / n, a1 = from + (s * L * k) / n;
-      const lo = Math.min(a0, a1), hi = Math.max(a0, a1), top = y0 + (rise * (k - 0.5)) / n;
-      const min = axis === 'x' ? new THREE.Vector3(lo, y0, across - width / 2) : new THREE.Vector3(across - width / 2, y0, lo);
-      const max = axis === 'x' ? new THREE.Vector3(hi, top, across + width / 2) : new THREE.Vector3(across + width / 2, top, hi);
+    const alongX = Math.abs(t1 - t0) > 0.01;
+    const a0 = alongX ? c.x0 : c.z0, a1 = alongX ? c.x1 : c.z1;
+    const h0 = alongX ? t0 : t0, h1 = alongX ? t1 : t3; // height at a0 and at a1
+    const n = Math.max(1, Math.ceil((hi - lo) / 0.2));
+    for (let k = 0; k < n; k++) {
+      const s0 = a0 + ((a1 - a0) * k) / n, s1 = a0 + ((a1 - a0) * (k + 1)) / n;
+      const top = h0 + ((h1 - h0) * (k + 0.5)) / n;
+      const min = alongX ? new THREE.Vector3(s0, c.b, c.z0) : new THREE.Vector3(c.x0, c.b, s0);
+      const max = alongX ? new THREE.Vector3(s1, top, c.z1) : new THREE.Vector3(c.x1, top, s1);
       this.boxes.push(new THREE.Box3(min, max));
     }
   }
 
-  build() {
-    const M = this.mats;
-    // floor + outer walls
-    this.addBox(0, -1, 0, 74, 1, 50, M.floor, { shadow: false });
-    this.addBox(0, 0, -24.5, 74, 9, 1, M.wall);
-    this.addBox(0, 0, 24.5, 74, 9, 1, M.wall);
-    this.addBox(-36.5, 0, 0, 1, 9, 50, M.wall);
-    this.addBox(36.5, 0, 0, 1, 9, 50, M.wall);
-    // neon strip along the top of the long walls
-    this.neon(0, 8.2, -23.95, 72, 0.12, M.neonPink);
-    this.neon(0, 8.2, 23.95, 72, 0.12, M.neonPink);
-
-    // ---- center: raised platform with two ramps, rail gun on top
-    this.addBox(0, 0, 0, 8, 2.5, 8, M.panel);
-    this.addBox(0, 2.5, 0, 8.2, 0.12, 8.2, M.chrome, { collide: false });
-    this.addRamp('z', -12, -4, 0, 3, 0, 2.5, M.ramp);
-    this.addRamp('z', 12, 4, 0, 3, 0, 2.5, M.ramp);
-    this.addBox(-3.7, 2.5, 0, 0.5, 1.0, 4, M.chrome);
-    this.addBox(3.7, 2.5, 0, 0.5, 1.0, 4, M.chrome);
-    this.neon(-3.7, 3.5, 0, 0.52, 4, M.neonCyan);
-    this.neon(3.7, 3.5, 0, 0.52, 4, M.neonCyan);
-    // halo ring of light at the base of the centre (decorative)
-    this.neon(0, 0.02, -4.1, 8, 0.15, M.neonCyan);
-    this.neon(0, 0.02, 4.1, 8, 0.15, M.neonCyan);
-
-    // side lanes: walls with a doorway
-    for (const sz of [-1, 1]) {
-      this.addBox(-5.25, 0, sz * 15, 7.5, 2.2, 0.8, M.panel);
-      this.addBox(5.25, 0, sz * 15, 7.5, 2.2, 0.8, M.panel);
-      this.neon(-5.25, 2.2, sz * 15, 7.5, 0.82, M.neonOrange);
-      this.neon(5.25, 2.2, sz * 15, 7.5, 0.82, M.neonOrange);
-      // small cover blocks in the side lanes
-      this.addBox(-6, 0, sz * 20, 1.6, 1.3, 1.6, M.crate);
-      this.addBox(6, 0, sz * 20, 1.6, 1.3, 1.6, M.crate);
+  inZone(name, p) {
+    for (const z of this.zones) {
+      if (z.name === name && p.x > z.min[0] && p.x < z.max[0] && p.y > z.min[1] - 0.2 && p.y < z.max[1] && p.z > z.min[2] && p.z < z.max[2]) return true;
     }
+    return false;
+  }
+  gravityScale(p) { return this.inZone('LowGravity', p) ? 0.38 : 1; }
+  inWater(p) { return this.inZone('Water', p); }
 
-    // ---- mirrored bases
-    for (const s of [-1, 1]) {
-      const trim = s < 0 ? M.orange : M.teal;
-      const glow = s < 0 ? M.neonOrange : M.neonCyan;
-      // deck
-      this.addBox(s * 29, 0, 0, 14, 3, 20, M.panel);
-      this.addBox(s * 22.1, 0, 0, 0.3, 3, 20, trim, { collide: false });
-      this.neon(s * 22.05, 2.9, 0, 0.32, 20, glow);
-      // bunker on deck
-      this.addBox(s * 33, 3, 0, 6, 3.5, 8, trim);
-      this.addBox(s * 33, 6.5, 0, 6.4, 0.25, 8.4, M.chrome, { collide: false });
-      // deck lip cover
-      this.addBox(s * 22.6, 3, 0, 0.6, 1.1, 6, M.chrome);
-      // ramps up to the deck
-      this.addRamp('x', s * 14, s * 22, -8.5, 3, 0, 3, M.ramp);
-      this.addRamp('x', s * 14, s * 22, 8.5, 3, 0, 3, M.ramp);
-      // mid cover wall (jumpable)
-      this.addBox(s * 16, 0, 0, 0.8, 1.3, 6, M.chrome);
-      // pillars
-      for (const pz of [-6, 6]) {
-        this.addBox(s * 10, 0, pz, 2, 6, 2, trim);
-        this.neon(s * 10, 6, pz, 2.02, 2.02, glow);
-      }
-      // crate stairs to the deck from the corners
-      for (const sz of [-1, 1]) {
-        this.addBox(s * 25, 0, sz * 14.5, 2, 1.2, 2, M.crate);
-        this.addBox(s * 27, 0, sz * 11.25, 2, 2.4, 2.5, M.crate);
-        this.addBox(s * 18, 0, sz * 19, 2.4, 2, 2.4, M.crate);
-        this.addBox(s * 16.1, 0, sz * 19, 1.0, 1.0, 1.4, M.crate); // v0.3.1: step so you can climb onto the marksman crate (2 m is above the 1.9 m jump)
-      }
-      // spawns (yaw faces the centre)
-      for (const [x, y, z] of [[s * 27, 3, -6.5], [s * 27, 3, 6.5], [s * 34.5, 3, -7], [s * 34.5, 3, 7], [s * 31, 0, -21], [s * 31, 0, 21], [s * 13, 0, 0], [s * 21, 0, -15], [s * 21, 0, 15]]) {
-        this.spawns.push({ pos: new THREE.Vector3(x, y, z), yaw: Math.atan2(x, z) });
-      }
-      this.pickupSpots.push({ kind: 'weapon', weapon: 'arc', pos: new THREE.Vector3(s * 26.5, 3, 0), respawn: 30 });
-      this.pickupSpots.push({ kind: 'weapon', weapon: 'carbine', pos: new THREE.Vector3(s * 13, 0, -3), respawn: 25 });
-      this.pickupSpots.push({ kind: 'weapon', weapon: 'marksman', pos: new THREE.Vector3(s * 18, 2, -19), respawn: 40 }); // v0.3: on the corner crate
-      this.pickupSpots.push({ kind: 'health', pos: new THREE.Vector3(s * 33, 0, -19), respawn: 30 });
-      this.pickupSpots.push({ kind: 'health', pos: new THREE.Vector3(s * 33, 0, 19), respawn: 30 });
-      this.pickupSpots.push({ kind: 'grenade', pos: new THREE.Vector3(s * 6, 0, -11), respawn: 20 });
-      this.pickupSpots.push({ kind: 'grenade', pos: new THREE.Vector3(s * 6, 0, 11), respawn: 20 });
+  // Lifts throw you straight up; jump pads throw you up and onto the catwalk they sit beside.
+  padAt(p) {
+    for (const pad of this.pads) {
+      if (Math.abs(p.y - pad.pos.y) < 0.35 && Math.hypot(p.x - pad.pos.x, p.z - pad.pos.z) < 0.9) return pad;
     }
-    this.pickupSpots.push({ kind: 'weapon', weapon: 'rail', pos: new THREE.Vector3(0, 2.5, 0), respawn: 60 });
-    this.pickupSpots.push({ kind: 'weapon', weapon: 'scatter', pos: new THREE.Vector3(0, 0, -19.5), respawn: 45 });
-    this.pickupSpots.push({ kind: 'weapon', weapon: 'orb', pos: new THREE.Vector3(0, 0, 19.5), respawn: 60 });  // v0.3: one side gets the new Bounce Orb
+    return null;
   }
 
   // ---------- collision queries
@@ -270,12 +224,13 @@ export class World {
   buildNav() {
     const cell = 2, nodes = [], grid = new Map();
     const key = (i, j) => i * 1000 + j;
-    for (let i = 0, x = -35; x <= 35; x += cell, i++) {
-      for (let j = 0, z = -23; z <= 23; z += cell, j++) {
+    const hx = this.size[0] / 2 - 1, hz = this.size[1] / 2 - 1;
+    for (let i = 0, x = -hx; x <= hx; x += cell, i++) {
+      for (let j = 0, z = -hz; z <= hz; z += cell, j++) {
         const tops = new Set();
         for (const b of this.boxes) if (x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z) tops.add(b.max.y);
         for (const h of tops) {
-          if (h > 6 || this.occupied(x, h, z, 0.42)) continue;
+          if (h > 6.6 || this.occupied(x, h, z, 0.42)) continue;
           const node = { id: nodes.length, x, y: h, z, i, j, links: [] };
           nodes.push(node);
           const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(node);

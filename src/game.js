@@ -2,7 +2,9 @@
 import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from './config.js';
 import { World, makeSky } from './world.js';
-import { spacemanModel, gunModel as gunModelMk2, HELMETS } from './models.js';
+import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
+import { instance } from './glb.js';
+import { LEVELS } from './assets_data.js';
 import { Sfx } from './audio.js';
 import { HostNet, ClientNet, makeCode, cleanCode } from './net.js';
 
@@ -15,14 +17,15 @@ const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
-const TEAM_COLORS = [0xff4f4f, 0x3f8bff], TEAM_NAMES = ['Red', 'Blue'];
+// Team colours are the decided design: Ember orange vs Tide blue. Team 0 uses the maps' Ember spawns, team 1 the Tide spawns.
+const TEAM_COLORS = [TEAMS.ember.color, TEAMS.tide.color], TEAM_NAMES = [TEAMS.ember.name, TEAMS.tide.name];
 const TEAM_LIMIT = 30;     // GUESS: Team Slayer score to win (4v4, 10 minutes)
 const SNAP_RATE = 30;      // host snapshots per second
 const INTERP = 0.1;        // clients draw other players this many seconds in the past
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', fill: true };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', fill: true, map: 'relay' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -65,7 +68,7 @@ scene.add(sky);
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.05, 600);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xffd9c0, 0x4a3060, 1.3));
+const hemi = new THREE.HemisphereLight(0xffd9c0, 0x4a3060, 1.3); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffc49a, 2.6);
 sun.position.set(40, 30, -8);
 sun.castShadow = true;
@@ -104,7 +107,21 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix(); vmCamera.updateProjectionMatrix();
 });
 
-const world = new World(scene);
+let world = null;
+// The arena: relay, spindle or cistern, all from the Blender greybox builds. Solo uses the menu choice (or ?map=);
+// in a party the host picks it and clients load whatever the host's start message names.
+function loadMap(name) {
+  if (!LEVELS[name]) name = 'relay';
+  if (world && world.name === name) return;
+  if (world) world.dispose();
+  world = new World(scene, LEVELS[name], instance(`map_${name}`));
+  const L = world.look;
+  hemi.intensity = L.hemi; sun.intensity = L.sun;
+  scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
+  window.__world = world;
+}
+if (params.get('map')) settings.map = params.get('map');
+loadMap(settings.map);
 const sfx = new Sfx();
 sfx.setVolume(settings.volume);
 
@@ -270,7 +287,8 @@ function moveEntity(e, dt) {
     if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R).length) p[axis] = old;
     e.vel[axis] = 0;
   }
-  e.vel.y -= T.gravity * dt;
+  e.vel.y -= T.gravity * world.gravityScale(p) * dt;
+  if (world.inWater(p) && e.vel.y < -3) e.vel.y = -3; // coolant slows a fall
   const dy = e.vel.y * dt;
   p.y += dy;
   e.onGround = false;
@@ -649,10 +667,8 @@ function orbMesh() {
   mesh.add(halo); scene.add(mesh);
   return { mesh, halo };
 }
-function grenadeMesh() {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(0x5a5f6e, 0, 0.6, 0.3));
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), mat(0xff8a2a, 3)); glow.position.y = 0.09; mesh.add(glow);
-  mesh.castShadow = true; scene.add(mesh);
+function grenadeMesh() { // the Blender frag grenade
+  const mesh = grenadeModel('frag'); mesh.scale.setScalar(1.4); scene.add(mesh);
   return mesh;
 }
 function updateOrbs(dt) {
@@ -841,7 +857,9 @@ function swapFor(e, p, slot) {
 // ---------------------------------------------------------------- entity update
 function spawnEntity(e) {
   let best = [], others = G.entities.filter((o) => foes(e, o) && o.alive);
-  for (const s of world.spawns) {
+  const side = TEAM_NAMES[e.team];
+  const spawns = G.mode === 'team' && world.spawns.some((s) => s.team === side) ? world.spawns.filter((s) => s.team === side) : world.spawns;
+  for (const s of spawns) {
     let md = 999;
     for (const o of others) md = Math.min(md, o.pos.distanceTo(s.pos));
     best.push({ s, md });
@@ -901,12 +919,29 @@ function moveStep(e, inp, dt) {
   crouchStep(e, inp);
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
-  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1);
+  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? 0.65 : 1);
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel; e.onGround = false; }
   moveEntity(e, dt);
+  padStep(e);
+}
+// Lifts throw you straight up; jump pads throw you up, then onto the catwalk beside them.
+// Step off and back on to ride one again, so nobody bounces forever. Part of moveStep, so clients predict it.
+function padStep(e) {
+  if (!e.alive) return;
+  if (e.onGround) {
+    const pad = world.padAt(e.pos);
+    if (pad && pad !== e.lastPad) {
+      e.vel.set(0, pad.kind === 'Lift' ? 12.2 : 11.2, 0); e.onGround = false;
+      e.padPush = pad.push ? { push: pad.push, y: pad.pos.y + 3.0 } : null;
+      if (e === G.player && !G.replaying) sfx.play('land', 0.5);
+    } else e.padPush = null;
+    e.lastPad = pad;
+  } else if (e.padPush && e.pos.y > e.padPush.y) { // clear of the catwalk edge: now drift over it
+    e.vel.x = e.padPush.push[0] * 3.6; e.vel.z = e.padPush.push[1] * 3.6; e.padPush = null;
+  }
 }
 
 // ---------------------------------------------------------------- bots
@@ -1375,6 +1410,7 @@ function beginPlay() {
 }
 
 function startMatch() { // solo against bots
+  loadMap(settings.map);
   clearMatch(); G.mode = 'ffa';
   const player = new Entity('You', PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
@@ -1417,7 +1453,7 @@ function showResults(r) {
   if (r.mode === 'team') title = r.ts[0] === r.ts[1] ? 'Tie game' : `${TEAM_NAMES[r.ts[0] > r.ts[1] ? 0 : 1]} team wins`;
   else title = r.rows[0].id === meId ? 'You win' : `${esc(r.rows[0].n)} wins`;
   const sw = (c) => `<span class="swatch" style="background:#${c.toString(16).padStart(6, '0')}"></span>`;
-  const score = r.mode === 'team' ? `<div class="subtitle">Red ${r.ts[0]} · Blue ${r.ts[1]}</div>` : '';
+  const score = r.mode === 'team' ? `<div class="subtitle">${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}</div>` : '';
   let actions = '<button id="again">Play again</button>';
   if (isHost()) actions = '<button id="again">Back to lobby</button>';
   else if (isClient()) actions = '<div class="subtitle">Waiting for the host to start the next match</div><button id="leave2" class="secondary">Leave party</button>';
@@ -1468,7 +1504,8 @@ function renderLobby() {
   const row = (p) => `<div class="lb-row${p.id === myId() ? ' you' : ''}${host && team ? ' clickable' : ''}" data-id="${p.id}">
       ${team ? `<span class="swatch" style="background:#${TEAM_COLORS[p.team].toString(16)}"></span>` : ''}${esc(p.name)}${p.id === 0 ? ' <i>host</i>' : ''}
       <span class="ping">${p.id === 0 ? '' : p.ping ? `${p.ping} ms` : ''}</span></div>`;
-  $('lb-players').innerHTML = `<h3>${team ? 'Team Slayer' : 'Free-for-all'} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
+  const mapName = LEVELS[host ? settings.map : L.map]?.title || 'Relay';
+  $('lb-players').innerHTML = `<h3>${team ? 'Team Slayer' : 'Free-for-all'} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
     + (bots ? `<div class="lb-row bots">+ ${bots} bot${bots > 1 ? 's' : ''} to fill</div>` : '')
     + (host && team ? '<div class="lb-hint">Click a player to switch teams</div>' : '');
   if (host && team) for (const el of $('lb-players').querySelectorAll('.lb-row[data-id]')) {
@@ -1478,7 +1515,7 @@ function renderLobby() {
 const myId = () => (isHost() ? 0 : G.net?.myId);
 function broadcastLobby() {
   if (!isHost()) return;
-  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, fill: settings.fill, players: L.players });
+  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
 }
 function smallerTeam(list) { const n = [0, 0]; for (const p of list) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
 function uniqueName(name) {
@@ -1524,7 +1561,7 @@ function hostOnJoin(link) {
     }
     const spec = { id: p.id, n: p.name, tm: p.team, h: helmetFor(G.entities.length), b: 0, c: colorFor(p.team, G.entities.length) };
     const e = makeEntity(spec); e.remote = true; G.entities.push(e); spawnEntity(e);
-    link.send('r', { ty: 'start', you: p.id, mode: G.mode, roster: roster() });
+    link.send('r', { ty: 'start', you: p.id, mode: G.mode, map: world.name, roster: roster() });
     G.net.net.broadcast('r', { ty: 'roster', roster: roster() });
   }
 }
@@ -1553,6 +1590,7 @@ const colorFor = (team, i) => (G.mode === 'team' ? TEAM_COLORS[team] : i === 0 ?
 const roster = () => G.entities.map((e) => ({ id: e.id, n: e.name, c: e.color, tm: e.team, h: e.helmet, b: e.isBot ? 1 : 0 }));
 
 function hostStartMatch() {
+  loadMap(settings.map);
   clearMatch(); G.mode = settings.mode;
   const humans = L.players.map((p) => ({ ...p, team: G.mode === 'team' ? p.team : 0 }));
   const specs = humans.map((p) => ({ id: p.id, n: p.name, tm: p.team, b: 0 }));
@@ -1572,7 +1610,7 @@ function hostStartMatch() {
   for (const s of world.pickupSpots) spawnPickup(s);
   for (const e of G.entities) spawnEntity(e);
   const r = roster();
-  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, mode: G.mode, roster: r });
+  for (const link of G.net.net.links.values()) link.send('r', { ty: 'start', you: link.id, mode: G.mode, map: world.name, roster: r });
   beginPlay();
   lockPointer();
 }
@@ -1651,7 +1689,7 @@ function joinParty(code) {
 }
 function clientOnMessage(msg) {
   switch (msg.ty) {
-    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, fill: msg.fill, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
+    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
     case 'full': leaveParty('That party is full (8 players).'); break;
     case 'start': clientStart(msg); break;
     case 'roster': syncRoster(msg.roster); break;
@@ -1662,6 +1700,7 @@ function clientOnMessage(msg) {
   }
 }
 function clientStart(msg) {
+  loadMap(msg.map || 'relay'); // the host's arena, so pickups and spawns line up
   clearMatch(); G.mode = msg.mode;
   const n = G.net; n.myId = msg.you; n.pending = []; n.snaps = []; n.off = null; n.latest = -1;
   syncRoster(msg.roster);
@@ -1877,7 +1916,11 @@ bindSetting('opt-name', 'name', (v) => v);
 bindSetting('lb-mode', 'mode', (v) => v);
 bindSetting('lb-fill', 'fill');
 bindSetting('lb-diff', 'difficulty', (v) => v);
-for (const id of ['lb-mode', 'lb-fill']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
+bindSetting('opt-map', 'map', (v) => v);
+bindSetting('lb-map', 'map', (v) => v);
+$('opt-map').addEventListener('input', () => { $('lb-map').value = settings.map; if (G.state === 'paused' && !G.net) { G.state = 'menu'; $('play').textContent = 'Play solo'; } });
+$('lb-map').addEventListener('input', () => { $('opt-map').value = settings.map; });
+for (const id of ['lb-mode', 'lb-fill', 'lb-map']) $(id).addEventListener('input', () => { broadcastLobby(); renderLobby(); });
 $('play').onclick = () => {
   sfx.init();
   if (G.state === 'paused') resume();

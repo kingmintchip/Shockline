@@ -1,0 +1,37 @@
+{
+  "size_m": [
+    60.0,
+    36.0
+  ],
+  "tris": {
+    "Catwalks-col": 72,
+    "Floor-col": 80,
+    "Pit-col": 12,
+    "Ramps-col": 24,
+    "Walls-col": 96,
+    "Decks-col": 24,
+    "CatwalkPosts-col": 288,
+    "Rails": 96,
+    "Cover-col": 48,
+    "TeamTrim": 24,
+    "Ceiling-col": 116,
+    "AtriumGlass-col": 12,
+    "PickupPads": 108,
+    "Lifts": 480
+  },
+  "markers": {
+    "Pickup_Orb": 1,
+    "Pickup_Carbine": 2,
+    "Pickup_Arc": 2,
+    "Pickup_Health": 2,
+    "JumpPad": 6,
+    "Pickup_Marksman": 1,
+    "Pickup_Grenades": 1,
+    "Spawn_Ember": 5,
+    "Spawn_Tide": 5
+  },
+  "notes": [
+    "ramp at 20,3 m bridged to a catwalk",
+    "ramp at 40,33 m bridged to a catwalk"
+  ]
+}
