@@ -1,11 +1,30 @@
 // Minimal GLB reader for the Blender exports (meshes, materials, node tree, rigid skins).
-// No textures or animation: the SHOCKLINE assets use flat PBR colours only.
+// Characters and guns use flat PBR colours; the maps add an albedo + normal map (stored once in TEXTURES).
 import * as THREE from '../vendor/three.module.js';
-import { ASSETS } from './assets_data.js';
+import { ASSETS, TEXTURES } from './assets_data.js';
 
 const COMP = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const cache = new Map();
+const texCache = new Map();
+
+// One shared THREE.Texture per image name (the maps all use the same set). Loads async; three uploads it once ready.
+function texture(name, srgb) {
+  const key = name + (srgb ? ':s' : ':l');
+  if (texCache.has(key)) return texCache.get(key);
+  const b64 = TEXTURES[name];
+  if (!b64) return null;
+  const img = new Image();
+  const t = new THREE.Texture(img);
+  img.onload = () => { t.needsUpdate = true; };
+  img.src = 'data:image/jpeg;base64,' + b64;
+  t.flipY = false; // glTF UV origin is top-left
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = 8;
+  texCache.set(key, t);
+  return t;
+}
 
 function decode(b64) {
   const s = atob(b64), u = new Uint8Array(s.length);
@@ -47,6 +66,10 @@ export function loadGLB(name) {
       // Blender exports glow as strength 2-ish; ACES in the game washes that to white, so scale it down a bit.
       mat.emissiveIntensity = Math.min(s, 2.5) * 0.7;
     }
+    const texOf = (ref) => (ref ? json.images?.[json.textures?.[ref.index]?.source]?.name : null);
+    const bn = texOf(pbr.baseColorTexture), nn = texOf(m.normalTexture);
+    if (bn) mat.map = texture(bn, true);
+    if (nn) { mat.normalMap = texture(nn, false); const s = m.normalTexture.scale ?? 1; mat.normalScale.set(s, s); }
     if (m.alphaMode === 'BLEND') { mat.transparent = true; mat.opacity = bc[3]; mat.depthWrite = false; }
     if (m.doubleSided) mat.side = THREE.DoubleSide;
     mat.name = m.name || '';
@@ -57,6 +80,7 @@ export function loadGLB(name) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(accessor(p.attributes.POSITION), 3));
     if (p.attributes.NORMAL !== undefined) g.setAttribute('normal', new THREE.BufferAttribute(accessor(p.attributes.NORMAL), 3));
+    if (p.attributes.TEXCOORD_0 !== undefined) g.setAttribute('uv', new THREE.BufferAttribute(accessor(p.attributes.TEXCOORD_0), 2));
     if (p.attributes.JOINTS_0 !== undefined) g.userData.joints = accessor(p.attributes.JOINTS_0);
     if (p.indices !== undefined) g.setIndex(new THREE.BufferAttribute(accessor(p.indices), 1));
     if (!g.attributes.normal) g.computeVertexNormals();

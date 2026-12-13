@@ -101,7 +101,7 @@ export class World {
 
   dispose() { this.scene.remove(this.root); }
 
-  // Grey Blender materials get a tiled panel texture; UVs are box-projected in metres.
+  // The maps come textured from Blender (art/textures). Any grey material without a texture falls back to a tiled panel.
   dressVisual(root) {
     const tex = panelTexture('#ffffff', '#8c8c96', { div: 2, noise: 14 });
     const done = new Map();
@@ -110,7 +110,7 @@ export class World {
       const name = o.material.name || '';
       o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
       o.receiveShadow = true;
-      if (/Grey|Prop/.test(name)) {
+      if (/Grey|Prop/.test(name) && !o.material.map) {
         if (!done.has(o.material)) { const m = o.material.clone(); m.map = tex; done.set(o.material, m); }
         o.material = done.get(o.material);
         const g = o.geometry;

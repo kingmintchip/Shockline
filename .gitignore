@@ -1,3 +1,8 @@
 node_modules/
 .DS_Store
 *.log
+
+# Blender working files and preview renders (rebuilt by the scripts in art/blender/scripts)
+art/blender/source/
+art/renders/
+*.blend1
