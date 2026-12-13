@@ -30,8 +30,51 @@ The bot brain is in `src/bots.js`, with its tuning in `DIFFICULTY` and `BOT_PROF
 - `?botdebug` draws a dot where each bot thinks its target is, and keeps hit counts in `window.__botStats` (open the console).
 - In a test against a target strafing like a player, carbine hit rates dropped from 29% / 35% / 54% (easy / normal / hard) to about 9% / 15% / 28%.
 
+## v0.8: real gun sounds and map ambience
+- Guns, melee and explosions now play **real recorded gunshots** from the CC0 [Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), layered with a sub-bass thump, light saturation and each gun's signature: the pistol's slide, the carbine's burst rattle, the arc's electric zap (it pitches up as it spins), the scatter's cannon boom and pump, the rail's thunder and recharge whine, and the marksman's coil chirp. Every gun has 2 to 4 variations, so no two shots sound identical.
+- **Each map has its own room sound.** Relay is a long, airy canyon with a slap-back echo. Spindle is a tighter, brighter metal station. Cistern is a long, dark, wet concrete channel. Confetti is a bright, tiled indoor atrium. Distant shots get darker and more reverberant.
+- **Ambience loops:** Relay has canyon wind, transformer hum, 70s telemetry chirps and radio static. Spindle has an 80s synth drone, laser-grid buzz, air handlers and a far-off arpeggio. Cistern has running coolant, echoing drips, a pump thrum, pipe groans and valve hiss. Confetti is an empty 80s fun-plex: mall air handling, a food-court fountain, arcade cabinets in attract mode and a far-off chime jingle.
+- How it is built: `tools/audio/build_sfx.py` slices the recordings, renders the layers and ambience into `art/audio/*.ogg`, and embeds them in `src/audio_data.js` (so `dist/shockline.html` still works offline). `src/audio.js` plays them with per-map reverb. Credits and licenses: `art/audio/CREDITS.md`.
+
+## v0.9: Halcyon Expo (Y2K map)
+The fifth map, built with the mood board, greybox, synthesis process: a 2001 launch-night tech pavilion under a frosted bubble dome. Pick **Halcyon Expo** in the map menu, or open `?map=halcyon`.
+- Layout ideas from classic Quake and Skulltag deathmatch maps: one multi-floor room in the middle (sunken dome floor, ground, 2 m display pods, 3 m catwalks) with loops all the way round it, three ways into every base, power weapons in risky spots, and jump pads as the shortcut up.
+- Point-symmetric: turn the plan 180 degrees and Ember becomes Tide. The Scatter sits on the dome floor; the Rail and Orb sit in dead-end alleys behind the two S-curve catwalks.
+- Frosted acrylic walls show silhouettes through them but still block movement and bullets.
+- The look: gloss white and brushed aluminium, candy plastics (tangerine and sea-blue team pods, lime and grape display pods), lava-lamp columns, blob sofas, orb speakers, egg kiosks and a chrome swoosh sculpture. `make_textures.py` has a new `y2k` theme, `build_map.py` a `dress_y2k` pass, and `make_maps.py` draws the plan.
+- Sound: a bright hall reverb with a soft slap off the dome, and an ambience loop (hall air, a dreamy PA pad, crowd murmur, kiosks chiming). `python3 tools/audio/build_sfx.py --ambience amb_halcyon` re-renders just that loop.
+
+## v0.10: Starlite Motor Court (Googie map, greybox)
+The sixth map, at step 2 of mood board, greybox, synthesis: opening night 1958 at a roadside rocket diner, motel and bowling alley. Pick **Starlite Motor Court** in the map menu, or open `?map=starlite`. It is plain grey for now: the Googie dressing, searchlights and sound come next.
+- The diner is the multi-floor centre room: a 1.5 m lounge trench under the rocket sign, the diner floor, and two 3 m boomerang canopies, with a loop round it through the parking lot, the bowling lanes and the pool court.
+- Point-symmetric. The Orb sits on the rocket sign's star, reached only by the two jump pads beside the lounge, in full view of both canopies. The Rail and Scatter sit in dead-end alleys on the centre line.
+- Each motel wing (team base, 3 m deck) has three ways in: two front ramps and a canopy walkway. The vacancy sign and pool partitions break the base-to-base sightline.
+- `make_maps.py` draws the plan; `build_map.py -- starlite` builds it. Two new map options there: `pad_side_by_mark` (a pad goes on the side of a platform its plan mark is on, so the star gets one each side) and `catwalk_pickups` (a pickup drawn on a catwalk sits on top of it).
+
+## v0.11: Coralline (Nouveau Organic map, greybox)
+The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and verdigris copper. Pick **Coralline** in the map menu, or open `?map=coralline`. Plain grey for now; the dressing comes next.
+- The kelp atrium is the multi-floor centre room: a flooded pit, the ring floor and a 2.5 m tower top under a glass dome, with a porthole ring that loops all the way round. Every atrium wall has two openings.
+- Mirror-symmetric for 2v2 (Coral grotto west, Abalone grotto east) and square enough for FFA. The Scatter sits in the flooded pit; the Rail and Orb sit in dead-end grottos on the centre line; a Marksman waits on the tower top.
+- Underwater: the pit halves your speed (other maps' water stays at 65%) and muffles every sound while you are in it. Level JSON gains `waterSpeed` and `underwater`.
+- Current tubes are jump pads from the pit to the tower top; spiral ramps are the slow way up.
+- `build_map.py` now finds the plan's edge from the floor rect instead of a fixed x of 860, so bigger plans don't pick up the legend.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
+
+## QA bots: automated bug hunting
+Bot-only matches run in headless Chromium on every map, in FFA and Team Slayer, and report anything that looks like a bug:
+bots stuck or trapped, players inside walls, through the floor or outside the arena, spots the bots' walking routes can't
+reach (spawns and pickups included), deaths right after spawning, matches that never end, long stretches with no kills,
+script errors and slow simulation ticks. Each report has the map, position, a screenshot and the seed to replay it.
+
+- **Every pull request** runs a 2-minute match per map and mode and posts one comment with the results. It fails only on crashes.
+- **Every night** (and on demand from the Actions tab) longer matches with 3 seeds each file one GitHub issue per likely bug,
+  labelled `qa-bot`, and keep a rolling `[QA] Nightly bot report` issue. A known bug updates its issue instead of filing a new one.
+  Close an issue when it's fixed; it reopens if the bots see it again. Label it `qa-ignore` to stop that.
+- **Locally:** `npm i playwright && npx playwright install chromium`, then `node tools/qa/run.mjs` (report in `qa-report/`).
+  `--only spindle:ffa:3` replays one match exactly. Matches are seeded and fixed-step, so a replay gives the same result.
+- In the browser, `?qa&seed=N&mode=team` loads a paused, seeded bot match driven by `window.__step(n)`.
 
 ## v0.4: play with friends (peer-to-peer test)
 Milestone 1 from the [multiplayer plan](https://claude.ai/artifact/KiXpeSUDEaTq61khGNqS9T). No server to pay for: the host's browser runs the match.

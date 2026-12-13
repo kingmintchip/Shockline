@@ -79,7 +79,8 @@ const PICKUP = {
 };
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
 // Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents,
-// Confetti a cheerful Memphis fun-plex.
+// Confetti a cheerful Memphis fun-plex, Halcyon Expo a bright Y2K launch pavilion, Starlite a Googie motor court at dusk,
+// Coralline a 1992 undersea resort.
 const LOOK = {
   relay: { hemi: 1.25, sun: 2.8, sky: 0xffd2a8, ground: 0x6a3a22, sunColor: 0xffc080, fog: [0xc07a58, 50, 170], lamps: [],
     skyGrad: [0x3a1430, 0xc8582e, 0xffb860], sunDisc: 1 },
@@ -90,6 +91,16 @@ const LOOK = {
   // Confetti (Memphis-Milano): flat, bright mall light under a pastel sky, almost no fog.
   confetti: { hemi: 1.35, sun: 2.3, sky: 0xfff4fa, ground: 0xe8d4e0, sunColor: 0xfff6ea, fog: [0xf2ecfa, 70, 190], lamps: [],
     skyGrad: [0x6cc4f0, 0xbfe4f8, 0xfbdcec], sunDisc: 0 },
+  // Halcyon Expo (Y2K): cool daylight under a starburst-gradient sky, team glow under each product pod.
+  halcyon: { hemi: 1.3, sun: 2.6, sky: 0xf4faff, ground: 0xc8d4e4, sunColor: 0xf4faff, fog: [0xe4eefa, 70, 200],
+    skyGrad: [0x4fb3e6, 0xb8a4ec, 0xffc28a], sunDisc: 0, lamps: [[-24.5, 0, 0xff8a1f], [24.5, 0, 0x2fa4d9], [0, 0, 0xeadff7]] },
+  // Starlite Motor Court (Googie): late dusk, a magenta-to-indigo sky, low warm sun, neon glow at the wings and the rocket.
+  starlite: { hemi: 1.0, sun: 1.6, sky: 0xffb48a, ground: 0x4a3058, sunColor: 0xffa070, fog: [0x6a3a6e, 55, 170],
+    skyGrad: [0x1c1840, 0x7a3a78, 0xf2a65a], sunDisc: 1, lamps: [[-23, 0, 0xff7a3d], [23, 0, 0x2bb3b1], [0, 0, 0xf27ba5]] },
+  // Coralline (Nouveau Organic): blue-green light from the dome, deep-sea fog, amber jellyfish lamps, team glow in the grottos.
+  coralline: { hemi: 1.1, sun: 1.5, sky: 0x9fe0d2, ground: 0x0b2a3a, sunColor: 0xb9e6d6, fog: [0x155f6e, 35, 130],
+    skyGrad: [0x071820, 0x0b2a3a, 0x2a8c8c], sunDisc: 0,
+    lamps: [[-10, -10, 0xffc79a], [10, -10, 0xffc79a], [-10, 10, 0xffc79a], [10, 10, 0xffc79a], [-20, 0, 0xff7a5c], [20, 0, 0x1f8a8a]] },
 };
 
 export class World {
@@ -98,6 +109,7 @@ export class World {
     this.scene = scene;
     this.name = level.name; this.title = level.title;
     this.size = level.size; this.look = LOOK[level.name] || LOOK.relay;
+    this.waterSpeed = level.waterSpeed ?? 0.65; this.underwater = !!level.underwater;   // Coralline: half speed, muffled
     this.boxes = []; this.ramps = []; this._rampBoxes = []; this.spawns = []; this.pickupSpots = []; this.pads = []; this.zones = level.zones || [];
     this._q = [];
     this.root = new THREE.Group(); scene.add(this.root);
@@ -127,7 +139,7 @@ export class World {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.material.name || '';
-      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass/.test(o.parent?.name || '');
+      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass|Frosted|Dome/.test(o.parent?.name || '');
       o.receiveShadow = true;
       // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
       // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.

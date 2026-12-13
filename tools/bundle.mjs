@@ -11,6 +11,7 @@ const mods = {
   'shk/three-core': 'vendor/three.core.js',
   three: 'vendor/three.module.js',
   'shk/config': 'src/config.js',
+  'shk/audio_data': 'src/audio_data.js',
   'shk/audio': 'src/audio.js',
   'shk/net': 'src/net.js',
   'shk/models': 'src/models.js',

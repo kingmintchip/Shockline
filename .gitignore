@@ -7,3 +7,4 @@ art/blender/source/
 art/renders/
 *.blend1
 __pycache__/
+qa-report/

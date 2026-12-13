@@ -21,12 +21,13 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
-THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis"}
+THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
 TILE["cassette"]["wall"] = (6, 6)
 TILE["memphis"].update({"wall": (6, 6), "floor": (3, 3), "cover": (2, 2)})
+TILE["y2k"].update({"wall": (9, 9), "floor": (6, 6), "pit": (6, 6), "catwalk": (2, 2)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
 RNG = np.random.default_rng(11)
@@ -365,6 +366,67 @@ def memphis():
     save(T, "ceiling", paint(PAPER, 0.9 + 0.1 * hp, (sm, INK)), hp, 3, emissive=(hp * 0.5)[..., None] * C(0xFFFFFF))
 
 
+# ================================================================== y2k (Halcyon Expo)
+TANG, SEA, GRAPE, LIME, SILVER, GLOSS, INKY = 0xFF8A1F, 0x2FA4D9, 0x8B5CC4, 0x9BD630, 0xC9CED6, 0xF6F8FA, 0x1B2430
+
+
+def swoosh(cx, cy, r, w, a0, a1):
+    """A curved chrome stroke: part of a circle of radius r around (cx, cy), from angle a0 to a1 (tiles)."""
+    out = np.zeros((N, N), np.float32)
+    for ox in (-1, 0, 1):
+        for oy in (-1, 0, 1):
+            dx = xx - cx - ox; dy = yy - cy - oy
+            ang = np.arctan2(dy, dx); d = np.abs(np.sqrt(dx * dx + dy * dy) - r)
+            t = np.clip((ang - a0) / (a1 - a0), 0, 1)
+            inside = ((ang >= a0) & (ang <= a1)).astype(np.float32)
+            out = np.maximum(out, inside * np.clip(1 - d / (w * (0.25 + np.sin(np.pi * t))), 0, 1))
+    return out
+
+
+def y2k():
+    T = "y2k"
+    # floor: gloss white 1.5 m tiles, a chrome swoosh inlay sweeping across each 6 m repeat
+    h0, sm = seams(4, 4, 0.0015, 0.004)
+    sw = swoosh(0.5, 0.92, 0.38, 0.012, -2.75, -0.39)
+    alb = paint(GLOSS, (0.95 + 0.05 * h0) * (1 - sm * 0.18), (sw * 0.9, SILVER), (soft(sw * (yy < 0.6), 0.5) * 0.35, SEA))
+    save(T, "floor", alb, h0 + sw * 0.4, 3)
+    # wall: white panels with a row of rounded oval cut-outs (sea-blue glow behind), a silver dado and a grape skirting
+    Hh = (1 - yy) * 9.0
+    ph, pm = rounded_panels(3, 2, 0.12)
+    ox = ((xx * 6) % 1.0 - 0.5) / 0.4; oy = (Hh - 4.6) / 0.36
+    oval = soft(((np.maximum(np.abs(ox) - 0.45, 0) / 0.55) ** 2 + oy * oy < 1).astype(np.float32), 1.0)
+    alb = paint(GLOSS, 0.9 + 0.1 * ph, (pm * 0.6, SILVER), (oval, SEA), (band(2.9, 3.15, Hh), SILVER), (band(0, 0.35, Hh), GRAPE))
+    save(T, "wall", alb, ph * 0.6 - oval * 0.5 + 0.2 * band(2.9, 3.15, Hh), 4,
+         emissive=(oval * 0.8)[..., None] * C(SEA))
+    # ramp: brushed silver with lime grip stripes
+    br = noise(64, 2)
+    br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
+    tread = band(0.0, 0.16, (yy * 6) % 1.0)
+    save(T, "ramp", paint(SILVER, 0.85 + 0.2 * br, (soft(tread, 0.6), LIME)), br * 0.2 + tread * 0.5, 4)
+    # catwalk: brushed aluminium, rounded slot perforations
+    sx = ((xx * 8) % 1.0 - 0.5) / 0.32; sy = ((yy * 4) % 1.0 - 0.5) / 0.12
+    slot = (np.maximum(np.abs(sx) - 0.6, 0) ** 2 + sy * sy < 0.16).astype(np.float32)
+    save(T, "catwalk", paint(0xD3D8DF, 0.82 + 0.22 * br, (soft(slot, 0.6), INKY)), br * 0.2 + (1 - slot), 5)
+    # deck: candy panel (white rounded panels; the bases themselves use solid team plastic)
+    ph, pm = rounded_panels(3, 3, 0.2)
+    save(T, "deck", paint(GLOSS, 0.88 + 0.12 * ph, (pm * 0.5, SILVER)), ph, 4)
+    # bunker: iridescent film
+    ang = (xx + yy + 0.08 * np.sin(yy * 2 * np.pi * 2)) % 1.0
+    film = np.stack([0.85 + 0.15 * np.cos(2 * np.pi * (ang + s)) for s in (0.0, 0.33, 0.66)], -1)
+    save(T, "bunker", film, 0.5 + 0 * xx, 1)
+    # cover: glossy white plastic with soft rounded panel lines
+    ph, pm = rounded_panels(2, 2, 0.3)
+    save(T, "cover", paint(GLOSS, 0.9 + 0.1 * ph, (pm * 0.4, SILVER)), ph, 3)
+    # pit: liquid metal, soft mottled reflections with thin chrome swoosh inlays
+    lm = noise(3, 4, 0.55)
+    sw2 = swoosh(0.2, 0.5, 0.45, 0.008, -1.2, 1.2)
+    alb = np.stack([0.42 + 0.5 * lm, 0.45 + 0.5 * lm, 0.5 + 0.5 * lm], -1)
+    alb = paint(alb, 1.0 + 0 * xx, (sw2, 0xF2F4F7))
+    save(T, "pit", alb, lm * 0.3 + sw2 * 0.3, 3)
+    brushed(T, 0xD0D5DC)
+    ceiling_plain(T, 0xEEF2F6, SEA)
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -382,7 +444,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis()
+    ultra(); laser(); cassette(); memphis(); y2k()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)
