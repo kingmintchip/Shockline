@@ -1,7 +1,7 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR } from './config.js';
-import { World, makeSky } from './world.js';
+import { World, makeSky, paintSky } from './world.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
 import { LEVELS } from './assets_data.js';
@@ -117,6 +117,7 @@ function loadMap(name) {
   world = new World(scene, LEVELS[name], instance(`map_${name}`));
   const L = world.look;
   hemi.intensity = L.hemi; sun.intensity = L.sun;
+  hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); sun.color.setHex(L.sunColor); paintSky(sky, L);
   scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
   window.__world = world;
 }

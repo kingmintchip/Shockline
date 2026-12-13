@@ -69,6 +69,8 @@ export function loadGLB(name) {
     const texOf = (ref) => (ref ? json.images?.[json.textures?.[ref.index]?.source]?.name : null);
     const bn = texOf(pbr.baseColorTexture), nn = texOf(m.normalTexture);
     if (bn) mat.map = texture(bn, true);
+    const en = texOf(m.emissiveTexture);
+    if (en) { mat.emissiveMap = texture(en, true); if (!m.emissiveFactor) mat.emissive.setRGB(1, 1, 1); }
     if (nn) { mat.normalMap = texture(nn, false); const s = m.normalTexture.scale ?? 1; mat.normalScale.set(s, s); }
     if (m.alphaMode === 'BLEND') { mat.transparent = true; mat.opacity = bc[3]; mat.depthWrite = false; }
     if (m.doubleSided) mat.side = THREE.DoubleSide;
