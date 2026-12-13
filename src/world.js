@@ -78,7 +78,8 @@ const PICKUP = {
   Arc: ['weapon', 'arc', 30], Carbine: ['weapon', 'carbine', 25], Health: ['health', null, 30], Grenades: ['grenade', null, 20],
 };
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
-// Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents.
+// Relay a 70s amber sunset, Spindle a dark Laser Grid station lit by magenta and cyan neon, Cistern plant fluorescents,
+// Confetti a cheerful Memphis fun-plex.
 const LOOK = {
   relay: { hemi: 1.25, sun: 2.8, sky: 0xffd2a8, ground: 0x6a3a22, sunColor: 0xffc080, fog: [0xc07a58, 50, 170], lamps: [],
     skyGrad: [0x3a1430, 0xc8582e, 0xffb860], sunDisc: 1 },
@@ -86,6 +87,9 @@ const LOOK = {
     lamps: [[-20, -9, 0xff5ac8], [0, -9, 0x5ae8ff], [20, -9, 0xff5ac8], [-20, 9, 0x5ae8ff], [0, 9, 0xff5ac8], [20, 9, 0x5ae8ff]] },
   cistern: { hemi: 1.4, sun: 2.4, sky: 0xeef4f8, ground: 0x5a5650, sunColor: 0xf4f2ea, fog: [0x9aa6ac, 45, 160], lamps: [],
     skyGrad: [0x6a8098, 0xa8b8c4, 0xe4e6e0], sunDisc: 0 },
+  // Confetti (Memphis-Milano): flat, bright mall light under a pastel sky, almost no fog.
+  confetti: { hemi: 1.35, sun: 2.3, sky: 0xfff4fa, ground: 0xe8d4e0, sunColor: 0xfff6ea, fog: [0xf2ecfa, 70, 190], lamps: [],
+    skyGrad: [0x6cc4f0, 0xbfe4f8, 0xfbdcec], sunDisc: 0 },
 };
 
 export class World {
@@ -254,7 +258,7 @@ export class World {
     let y = a.y;
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      const g = this.groundAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, y + maxStep, 0.33);
+      const g = this.groundAt(a.x + (b.x - a.x) * t + 0.013, a.z + (b.z - a.z) * t + 0.017, y + maxStep, 0.33); // off-edge, as in buildNav
       if (g === -Infinity) return false;
       y = g;
     }
@@ -268,7 +272,10 @@ export class World {
     for (let i = 0, x = -hx; x <= hx; x += cell, i++) {
       for (let j = 0, z = -hz; z <= hz; z += cell, j++) {
         const tops = new Set();
-        for (const b of this.boxes) if (x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z) tops.add(b.max.y);
+        // sample just off the grid point: plans often put box edges on even metres, and a point exactly on an edge
+        // is inside neither box, which used to drop whole lines of nodes and cut the graph in two
+        const sx = x + 0.013, sz = z + 0.017;
+        for (const b of this.boxes) if (sx > b.min.x && sx < b.max.x && sz > b.min.z && sz < b.max.z) tops.add(b.max.y);
         for (const h of tops) {
           if (h > 6.6 || this.occupied(x, h, z, 0.42)) continue;
           const node = { id: nodes.length, x, y: h, z, i, j, links: [] };
