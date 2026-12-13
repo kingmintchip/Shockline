@@ -441,7 +441,7 @@ def dress_y2k(lv, mat, landmark, lamps, covers, pods, frosts):
         face = Vector((W / 2 - kx, -(D / 2 - ky))).normalized()
         lv.lathe("EggKiosks", screen, [(0, 0), (0.36, 0), (0.36, 0.02), (0, 0.02)],
                  bl(kx, ky, t + 1.65) + Vector((face.x * 0.56, face.y * 0.56, 0)),
-                 n=24, rot=Matrix.Rotation(math.atan2(face.x, face.y), 4, "Z") @ Matrix.Rotation(-math.pi / 2, 4, "X"))
+                 n=24, rot=Matrix.Rotation(math.atan2(-face.x, face.y), 4, "Z") @ Matrix.Rotation(-math.pi / 2, 4, "X"))
         lv.slab("EggKiosks-col", mat["wall"], kx - 0.5, ky - 0.5, kx + 0.5, ky + 0.5, t, t + 2.4, visual=False)
     # Frosted acrylic dividers get chrome frames top and bottom.
     for r in frosts:
