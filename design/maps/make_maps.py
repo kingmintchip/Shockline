@@ -409,3 +409,59 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'or
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values. Searchlights come with the dressing pass.'])
 s.save(f'{OUT}/map-starlite.svg')
 print('starlite ok')
+
+# ------------------------------------------------------------------ CORALLINE (Nouveau Organic, added after the mood board)
+# Mirror-symmetric (Coral grotto west, Abalone grotto east) so it plays as 2v2 and as FFA. Quake / Skulltag ideas:
+# the kelp atrium is the multi-floor centre room (flooded pit, ring floor, the tower top under the dome) ringed by a
+# porthole tunnel that loops all the way round; the Scatter sits in the slow flooded pit; current tubes (jump pads)
+# are the fast way from the pit to the tower top; Rail and Orb sit in dead-end grottos on the centre line.
+s = Sheet(46, 46, 16, 'Map 7: Coralline (FFA and 2v2, Slayer, King of the Hill)', 'A 1992 undersea resort. Flooded pit, tower top under a stained-glass dome, porthole ring. 46 x 46 m. Greybox plan.')
+s.rect(-23, -23, 23, 23, 'floor')
+# the Pool of Pearls: a flooded pit (1 m, water slows you) with the tower top (2.5 m) over its middle
+s.rect(-7, -7, 7, 7, 'pit')
+s.rect(-3, -2.5, 3, 2.5, 'mid')
+s.pick(0, -2, 'lift'); s.pick(0, 2, 'lift')               # current tubes: pit up to the tower top, one each side
+s.mirror_ramp(-8.5, -1, -3, 1, 'x+')                      # spiral ramps from the ring floor up to the tower top
+for sz in (-1, 1):
+    s.mirror_rect(-9, sz * 8, -8, sz * 9, 'wall')        # bone columns at the pit corners
+    s.rect(-4, sz * 9.3, 4, sz * 10, 'low')               # shell booths on the ring floor
+# atrium walls with two openings a side, so every way into the middle has a twin
+for sz in (-1, 1):
+    for x0, x1 in ((-13, -8), (-4, 4), (8, 13)):
+        s.rect(x0, sz * 13, x1, sz * 13.6, 'wall')
+for x0, x1 in ((-13, -8), (-4, 4), (8, 13)):
+    s.mirror_rect(-13.6, x0, -13, x1, 'wall')
+# Coral (west) and Abalone (east) grottos: spawn rooms open to the ring, low cover inside
+s.mirror_rect(-23, -6.6, -17, -6, 'wall'); s.mirror_rect(-23, 6, -17, 6.6, 'wall')
+s.rect(-23, -6, -22.6, 6, fill=EMBER, stroke='none'); s.rect(22.6, -6, 23, 6, fill=TIDE, stroke='none')
+s.mirror_rect(-21, -1.5, -20.4, 1.5, 'low')
+# Rail and Orb grottos: dead ends on the centre line
+for sz in (-1, 1):
+    s.rect(-2.6, sz * 17, -2, sz * 23, 'wall'); s.rect(2, sz * 17, 2.6, sz * 23, 'wall')
+# porthole ring: benches by the windows, urchin planters and clam fountains break the long curves
+for sz in (-1, 1):
+    s.mirror_rect(-12, sz * 21.8, -7, sz * 22.4, 'low')
+    s.mirror_rect(-10, sz * 16.5, -9, sz * 17.5, 'low')
+    s.mirror_rect(-19, sz * 17, -17, sz * 19, 'low')
+s.mirror_rect(-15.5, -3, -14.5, -1, 'low'); s.mirror_rect(-15.5, 1, -14.5, 3, 'low')
+# pickups
+s.pick(0, 5.5, 'scatter'); s.pick(0, -21, 'rail'); s.pick(0, 21, 'orb'); s.pick(0, 0, 'marks')
+s.mpick(-16, -16, 'arc'); s.mpick(-20, -10, 'carb'); s.mpick(-10, 0, 'hp'); s.mpick(-20, 20, 'hp')
+s.mpick(-11, -11, 'gren')
+for x, z in ((-21, -3), (-21, 3), (-19, 0), (-20, -15), (-20, 15), (-15, -9), (-15, 9), (-10, -20)):
+    s.spawn(x, z, EMBER); s.spawn(-x, z, TIDE)
+# callouts
+s.callout(0, 9, 'Pool of Pearls', 10); s.callout(0, -0.9, 'Tower', 9, '#160c24')
+s.callout(-20, -7.4, 'Coral grotto', 11, EMBER); s.callout(20, -7.4, 'Abalone grotto', 11, TIDE)
+s.callout(0, -16.2, 'Rail grotto', 10); s.callout(0, 16.9, 'Orb grotto', 10)
+s.callout(-18, -21, 'Porthole ring', 10); s.callout(18, 21.6, 'Porthole ring', 10)
+s.callout(-8.5, -10, 'Bones', 9); s.callout(8.5, 10.6, 'Bones', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'carb', 'hp', 'gren', 'lift'], [
+    'Mirror-symmetric for 2v2 (Coral grotto west, Abalone east) and square enough for FFA.',
+    'Quake idea: the atrium is one multi-floor room (flooded pit at -1 m, ring floor, tower top at 2.5 m) with the porthole ring looping all the way round it.',
+    'The Scatter sits in the flooded pit. Water halves your speed and muffles the sound, so diving in is a real risk.',
+    'Current tubes (jump pads) shoot you from the pit to the tower top; the spiral ramps are the slow way up.',
+    'Every wall of the atrium has two openings, and the Rail and Orb sit in dead-end grottos on the centre line.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-coralline.svg')
+print('coralline ok')

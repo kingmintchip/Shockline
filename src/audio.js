@@ -12,6 +12,7 @@ const SPACES = {
   cistern: { seconds: 4.2, decay: 1.6, bright: 0.3, echo: 0.11, echoGain: 0.25, wet: 0.65, amb: 0.36 }, // concrete channel over water: long, dark, wet
   confetti: { seconds: 2.8, decay: 2.2, bright: 0.7, echo: 0.0, echoGain: 0, wet: 0.5, amb: 0.3 },     // tiled indoor fun-plex atrium: bright, roomy
   halcyon: { seconds: 3.2, decay: 2.0, bright: 0.8, echo: 0.16, echoGain: 0.18, wet: 0.5, amb: 0.3 },   // glossy expo hall: bright tail, soft slap off the dome
+  coralline: { seconds: 2.4, decay: 2.4, bright: 0.3, echo: 0.0, echoGain: 0, wet: 0.6, amb: 0.3 },     // tiled grotto under the sea: dark, wet, rolled-off highs
   starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
 };
 
@@ -28,7 +29,9 @@ export class Sfx {
     this.comp.threshold.value = -14; this.comp.knee.value = 8; this.comp.ratio.value = 6;
     this.comp.attack.value = 0.002; this.comp.release.value = 0.18;
     this.master = c.createGain(); this.master.gain.value = this.volume;
-    this.master.connect(this.comp); this.comp.connect(c.destination);
+    // underwater muffle: a low-pass that stays wide open until setMuffled(true)
+    this.muff = c.createBiquadFilter(); this.muff.type = 'lowpass'; this.muff.frequency.value = 20000; this.muff.Q.value = 0.7;
+    this.master.connect(this.muff); this.muff.connect(this.comp); this.comp.connect(c.destination);
     // reverb send: a big hangar-like room
     this.verb = c.createConvolver(); this.verb.buffer = this.impulse(2.4, 2.6);
     this.verbIn = c.createGain(); this.verbIn.gain.value = 0.55;
@@ -62,7 +65,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;
@@ -72,6 +75,13 @@ export class Sfx {
     this.verb.buffer = this.space(S);
     this.verbIn.gain.value = S.wet;
     this.startAmbience();
+  }
+
+  // Everything sounds dull and far away while your head is in the water (Coralline's flooded pit).
+  setMuffled(on) {
+    if (on === this.muffled || !this.ctx) return;
+    this.muffled = on;
+    this.muff.frequency.setTargetAtTime(on ? 650 : 20000, this.ctx.currentTime, on ? 0.04 : 0.12);
   }
 
   setAmbience(level) { this.ambLevel = level; if (this.ambBus) this.ambBus.gain.value = level; }
