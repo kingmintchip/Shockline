@@ -1,0 +1,426 @@
+"""Builds SHOCKLINE's game audio from the CC0 Free Firearm Sound Library + rendered layers.
+
+    python3 tools/audio/build_sfx.py "/path/to/Prepared SFX Library"
+
+Writes one OGG per sound variation to art/audio/ and embeds them all in src/audio_data.js
+(the game decodes them at start, so the single-file build keeps working offline).
+Needs: numpy, scipy, soundfile, and ffmpeg on PATH (for OGG encoding).
+
+Each gun = real recorded shot (transient + body) + sub-bass thump + a rendered signature layer
+(slide, coil zap, pump, rail capacitor) + light saturation + a short baked room. The big arena tail is
+added at runtime by the per-map reverb in src/audio.js, so every gun sits in the same space.
+Licenses: see art/audio/CREDITS.md.
+"""
+import sys, os, glob, json, base64, subprocess, tempfile
+import numpy as np
+import soundfile as sf
+from scipy import signal
+
+SR = 44100
+rng = np.random.default_rng(7)
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+LIB = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '..', 'Prepared SFX Library')
+OUT = os.path.join(ROOT, 'art', 'audio')
+
+# ------------------------------------------------------------------ helpers (all signals: (n, 2) float)
+_cache = {}
+def load(rel):
+    if rel not in _cache:
+        x, sr = sf.read(os.path.join(LIB, rel), always_2d=True)
+        if x.shape[1] == 1: x = np.repeat(x, 2, 1)
+        x = signal.resample_poly(x, SR, sr, axis=0)
+        _cache[rel] = x.astype(np.float64)
+    return _cache[rel]
+
+def shot(rel, t, dur, pre=0.004):
+    """Slice one shot starting at onset t (seconds), with a short fade-in and a fade-out over the last 30%."""
+    x = load(rel); a = max(0, int((t - pre) * SR)); b = min(len(x), a + int(dur * SR))
+    y = x[a:b].copy()
+    # snap the start to the first big sample so every shot hits on the beat
+    k = int(np.argmax(np.abs(y[: int(0.05 * SR)]).max(1) > 0.3 * np.abs(y).max()))
+    y = y[max(0, k - int(0.002 * SR)):]
+    return fade(y, 0.002, dur * 0.3)
+
+def fade(y, fin, fout):
+    y = y.copy(); n = len(y)
+    i = min(n, int(fin * SR)); o = min(n, int(fout * SR))
+    if i: y[:i] *= np.linspace(0, 1, i)[:, None]
+    if o: y[n - o:] *= (np.linspace(1, 0, o) ** 2)[:, None]
+    return y
+
+def pitch(y, ratio):
+    """Resample: ratio < 1 = lower and longer (tape-style, keeps the punch)."""
+    up, down = int(round(1000 / ratio)), 1000
+    return signal.resample_poly(y, up, down, axis=0)
+
+def filt(y, kind, f, order=2):
+    sos = signal.butter(order, f, btype=kind, fs=SR, output='sos')
+    return signal.sosfilt(sos, y, axis=0)
+
+def sat(y, drive):
+    return np.tanh(y * drive) / np.tanh(drive)
+
+def mono(m):
+    return np.stack([m, m], 1)
+
+def env(n, attack, decay):
+    t = np.arange(n) / SR
+    e = np.minimum(1, t / max(attack, 1e-4)) * np.exp(-t / decay)
+    return e
+
+def sweep(f0, f1, dur, wave='sine'):
+    n = int(dur * SR); t = np.arange(n) / SR
+    f = f0 * (f1 / f0) ** (t / dur)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    if wave == 'sine': w = np.sin(ph)
+    elif wave == 'saw': w = 2 * ((ph / (2 * np.pi)) % 1) - 1
+    elif wave == 'square': w = np.sign(np.sin(ph)) * 0.7
+    return w
+
+def thump(f0, f1, dur, attack=0.002):
+    w = sweep(f0, f1, dur) * env(int(dur * SR), attack, dur / 3.5)
+    return mono(w)
+
+def noise(dur):
+    return rng.standard_normal((int(dur * SR), 2)) * 0.3
+
+def room(seconds, decay, bright=6000, dark=1200):
+    """Stereo impulse: decaying noise that gets darker over time."""
+    n = int(seconds * SR); t = np.arange(n) / SR
+    ir = rng.standard_normal((n, 2)) * (np.exp(-t * 6.9 / decay))[:, None]
+    hi = filt(ir, 'lowpass', bright); lo = filt(ir, 'lowpass', dark)
+    mix = np.linspace(0, 1, n)[:, None] ** 0.5
+    ir = hi * (1 - mix) + lo * mix
+    ir[: int(0.006 * SR)] = 0  # pre-delay
+    return ir / np.sqrt((ir ** 2).sum())
+
+def verb(y, ir, wet):
+    w = np.stack([signal.fftconvolve(y[:, c], ir[:, c]) for c in range(2)], 1)
+    out = np.zeros_like(w); out[: len(y)] += y
+    return out + w * wet
+
+def mix(*parts):
+    """mix((signal, gain, offset_seconds), ...)"""
+    n = max(int(o * SR) + len(s) for s, g, o in parts)
+    out = np.zeros((n, 2))
+    for s, g, o in parts:
+        a = int(o * SR); out[a:a + len(s)] += s * g
+    return out
+
+def clank(freqs, dur, gain=1.0):
+    """Metallic ring: a few inharmonic partials with fast decay + a noise click."""
+    n = int(dur * SR); t = np.arange(n) / SR; m = np.zeros(n)
+    for i, f in enumerate(freqs): m += np.sin(2 * np.pi * f * t + rng.random() * 6) * np.exp(-t / (dur / (2 + i)))
+    click = filt(noise(0.01), 'highpass', 3000)[:, 0]
+    m[: len(click)] += click * 2
+    return mono(m / len(freqs) * gain)
+
+def mech(dur=0.05, f=2200, gain=1.0):
+    """A dry mechanical clack (bolt, pump, slide): resonant filtered noise burst + low knock."""
+    b = filt(noise(dur), 'bandpass', [f * 0.7, f * 1.4], order=3) * env(int(dur * SR), 0.0005, dur / 5)[:, None]
+    k = thump(320, 140, 0.04)
+    return mix((b, 3.0 * gain, 0), (k, 0.5 * gain, 0))
+
+def finish(y, peak=0.89, tail_db=-60):
+    y = y - y.mean(0)
+    # trim silent tail
+    a = np.abs(y).max(1); thr = a.max() * 10 ** (tail_db / 20)
+    last = np.nonzero(a > thr)[0]; y = y[: (last[-1] + 1) if len(last) else len(y)]
+    y = fade(y, 0, min(0.05, len(y) / SR / 4))
+    return y * (peak / max(1e-9, np.abs(y).max()))
+
+ROOM_S = room(0.6, 0.45)          # baked "close room" for player guns
+ROOM_M = room(1.4, 1.1)
+ROOM_L = room(3.2, 2.6, 4000, 700)
+
+# ------------------------------------------------------------------ recipes
+P = {  # shots: (file, onset seconds)
+    '1911': [('1911/A_34P.wav', 1.54), ('1911/A_34P.wav', 6.66), ('1911/A_42P.wav', 0.94), ('1911/A_42P.wav', 5.0)],
+    'ar15': [('AR-15/D_24P.wav', 0.55), ('AR-15/D_24P.wav', 3.91), ('AR-15/D_32P.wav', 0.7), ('AR-15/D_32P.wav', 5.65)],
+    'm45': [('Carl Gustav M45/G_24P.wav', t) for t in (0.18, 0.46, 0.76, 1.06)],
+    'shotgun': [('Mossberg/N_26P.wav', 0.79), ('Mossberg/N_26P.wav', 4.57), ('Mossberg/N_30P.wav', 1.7), ('Model 12/K_17P.wav', 0.91), ('Nova/O_21P.wav', 0.43)],
+    'bolt': [('Savage 10 .300 Blackout/T_17P.wav', 0.86), ('Savage 10 .300 Blackout/T_17P.wav', 4.25), ('Tikka/W_24P.wav', 0.75)],
+    'lever': [('Marlin 336/I_17P.wav', 0.6), ('Marlin 336/I_17P.wav', 6.84), ('Model 1894/L_17P.wav', 0.59)],
+}
+
+def s_pistol(i):  # a pistol that sounds like a shotgun
+    f, t = P['1911'][i % 4]; x = shot(f, t, 1.4)
+    body = filt(pitch(x, 0.78), 'lowpass', 1500)
+    slide = mech(0.05, 3200, 0.5)
+    y = mix((x, 1.0, 0), (body, 0.55, 0), (thump(130, 42, 0.32), 0.75, 0), (slide, 0.45, 0.075))
+    return finish(verb(sat(y, 1.6), ROOM_S, 0.18))
+
+def s_carbine(i):  # tight punchy round (three play per burst)
+    f, t = P['ar15'][i % 4]; x = shot(f, t, 0.55)
+    y = mix((x, 1.0, 0), (filt(x, 'lowpass', 700), 0.4, 0), (thump(105, 45, 0.16), 0.55, 0))
+    return finish(verb(sat(y, 1.4), ROOM_S, 0.08))
+
+def s_carbine_tail(i):  # the room ringing out after the burst + bolt rattle
+    f, t = P['ar15'][(i + 1) % 4]; x = load(f)[int((t + 0.12) * SR): int((t + 1.8) * SR)]
+    x = fade(x, 0.03, 0.8)
+    r = mix(*[(mech(0.03, 2600 + k * 500, 0.35), 1.0, 0.03 + k * 0.035) for k in range(3)], (mech(0.04, 1500, 0.3), 1.0, 0.16))
+    return finish(mix((x, 1.0, 0), (r, 0.5, 0)), peak=0.6)
+
+def s_arc(i):  # SMG crack pitched up + electric zap + crackle
+    f, t = P['m45'][i % 4]; x = filt(pitch(shot(f, t, 0.21), 1.28), 'highpass', 220)
+    z = filt(mono(sweep(1500, 320, 0.07, 'square')) * env(int(0.07 * SR), 0.001, 0.025)[:, None], 'bandpass', [400, 5000])
+    n = filt(noise(0.09), 'highpass', 4500) * (rng.random((int(0.09 * SR), 1)) > 0.93) * 4
+    y = mix((x, 0.8, 0), (z, 0.55, 0), (n, 0.4, 0.004), (thump(180, 70, 0.07), 0.35, 0))
+    return finish(verb(sat(y, 2.0), ROOM_S, 0.1))
+
+def s_arc_end(i):  # sizzle + coil wind-down when you let go
+    n = int(0.6 * SR); t = np.arange(n) / SR
+    hiss = filt(noise(0.6), 'highpass', 5000) * np.exp(-t / 0.18)[:, None]
+    crack = filt(noise(0.6), 'highpass', 3000) * (rng.random((n, 1)) > 0.985) * 3 * np.exp(-t / 0.25)[:, None]
+    wind = mono(sweep(900, 140, 0.5, 'saw') * env(int(0.5 * SR), 0.005, 0.15)) 
+    return finish(verb(mix((hiss, 0.7, 0), (crack, 0.6, 0), (filt(wind, 'lowpass', 1800), 0.25, 0)), ROOM_S, 0.2), peak=0.55)
+
+def pump(gain=1.0):  # slide back ... slide forward
+    return mix((mech(0.05, 1700, gain), 1.0, 0), (thump(240, 160, 0.05), 0.3 * gain, 0),
+               (mech(0.06, 2500, gain * 1.2), 1.0, 0.14), (clank([1900, 3100, 4600], 0.08, 0.5 * gain), 1.0, 0.14))
+
+def s_scatter(i):  # a shotgun that sounds like a cannon
+    f, t = P['shotgun'][i % 5]; x = shot(f, t, 1.8)
+    cannon = filt(pitch(x, 0.68), 'lowpass', 900)
+    y = mix((x, 1.0, 0), (cannon, 0.9, 0), (thump(78, 24, 0.75, 0.003), 1.0, 0), (pump(0.8), 0.55, 0.36))
+    return finish(verb(sat(y, 2.2), ROOM_M, 0.22))
+
+def s_rail(i):  # crack + capacitor zap + thunder roll + recharge whine
+    f, t = P['bolt'][i % 3]; x = filt(shot(f, t, 1.8), 'highpass', 120)
+    zap = filt(mono(sweep(4200, 160, 0.4, 'saw')) * env(int(0.4 * SR), 0.001, 0.12)[:, None], 'bandpass', [300, 7000])
+    thunder = filt(pitch(shot(f, t, 1.6), 0.5), 'lowpass', 600)
+    whine = mono(sweep(300, 2600, 0.85) * np.linspace(0, 1, int(0.85 * SR)) ** 2 * np.linspace(1, 0, int(0.85 * SR)) ** 0.3)
+    y = mix((x, 1.0, 0), (sat(zap, 2.5), 0.45, 0), (thunder, 0.9, 0.01), (thump(62, 22, 1.0, 0.004), 1.0, 0), (whine, 0.07, 0.18))
+    return finish(verb(sat(y, 1.5), ROOM_L, 0.25))
+
+def s_marksman(i):  # lever rifle crack + coil chirp
+    f, t = P['lever'][i % 3]; x = shot(f, t, 1.3)
+    coil = filt(mono(sweep(700, 2600, 0.09, 'saw')) * env(int(0.09 * SR), 0.004, 0.04)[:, None], 'bandpass', [500, 6000])
+    y = mix((x, 1.0, 0), (filt(pitch(x, 0.8), 'lowpass', 1100), 0.45, 0), (coil, 0.35, 0), (thump(110, 40, 0.25), 0.6, 0), (mech(0.04, 2800, 0.4), 0.5, 0.3))
+    return finish(verb(sat(y, 1.5), ROOM_S, 0.15))
+
+def s_orb(i):  # launcher thunk + plasma bloop
+    f, t = P['shotgun'][(i + 2) % 5]; x = filt(pitch(shot(f, t, 1.0), 0.55), 'lowpass', 700)
+    bloop = mono(sweep(420, 110, 0.22) * env(int(0.22 * SR), 0.003, 0.08))
+    y = mix((x, 0.8, 0), (bloop, 0.7, 0), (thump(90, 40, 0.2), 0.6, 0), (filt(noise(0.2), 'bandpass', [1500, 5000]) * env(int(0.2 * SR), 0.01, 0.05)[:, None], 0.4, 0.02))
+    return finish(verb(sat(y, 1.6), ROOM_S, 0.15))
+
+def s_explosion(i):
+    f, t = P['shotgun'][i % 5]; x = shot(f, t, 1.8)
+    boom = filt(pitch(x, 0.38 + 0.05 * i), 'lowpass', 1300)
+    debris = filt(noise(1.4), 'bandpass', [2000, 7000]) * (rng.random((int(1.4 * SR), 1)) > 0.97) * env(int(1.4 * SR), 0.05, 0.4)[:, None] * 3
+    y = mix((x, 0.6, 0), (boom, 1.2, 0), (thump(60, 18, 1.4, 0.004), 1.2, 0), (debris, 0.25, 0.12))
+    return finish(verb(sat(y, 2.4), ROOM_L, 0.3))
+
+def s_melee(i):  # rifle-butt bash: dull body thud + armour clank
+    f, t = P['shotgun'][(i + 3) % 5]; body = filt(pitch(shot(f, t, 0.6), 0.32), 'lowpass', 380)
+    y = mix((body, 1.0, 0), (thump(150, 45, 0.25, 0.001), 0.9, 0), (clank([820 + 60 * i, 1370, 2210, 3480], 0.22, 0.9), 0.5, 0.003),
+            (filt(noise(0.03), 'lowpass', 2500) * env(int(0.03 * SR), 0.0005, 0.008)[:, None], 1.5, 0))
+    return finish(verb(sat(y, 2.0), ROOM_S, 0.12))
+
+def s_melee_kill(i):  # from behind: heavier, with a crunch
+    crunch = filt(noise(0.25), 'bandpass', [700, 3000]) * (rng.random((int(0.25 * SR), 1)) > 0.8) * env(int(0.25 * SR), 0.002, 0.07)[:, None] * 3
+    y = mix((s_melee(i), 1.0, 0), (crunch, 0.6, 0.015), (thump(85, 25, 0.6, 0.002), 0.9, 0.01))
+    return finish(verb(y, ROOM_M, 0.15))
+
+SOUNDS = {
+    'pistol': (s_pistol, 4), 'carbine': (s_carbine, 4), 'carbineTail': (s_carbine_tail, 2), 'arc': (s_arc, 4),
+    'arcEnd': (s_arc_end, 1), 'scatter': (s_scatter, 3), 'rail': (s_rail, 3), 'marksman': (s_marksman, 3),
+    'orb': (s_orb, 2), 'explosion': (s_explosion, 3), 'melee': (s_melee, 3), 'meleeKill': (s_melee_kill, 2),
+}
+
+# ------------------------------------------------------------------ ambience (rendered, seamless loops)
+def loopify(y, xf=2.0):
+    """Crossfade the end into the start so the loop has no seam."""
+    n = int(xf * SR); head, body, tail = y[:n], y[n:-n], y[-n:]
+    r = np.linspace(0, 1, n)[:, None]
+    return np.concatenate([tail * (1 - r) + head * r, body])  # starts where the tail fades out
+
+def lfo(n, rate, depth, base=1.0, phase=None):
+    t = np.arange(n) / SR
+    return base + depth * np.sin(2 * np.pi * rate * t + (rng.random() * 6 if phase is None else phase))
+
+def smooth_noise(n, rate):
+    """Slowly wandering 0..1 control signal."""
+    k = max(2, int(n / SR * rate))
+    pts = rng.random(k + 3)
+    x = np.linspace(0, k, n)
+    return np.interp(x, np.arange(k + 3), pts)
+
+def wind(dur, center, width, gust_rate):
+    n = int(dur * SR); w = np.zeros((n, 2)); blk = int(0.05 * SR)
+    src = rng.standard_normal((n, 2))
+    g = smooth_noise(n, gust_rate) ** 2
+    fc = center * (0.6 + 0.8 * smooth_noise(n, gust_rate * 1.5))
+    # three fixed bands, cross-faded by the wandering centre frequency
+    bands = [filt(src, 'bandpass', [center * k * (1 - width), center * k * (1 + width)], 2) for k in (0.6, 1.0, 1.6)]
+    wsel = np.clip((fc / center - 0.6) / 0.8, 0, 1)[:, None]
+    w = bands[0] * (1 - wsel) + bands[1] * (1 - np.abs(wsel - 0.5) * 2) + bands[2] * wsel
+    return w * (0.25 + g[:, None])
+
+def hum(dur, f0, harmonics, gain):
+    n = int(dur * SR); t = np.arange(n) / SR; m = np.zeros(n)
+    for k, a in harmonics: m += a * np.sin(2 * np.pi * f0 * k * t)
+    return mono(m * gain)
+
+def pad(dur, notes, cutoff, detune=0.004):
+    n = int(dur * SR); t = np.arange(n) / SR; out = np.zeros((n, 2))
+    for f in notes:
+        for c, d in ((0, -detune), (1, detune)):
+            ph = 2 * np.pi * f * (1 + d) * t
+            out[:, c] += (2 * ((ph / (2 * np.pi)) % 1) - 1) + 0.5 * (2 * (((ph * 1.003) / (2 * np.pi)) % 1) - 1)
+    sweepc = cutoff * (0.6 + 0.6 * smooth_noise(n, 0.08))
+    lo, hi = filt(out, 'lowpass', cutoff * 0.6), filt(out, 'lowpass', cutoff * 1.4)
+    k = ((sweepc - cutoff * 0.6) / (cutoff * 0.8)).clip(0, 1)[:, None]
+    return (lo * (1 - k) + hi * k) / (len(notes) * 3)
+
+def events(dur, rate, make, spread=1.0):
+    """Scatter one-shot sounds through the loop (never in the crossfade zone)."""
+    n = int(dur * SR); out = np.zeros((n, 2)); t = 2.5
+    while True:
+        t += rng.exponential(1 / rate)
+        if t > dur - 3: break
+        s = make(); pan = 0.5 + (rng.random() - 0.5) * spread
+        a = int(t * SR); b = min(n, a + len(s)); s = s[: b - a]
+        out[a:b, 0] += s[:, 0] * (1 - pan) * 2; out[a:b, 1] += s[:, 1] * pan * 2
+    return out
+
+def amb_relay(dur=24):
+    """Relay: 70s supergraphic relay station in a canyon. Canyon wind, transformer hum, telemetry chirps, radio static."""
+    n = int(dur * SR)
+    w = wind(dur, 500, 0.35, 0.12)
+    whistle = filt(wind(dur, 1800, 0.05, 0.2), 'bandpass', [1600, 2100]) * 0.5
+    h = hum(dur, 60, [(1, 0.5), (2, 0.35), (3, 0.15), (5, 0.06)], 0.05) * lfo(n, 0.07, 0.3)[:, None]
+    def chirp():
+        f = rng.choice([880, 1046, 1318, 1568, 1760]); k = rng.integers(2, 5); parts = []
+        for j in range(k): parts.append((mono(np.sin(2 * np.pi * (f * (1.5 if j % 2 else 1)) * np.arange(int(0.06 * SR)) / SR) * env(int(0.06 * SR), 0.003, 0.03)), 0.5, j * 0.09))
+        return verb(mix(*parts), ROOM_L, 0.9) * 0.4
+    def static():
+        d = rng.uniform(0.8, 2.0); s = filt(noise(d), 'bandpass', [1200, 4000]) * np.sin(np.linspace(0, np.pi, int(d * SR)))[:, None]
+        return s * 0.5
+    y = mix((w, 0.9, 0), (whistle, 0.25, 0), (h, 1.0, 0), (events(dur, 0.12, chirp), 0.35, 0), (events(dur, 0.06, static), 0.2, 0))
+    return finish(loopify(y), peak=0.5)
+
+def amb_spindle(dur=24):
+    """Spindle: 80s laser-grid station with a low-grav atrium. Synth pad drone, grid buzz, air handlers, distant arpeggio."""
+    n = int(dur * SR)
+    p = pad(dur, [55, 82.4, 110, 164.8], 900)
+    air = filt(rng.standard_normal((n, 2)), 'lowpass', 400) * 0.08
+    buzz = hum(dur, 120, [(1, 0.4), (3, 0.3), (5, 0.2), (7, 0.1)], 0.03) * (0.6 + 0.4 * (lfo(n, 6.5, 1, 0)[:, None] > 0))
+    grid = mono(np.sin(2 * np.pi * 3520 * np.arange(n) / SR) * 0.012 * lfo(n, 0.3, 0.8))
+    def arp():
+        notes = [220, 261.6, 329.6, 392, 440, 523.2]; seq = rng.choice(notes, 6); parts = []
+        for j, f in enumerate(seq):
+            tone = sweep(f, f, 0.18, 'saw') * env(int(0.18 * SR), 0.004, 0.06)
+            parts.append((filt(mono(tone), 'lowpass', 1800), 0.3, j * 0.125))
+        return verb(mix(*parts), ROOM_L, 1.2) * 0.35
+    y = mix((p, 1.0, 0), (air, 1.0, 0), (buzz, 1.0, 0), (grid, 1.0, 0), (events(dur, 0.07, arp), 0.4, 0))
+    return finish(loopify(y), peak=0.5)
+
+def amb_cistern(dur=24):
+    """Cistern: cassette-futurist coolant channel. Running water, drips with echo, pump thrum, pipe groans, valve hiss."""
+    n = int(dur * SR)
+    src = rng.standard_normal((n, 2))
+    water = filt(src, 'bandpass', [300, 2500]) * (0.6 + 0.4 * smooth_noise(n, 2.0)[:, None]) * 0.25
+    bubbles = filt(src * (rng.random((n, 1)) > 0.995) * 6, 'bandpass', [600, 1800], 4) * 0.4
+    thrum = hum(dur, 38, [(1, 0.6), (2, 0.3), (3, 0.1)], 0.12) * (0.55 + 0.45 * np.sin(2 * np.pi * 1.6 * np.arange(n) / SR) ** 2)[:, None]
+    def drip():
+        f = rng.uniform(900, 1700); d = 0.12; t = np.arange(int(d * SR)) / SR
+        s = np.sin(2 * np.pi * f * (1 + 0.6 * t / d) * t) * np.exp(-t / 0.02)
+        return verb(mono(s), ROOM_L, 1.5) * 0.5
+    def groan():
+        d = rng.uniform(1.5, 3.0); f = rng.uniform(55, 90)
+        s = sweep(f, f * rng.uniform(0.8, 1.25), d, 'saw') * np.sin(np.linspace(0, np.pi, int(d * SR)))
+        return verb(filt(mono(s), 'lowpass', 400), ROOM_L, 0.6) * 0.5
+    def valve():
+        d = rng.uniform(0.6, 1.4); s = filt(noise(d), 'highpass', 3500) * np.sin(np.linspace(0, np.pi, int(d * SR)))[:, None] ** 0.5
+        return s * 0.6
+    y = mix((water, 1.0, 0), (bubbles, 1.0, 0), (thrum, 1.0, 0), (events(dur, 0.5, drip), 0.5, 0), (events(dur, 0.06, groan), 0.6, 0), (events(dur, 0.05, valve), 0.25, 0))
+    return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
+
+def amb_confetti(dur=24):
+    """Confetti: an empty 1980s Memphis-Milano fun-plex. Mall air handling, a food-court fountain, arcade
+    cabinets bleeping in attract mode, and a far-off chime jingle echoing round the atrium (dead-mall nostalgia)."""
+    n = int(dur * SR)
+    hvac = filt(rng.standard_normal((n, 2)), 'lowpass', 350) * 0.09 + hum(dur, 120, [(1, 0.3), (2, 0.15)], 0.015)
+    fountain = filt(rng.standard_normal((n, 2)), 'bandpass', [1500, 6000]) * (0.7 + 0.3 * smooth_noise(n, 3)[:, None]) * 0.05
+    def arcade():
+        parts = []; base = rng.choice([523.2, 659.2, 784, 1046.5])
+        for j in range(rng.integers(3, 7)):
+            f = base * rng.choice([1, 1.25, 1.5, 2]); d = 0.07
+            parts.append((mono(sweep(f, f * rng.choice([1, 0.5, 2]), d, 'square') * env(int(d * SR), 0.002, 0.03)), 0.25, j * 0.08))
+        return verb(filt(mix(*parts), 'lowpass', 3500), ROOM_L, 0.8) * 0.3
+    def jingle():  # FM-ish bell motif, major key, far away
+        notes = [784, 988, 1175, 1568, 1175, 988]; parts = []
+        for j, f in enumerate(notes[: rng.integers(3, 7)]):
+            d = 0.6; t = np.arange(int(d * SR)) / SR
+            bell = np.sin(2 * np.pi * f * t + 2.0 * np.exp(-t / 0.15) * np.sin(2 * np.pi * f * 3.5 * t)) * np.exp(-t / 0.25)
+            parts.append((mono(bell), 0.3, j * 0.22))
+        return verb(filt(mix(*parts), 'lowpass', 4000), ROOM_L, 2.0) * 0.25
+    y = mix((hvac, 1.0, 0), (fountain, 1.0, 0), (events(dur, 0.18, arcade), 0.4, 0), (events(dur, 0.05, jingle), 0.5, 0))
+    return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
+
+def amb_halcyon(dur=24):
+    """Halcyon Expo: a 2001 tech pavilion on launch night. Big glossy hall air, a dreamy major-seventh pad drifting
+    out of the pavilion PA, a far-off crowd murmur under the dome, and demo kiosks chiming as they boot."""
+    n = int(dur * SR)
+    air = filt(rng.standard_normal((n, 2)), 'lowpass', 280) * 0.08 + hum(dur, 100, [(1, 0.25), (3, 0.08)], 0.01)
+    pa = pad(dur, [174.6, 220.0, 261.6, 329.6], 1400) * (0.7 + 0.3 * lfo(n, 0.05, 1.0)[:, None]) * 0.5
+    pa = verb(pa, ROOM_L, 2.5) * 0.6
+    crowd = filt(rng.standard_normal((n, 2)), 'bandpass', [250, 1400]) * (0.55 + 0.45 * smooth_noise(n, 1.5)[:, None]) * 0.05
+    def kiosk():  # bright two- or three-note boot chime, FM bell, far away in the hall
+        notes = [[1318.5, 1975.5], [1046.5, 1568, 2093], [1174.7, 1760]][rng.integers(0, 3)]; parts = []
+        for j, f in enumerate(notes):
+            d = 0.9; t = np.arange(int(d * SR)) / SR
+            bell = np.sin(2 * np.pi * f * t + 1.4 * np.exp(-t / 0.2) * np.sin(2 * np.pi * f * 2.0 * t)) * np.exp(-t / 0.35)
+            parts.append((mono(bell), 0.3, j * 0.16))
+        return verb(filt(mix(*parts), 'lowpass', 5000), ROOM_L, 2.4) * 0.22
+    y = mix((air, 1.0, 0), (pa, 1.0, 0), (crowd, 1.0, 0), (events(dur, 0.09, kiosk), 0.5, 0))
+    return finish(loopify(filt(y, 'lowpass', 6000)), peak=0.5)
+
+AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
+            'amb_halcyon': amb_halcyon}
+
+# ------------------------------------------------------------------ write
+def to_ogg(y, path, q):
+    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tmp:
+        sf.write(tmp.name, np.clip(y, -1, 1).astype(np.float32), SR, subtype='PCM_16')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp.name, '-c:a', 'libvorbis', '-q:a', str(q), path], check=True)
+    os.unlink(tmp.name)
+
+def add_ambience(names):
+    """Render only these ambience loops and merge them into the existing src/audio_data.js (no gun library needed).
+        python3 tools/audio/build_sfx.py --ambience amb_halcyon"""
+    path = os.path.join(ROOT, 'src', 'audio_data.js')
+    src = open(path).read()
+    head, body = src.split('export const AUDIO = ', 1)
+    data = json.loads(body.rstrip().rstrip(';'))
+    for name in names:
+        p = os.path.join(OUT, f'{name}.ogg'); to_ogg(AMBIENCE[name](), p, 0)
+        data[name] = [base64.b64encode(open(p, 'rb').read()).decode()]
+        print('wrote', os.path.relpath(p, ROOT), os.path.getsize(p) // 1024, 'KB')
+    open(path, 'w').write(head + 'export const AUDIO = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+
+def main():
+    if '--ambience' in sys.argv:
+        return add_ambience(sys.argv[sys.argv.index('--ambience') + 1:])
+    os.makedirs(OUT, exist_ok=True)
+    data = {}
+    for name, (fn, count) in SOUNDS.items():
+        data[name] = []
+        for i in range(count):
+            p = os.path.join(OUT, f'{name}_{i + 1}.ogg'); to_ogg(fn(i), p, 4)
+            data[name].append(base64.b64encode(open(p, 'rb').read()).decode())
+            print('wrote', os.path.relpath(p, ROOT), os.path.getsize(p) // 1024, 'KB')
+    for name, fn in AMBIENCE.items():
+        p = os.path.join(OUT, f'{name}.ogg'); to_ogg(fn(), p, 0)
+        data[name] = [base64.b64encode(open(p, 'rb').read()).decode()]
+        print('wrote', os.path.relpath(p, ROOT), os.path.getsize(p) // 1024, 'KB')
+    js = ('// GENERATED by tools/audio/build_sfx.py from the CC0 Free Firearm Sound Library + rendered layers.\n'
+          '// Do not edit by hand. Credits and licenses: art/audio/CREDITS.md\n'
+          'export const AUDIO = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+    open(os.path.join(ROOT, 'src', 'audio_data.js'), 'w').write(js)
+    print('src/audio_data.js', len(js) // 1024, 'KB')
+
+if __name__ == '__main__':
+    main()

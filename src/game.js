@@ -118,6 +118,8 @@ addEventListener('resize', () => {
 });
 
 let world = null;
+const sfx = new Sfx(); window.__sfx = sfx; // debugging handle
+sfx.setVolume(settings.volume);
 // The arena: relay, spindle or cistern, all from the Blender greybox builds. Solo uses the menu choice (or ?map=);
 // in a party the host picks it and clients load whatever the host's start message names.
 function loadMap(name) {
@@ -129,6 +131,7 @@ function loadMap(name) {
   hemi.intensity = L.hemi; sun.intensity = L.sun;
   hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); sun.color.setHex(L.sunColor); paintSky(sky, L);
   scene.fog.color.setHex(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2];
+  sfx.setMap(name);
   window.__world = world;
   warmGpu();
 }
@@ -152,8 +155,6 @@ function warmGpu() {
 if (params.get('map')) settings.map = params.get('map');
 if (DEMO && params.get('bots')) settings.bots = Number(params.get('bots'));
 loadMap(settings.map);
-const sfx = new Sfx();
-sfx.setVolume(settings.volume);
 
 // ---------------------------------------------------------------- models
 const matCache = new Map();
@@ -1027,7 +1028,7 @@ function moveStep(e, inp, dt) {
   crouchStep(e, inp);
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
-  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? 0.65 : 1);
+  const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1);
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
@@ -1401,6 +1402,7 @@ function updateCamera(dt) {
     camera.lookAt(c.x, c.y, c.z);
     if (camera.fov !== settings.fov) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
   }
+  sfx.setMuffled(!!(world.underwater && f.alive && world.inWater(f.pos)));
 }
 
 // ---------------------------------------------------------------- match flow
@@ -2009,4 +2011,4 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
