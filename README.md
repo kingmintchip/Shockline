@@ -24,6 +24,12 @@ click the right stick to zoom, click the left stick to crouch, Start pauses. A c
 - A proximity sensor that shows enemies who are moving or firing. Crouch-walking hides you from it
 - 1 to 7 bots on Easy, Normal or Hard. First to 15 kills or 10 minutes wins
 
+## Bots that play like people
+The bot brain is in `src/bots.js`, with its tuning in `DIFFICULTY` and `BOT_PROFILES` in `src/config.js`. Bots see other players about 0.15 to 0.3 s late, in a forward view cone, and only hear roughly where gunfire came from. They aim with a springy "hand" that overshoots and settles, and they need a moment to re-aim when you reverse a strafe or jump, so good movement beats them. Each named bot also has a personality (Rook camps with the rail, Talon rushes with the scatter cannon, and so on).
+
+- `?botdebug` draws a dot where each bot thinks its target is, and keeps hit counts in `window.__botStats` (open the console).
+- In a test against a target strafing like a player, carbine hit rates dropped from 29% / 35% / 54% (easy / normal / hard) to about 9% / 15% / 28%.
+
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 
@@ -56,6 +62,12 @@ Everything you see now comes from the Blender production assets in `art/`: the s
 - Maps are textured (v0.6): `art/blender/scripts/make_textures.py` draws a tileable 512 px albedo + normal set (floor, walls, ramps, catwalk grating, decks, bunkers, crates, pit, metal, ceiling) into `art/textures`, and `build_map.py` lays them out in metres and embeds them in the map glTF. The web build stores each texture once.
 - After any Blender change: run the `build_*.py` script (see `art/blender/scripts`), then `node tools/make_assets.mjs`, `node tools/bundle.mjs` (writes `dist/shockline.html`) and `node tools/stamp.js`.
 - Guesses to tune: pad and lift strength, low gravity (0.38x), water slow-down (65%), and pickup respawn times (`src/world.js`, `padStep` in `src/game.js`).
+
+## v0.7: ragdolls, safer spawns, smooth ramps
+- **Ragdoll deaths.** Bodies go limp where they die and keep their momentum, so a player killed mid-jump falls out of the air. Grenades and Bounce Orb bursts throw bodies, and a killing shot or melee knocks the body away from the killer (Scatter, Rail and melee hit hardest). It's cosmetic: every screen runs its own ragdoll, host and clients alike, so nothing extra goes over the network. Code: `src/ragdoll.js` (a 13-point Verlet skeleton that collides with the map).
+- **Safer spawns.** Every spawn point gets a score: the closest enemy's distance counts most, an enemy within 11 m rules a point out, enemies who could see you appear count against it, and nobody spawns on top of anyone, on a point used in the last 5 s, or next to a live grenade. Near-equal points are picked at random. In Team Slayer, if the enemy is camping all of your side's spawns, the rest of the map is used. Tuning: `SPAWN` in `src/game.js`.
+- **Smooth ramps.** Ramps used to be 0.2 m stairs for movement, so walking up or down one bounced the camera and the gun. Movement now follows the real slope (`World.query`); shots, sight lines and bot paths still use the stairs.
+- **Less flicker.** Team trims, rails, ramps and windows that sit exactly on another surface are nudged forward so they stop flickering through it. Shadows got a normal bias to stop striped acne on slanted faces. Shaders and textures load when the map and match start, instead of the first time each one comes into view (those first looks caused hitches, worst in Chrome on Windows).
 
 ## v0.2: weapon and melee feel
 Each gun now has its own layered synth sound (crack, sub-bass body, arena reverb tail, mechanical signature), camera kick that springs back, view-model recoil, FOV punch, muzzle flash and tracer style. Signatures: the pistol slide, the carbine burst rattle, the arc spin-up whine and lightning, the scatter pump rack, and the rail thunder beam with recharge whine. Melee has a wind-up, a bash, a freeze-frame on hit and a heavier hit from behind. Feel numbers are in each weapon's `feel` block in `src/config.js`.
