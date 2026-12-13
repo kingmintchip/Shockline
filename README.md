@@ -129,3 +129,10 @@ score limit and bot skill. The name "SHOCKLINE" is a placeholder.
 
 ## Not in it yet
 Final textures and lighting for the maps, real audio (the sounds are synthesized), and cosmetics.
+
+## v0.12: Ion Cleaver and Comet Launcher (two new power weapons)
+- **Ion Cleaver** (energy blade). A toy-like ceramic hilt that projects a flat, hooked hard-light cleaver along a chrome spine. Fire or melee slashes. When an enemy is within about 6 m in front of you the crosshair turns red, and a slash then launches you at them (in 3D, so it reaches ledges and jumpers) and kills in one hit, shields or not. Up close a plain slash kills too. The battery holds 10 slashes; walking over another Cleaver recharges it. It can't shoot.
+- **Comet Launcher** (rocket launcher). A fat shoulder tube with a flared Googie bell, tail fins and a porthole sight. Rockets fly dead straight (no drop) at 30 m/s with a smoke trail, and burst on anything they touch: a 5 m blast that kills a full-shield player on a direct or near hit. Your own rockets hurt you at 60%, so rocket jumps are possible. 2 in the tube, 4 spare, 2x zoom.
+- **Spawns:** power weapon pads now take turns. Each respawn brings the next weapon in the pad's list: the Scatter pad alternates Cleaver and Scatter, the Orb pad alternates Comet and Orb (Relay's Rail pad alternates Rail and Comet; Spindle's Orb pad cycles Comet, Cleaver, Orb). The table is `ROTATION` in `src/world.js`. Clients follow the host's pads.
+- Bots use both: they close in before swinging the Cleaver, aim rockets at your feet, and won't fire a rocket at point-blank range.
+- Testing shortcut: `?give=blade,rocket`. Models: `blade`, `rocket` and `rocket_round` in `art/blender/scripts/build_weapons.py` (`build_weapons.py norender` exports without rendering, for machines without a GPU).

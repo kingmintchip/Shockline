@@ -286,7 +286,7 @@ const makeWeapon = (id) => ({ def: WEAPONS[id], mag: WEAPONS[id].mag, reserve: W
 // ---------------------------------------------------------------- game state
 const G = {
   state: 'menu', time: 0, matchTime: 0, entities: [], player: null, focus: null,
-  pickups: [], grenades: [], orbs: [], fx: [], shake: 0, zoomed: false, feed: [], multi: { count: 0, until: 0 },
+  pickups: [], grenades: [], orbs: [], rockets: [], fx: [], shake: 0, zoomed: false, feed: [], multi: { count: 0, until: 0 },
   usingPad: false, lastBeep: 0, blasts: [],
   // multiplayer: net = null (solo) or { role: 'host' | 'client', ... }
   net: null, smooth: new V3(), mode: 'ffa', teamScore: [0, 0], events: [], hist: [], nextObj: 1, rewindTo: null, cosmetic: false, replaying: false,
@@ -452,7 +452,7 @@ function applyDamage(target, amount, o) {
 function killEntity(victim, attacker, weaponLabel, head) {
   if (!victim.alive) return;
   victim.alive = false; victim.deaths++; victim.respawnAt = G.time + T.respawnTime; victim.deathTime = G.time;
-  victim.health = 0; victim.burstLeft = 0; victim.lungeT = 0;
+  victim.health = 0; victim.burstLeft = 0; victim.lungeT = 0; victim.lungeBlade = false;
   if (attacker && attacker !== victim) {
     attacker.kills++;
     if (G.mode === 'team') G.teamScore[attacker.team]++;
@@ -473,7 +473,7 @@ function killEntity(victim, attacker, weaponLabel, head) {
   if (G.mode === 'team' ? G.teamScore.some((x) => x >= TEAM_LIMIT) : attacker && attacker.kills >= T.scoreLimit) endMatch();
 }
 // Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
-const KICK = { 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
+const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
 function noteKill(victim, attacker, label) {
   if (!victim) return;
   victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6 };
@@ -504,6 +504,10 @@ function fireShot(e) {
   if (!e.isBot && e.input.pad) magnetize(e, eye, aim);
   const muzzle = muzzlePos(e, new V3());
   const ev = { e: 'fire', id: e.id, w: def.id, m: v3a(muzzle), ends: [], sp: +e.spin.toFixed(2) };
+  if (def.projectile === 'rocket') {
+    if (!G.cosmetic) launchRocket(e, def, eye, aim);
+    muzzleFlash(e, def, muzzle); if (e === G.player) applyFeel(def); emit(ev); return;
+  }
   if (def.projectile === 'orb') {
     if (!G.cosmetic) launchOrb(e, def, eye, aim);
     muzzleFlash(e, def, muzzle); if (e === G.player) applyFeel(def); emit(ev); return;
@@ -610,6 +614,16 @@ function updateWeapon(e, dt) {
     e.burstTimer -= dt;
     if (e.burstTimer <= 0) { fireShot(e); e.burstLeft--; e.burstTimer = def.burstGap; if (e.burstLeft === 0) sfx.play('carbineTail', e === G.player ? 0.8 : volAt(e.pos) * 0.6); }
   }
+  if (def.melee) { // Ion Cleaver: fire or melee slashes, no shooting and no reload
+    if ((firePressed || inp.melee) && e.fireCooldown <= 0 && e.meleeCooldown <= 0) {
+      if (w.mag > 0) bladeSlash(e, def);
+      else if (e === G.player && firePressed) { sfx.play('empty', 0.6); e.fireCooldown = 0.25; }
+      else if (inp.melee) melee(e);
+    }
+    if (e.meleeStrikeAt && G.time >= e.meleeStrikeAt) { e.meleeStrikeAt = 0; meleeStrike(e); }
+    if (inp.grenade && e.grenades > 0 && e.grenadeCooldown <= 0) throwGrenade(e);
+    return;
+  }
   if (inp.fire && e.fireCooldown <= 0 && !e.reloading && e.burstLeft === 0 && (def.auto || firePressed)) {
     if (w.mag <= 0) {
       if (w.reserve > 0) startReload(e);
@@ -668,10 +682,52 @@ function meleeHit(e, o) {
   const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5);
   o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2);
 }
-function meleeFx(attackerIsMe, victimIsMe, behind, pos, shielded) {
+// Ion Cleaver. The lock: the nearest foe inside lungeRange, close to the crosshair and in sight.
+// The same test turns the crosshair red, so what you see is what the slash will do.
+function bladeTarget(e, def = WEAPONS.blade) {
+  const eye = e.eyePos(tA), aim = e.aimDir(tB);
+  let best = null, bd = def.lungeRange;
+  for (const o of G.entities) {
+    if (!foes(e, o) || !o.alive) continue;
+    const c = tC.set(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z);
+    const d = c.distanceTo(eye);
+    if (d > bd) continue;
+    if (tD.subVectors(c, eye).normalize().dot(aim) < def.lockCone - (d < def.hitRange ? 0.15 : 0)) continue;
+    if (!world.los(eye, c)) continue;
+    best = o; bd = d;
+  }
+  return best;
+}
+function bladeSlash(e, def) {
+  e.fireCooldown = def.cooldown; e.meleeCooldown = def.cooldown; e.lastFired = G.time;
+  if (e === G.player) { G.meleeT = 0; applyFeel(def); }
+  sfx.play('blade', e === G.player ? 0.9 : volAt(e.pos));
+  emit({ e: 'snd', s: 'blade', p: v3a(e.pos), id: e.id });
+  if (G.cosmetic) return; // the host decides the hit
+  e.weapon.mag--;
+  const t = bladeTarget(e, def);
+  if (!t) return;
+  if (e.pos.distanceTo(t.pos) > def.hitRange) {
+    e.lungeT = def.lungeTime; e.lungeTarget = t; e.lungeBlade = true;
+    if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 8; }
+    if (e.remote) emit({ e: 'lunge', to: e.id });
+  } else bladeHit(e, t);
+}
+function bladeHit(e, o) {
+  e.lungeT = 0; e.lungeBlade = false;
+  const def = WEAPONS.blade;
+  meleeFx(e === G.player, o === G.player, true, o.pos, o.shield > 0, true);
+  emit({ e: 'melee', a: e.id, v: o.id, b: 1, p: v3a(o.pos), s: o.shield > 0 ? 1 : 0, bl: 1 });
+  const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(6);
+  o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2.5);
+  e.vel.multiplyScalar(0.2); // stop where the cut lands instead of sailing past
+  applyDamage(o, def.damage, { attacker: e, bleed: true, instakill: true, weapon: def.name });
+}
+function meleeFx(attackerIsMe, victimIsMe, behind, pos, shielded, blade = false) {
   const near = attackerIsMe || victimIsMe;
   sfx.play(behind ? 'meleeKill' : 'melee', near ? 1 : volAt(pos));
-  burst(pos.x, pos.y + 1.2, pos.z, shielded ? 0x8ff8ff : 0xffd090, 14, 4);
+  burst(pos.x, pos.y + 1.2, pos.z, blade ? 0xff7a2a : shielded ? 0x8ff8ff : 0xffd090, blade ? 26 : 14, blade ? 6 : 4);
+  if (blade) sfx.play('bladeKill', near ? 1 : volAt(pos));
   if (near) G.hitStop = behind ? 0.12 : 0.07; // freeze-frame so contact lands (only your screen in multiplayer)
   if (attackerIsMe) { G.kickP -= 2.5 * DEG; G.roll += 4 * DEG; G.shake = Math.max(G.shake, 0.05); rumble(1, 1, 140); }
   if (victimIsMe) { G.shake = 0.15; G.roll -= 5 * DEG; rumble(1, 0.6, 200); }
@@ -761,6 +817,80 @@ function orbBurstFx(c) {
   G.fx.push({ obj: ball, life: 0.3, max: 0.3, kind: 'orbball' });
 }
 
+// Comet Launcher: a rocket that flies dead straight and bursts on whatever it touches.
+function launchRocket(e, def, eye, aim) {
+  const dir = aim.clone();
+  if (e.isBot && e.target && e.target.onGround) { // bots aim at the feet, like people do with rockets
+    const tgt = tA.set(e.target.pos.x, e.target.pos.y + 0.3, e.target.pos.z);
+    const want = tB.subVectors(tgt, eye).normalize();
+    if (want.dot(dir) > 0.97) dir.copy(want);
+  }
+  dir.normalize();
+  const mesh = rocketMesh();
+  const pos = eye.clone().addScaledVector(dir, 0.8).add(tC.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw)).multiplyScalar(0.12));
+  G.rockets.push({ id: G.nextObj++, pos, vel: dir.multiplyScalar(def.rocketSpeed), life: def.rocketLife, owner: e, def, mesh, puff: 0 });
+}
+function rocketMesh() {
+  const mesh = instance('rocket_round'); mesh.scale.setScalar(1.6);
+  mesh.traverse((o) => (o.castShadow = false));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  glow.position.z = -0.25; glow.scale.setScalar(0.55); mesh.add(glow);
+  scene.add(mesh);
+  return mesh;
+}
+// Smoke trail puffs behind a flying rocket (host and clients both draw their own).
+const puffTex = (() => { // soft round smoke puff
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const puffMat = new THREE.SpriteMaterial({ map: puffTex, color: 0xd8ccc0, transparent: true, depthWrite: false, opacity: 0.5 });
+function rocketPuff(pos, dir) {
+  const s = new THREE.Sprite(puffMat.clone()); s.material.rotation = Math.random() * Math.PI;
+  s.position.copy(pos).addScaledVector(dir, -0.35); s.scale.setScalar(0.35); scene.add(s);
+  G.fx.push({ obj: s, life: 0.7, max: 0.7, kind: 'puff' });
+}
+function updateRockets(dt) {
+  const r = 0.12;
+  for (let i = G.rockets.length - 1; i >= 0; i--) {
+    const k = G.rockets[i], d = k.def;
+    k.life -= dt;
+    let hit = k.life <= 0;
+    const sub = 4, h = dt / sub;
+    for (let s = 0; s < sub && !hit; s++) {
+      k.pos.addScaledVector(k.vel, h);
+      if (world.query(k.pos.x - r, k.pos.y - r, k.pos.z - r, k.pos.x + r, k.pos.y + r, k.pos.z + r).length) { k.pos.addScaledVector(k.vel, -h * 0.5); hit = true; break; }
+      for (const e of G.entities) {
+        if (!e.alive || e === k.owner) continue;
+        const y = clamp(k.pos.y, e.pos.y, e.pos.y + e.height);
+        if (Math.hypot(k.pos.x - e.pos.x, k.pos.z - e.pos.z) < T.radius + 0.15 && Math.abs(k.pos.y - y) < 0.15) { hit = true; break; }
+      }
+    }
+    k.mesh.position.copy(k.pos); k.mesh.lookAt(tA.copy(k.pos).add(k.vel));
+    k.puff -= dt; if (k.puff <= 0) { k.puff = 0.025; rocketPuff(k.pos, tB.copy(k.vel).normalize()); }
+    if (hit) { rocketBlast(k); scene.remove(k.mesh); G.rockets.splice(i, 1); }
+  }
+}
+function rocketBlast(k) {
+  const c = k.pos, d = k.def;
+  explodeFx(c, d.rocketRadius); emit({ e: 'boom', k: 'rocket', p: v3a(c) });
+  for (const e of G.entities) {
+    if (!e.alive) continue;
+    const chest = tA.set(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z);
+    // nearest point of the body, so a rocket at the feet counts as close
+    const near = tD.set(e.pos.x, clamp(c.y, e.pos.y, e.pos.y + e.height), e.pos.z);
+    const dist = Math.max(0, near.distanceTo(c) - T.radius);
+    if (dist > d.rocketRadius || !world.los(c, chest)) continue;
+    const f = 1 - dist / d.rocketRadius;
+    const push = tB.subVectors(chest, c).normalize().multiplyScalar(d.rocketPush * f);
+    e.vel.add(push); e.vel.y += 4 * f;
+    const self = e === k.owner ? 0.6 : 1; // rocket jumps hurt, but don't always kill
+    applyDamage(e, d.rocketDamage * (0.3 + 0.7 * f) * self, { attacker: k.owner, bleed: true, weapon: d.name });
+  }
+}
+
 function updateGrenades(dt) {
   const r = 0.11;
   for (let i = G.grenades.length - 1; i >= 0; i--) {
@@ -798,8 +928,8 @@ function explode(g) {
     applyDamage(e, T.grenadeDamage * f, { attacker: g.owner, bleed: true, weapon: 'Frag' });
   }
 }
-function explodeFx(c) {
-  G.blasts.push({ from: c.clone(), time: G.time, strength: 6, up: 3, radius: T.grenadeRadius + 1 });
+function explodeFx(c, radius = T.grenadeRadius) {
+  G.blasts.push({ from: c.clone(), time: G.time, strength: 6, up: 3, radius: radius + 1 });
   sfx.play('explosion', volAt(c) * 1.2);
   boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = 60;
   burst(c.x, c.y, c.z, 0xffa040, 30, 9);
@@ -830,13 +960,23 @@ function updatePickups(dt) {
       if (G.time > p.expireAt || !p.available) { scene.remove(p.mesh); G.pickups.splice(i, 1); continue; }
       p.mesh.position.set(p.base.x, p.base.y + 0.12, p.base.z); p.mesh.rotation.y += dt * 0.4;
     } else {
-      if (!p.available && G.time >= p.respawnAt) { p.available = true; p.mesh.visible = true; if (p.kind === 'weapon') p.ammo = { mag: WEAPONS[p.weapon].mag, reserve: WEAPONS[p.weapon].reserve }; }
+      if (!p.available && G.time >= p.respawnAt) {
+        if (p.rotation) { p.rot++; setPickupWeapon(p, p.rotation[p.rot % p.rotation.length]); } // power pads take turns
+        p.available = true; p.mesh.visible = true; if (p.kind === 'weapon') p.ammo = { mag: WEAPONS[p.weapon].mag, reserve: WEAPONS[p.weapon].reserve };
+      }
       p.mesh.position.set(p.base.x, p.base.y + 0.55 + Math.sin(G.time * 2 + p.base.x) * 0.08, p.base.z);
       p.mesh.rotation.y += dt * 1.2;
     }
   }
 }
 
+// Swap the gun shown on a pad (power weapon rotation). Clients follow the host's snapshot.
+function setPickupWeapon(p, id) {
+  if (p.weapon === id) return;
+  p.weapon = id;
+  const vis = p.mesh.visible, pos = p.mesh.position.clone();
+  scene.remove(p.mesh); p.mesh = pickupModel(p); p.mesh.position.copy(pos); p.mesh.visible = vis; scene.add(p.mesh);
+}
 function consume(p) {
   p.taken = (p.taken || 0) + 1; // QA bots count how often each pickup gets used
   if (p.dropped) p.available = false;
@@ -891,10 +1031,11 @@ function checkPickups(e, dt) {
       const def = WEAPONS[p.weapon];
       const have = e.weapons.find((w) => w.def.id === p.weapon);
       if (have) {
-        const room = def.reserve * 1.5 - have.reserve;
+        const room = def.melee ? def.mag - have.mag : def.reserve * 1.5 - have.reserve; // the cleaver recharges its battery
         if (room > 0 && (p.ammo.mag + p.ammo.reserve) > 0) {
           const take = Math.min(room, p.ammo.mag + p.ammo.reserve);
-          have.reserve += take; consume(p); gotPickup(e, null, 0.7);
+          if (def.melee) have.mag += take; else have.reserve += take;
+          consume(p); gotPickup(e, null, 0.7);
         }
       } else if (e.weapons.length < 2) {
         e.weapons.push({ def, mag: p.ammo.mag, reserve: p.ammo.reserve }); consume(p);
@@ -980,7 +1121,7 @@ function spawnEntity(e) {
   e.weapons = [makeWeapon('carbine'), makeWeapon('pistol')]; e.cur = 0; e.grenades = T.grenadeStart;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
-  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.fireCooldown = 0.3;
+  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.fireCooldown = 0.3;
   e.target = null; e.path = null; e.lastSeenTime = -99; e.onGround = false; e.viewOffset = 0;
   e.mesh.rotation.set(0, 0, 0); e.mesh.visible = e !== G.focus;
   if (e === G.player) G.zoomed = false;
@@ -1000,7 +1141,12 @@ function updateEntity(e, dt) {
     if (!t || !t.alive) e.lungeT = 0;
     else {
       const d = tA.subVectors(t.pos, e.pos); const dist = Math.hypot(d.x, d.z);
-      if (dist < T.meleeRange * 0.8) meleeHit(e, t);
+      if (e.lungeBlade) { // the cleaver flies you at them in 3D, so it reaches up onto ledges and catches jumpers
+        const B = WEAPONS.blade, d3 = Math.hypot(dist, d.y);
+        if (d3 < B.hitRange * 0.75) bladeHit(e, t);
+        else { e.vel.set((d.x / d3) * B.lungeSpeed, (d.y / d3) * B.lungeSpeed + 1.5, (d.z / d3) * B.lungeSpeed); }
+        if (e.lungeT <= 0) e.lungeBlade = false;
+      } else if (dist < T.meleeRange * 0.8) meleeHit(e, t);
       else { e.vel.x = (d.x / dist) * 13; e.vel.z = (d.z / dist) * 13; }
     }
     crouchStep(e, inp);
@@ -1153,6 +1299,7 @@ function readPlayerInput(dt) {
 function nearSwapPickup() { return !!G.swapPrompt; }
 function aimOverEnemy() {
   const p = G.player; if (!p.alive) return false;
+  if (p.weapon?.def.melee) return p.weapon.mag > 0 && !!bladeTarget(p, p.weapon.def);
   const eye = p.eyePos(tA), aim = p.aimDir(tB);
   for (const o of G.entities) {
     if (!foes(p, o) || !o.alive) continue;
@@ -1212,6 +1359,7 @@ function updateFx(dt) {
     const k = Math.max(0, f.life / f.max);
     if (f.kind === 'spark') { f.vel.y -= 9 * dt; f.obj.position.addScaledVector(f.vel, dt); f.obj.scale.setScalar(k + 0.2); }
     else if (f.kind === 'fade') f.obj.material.opacity = k * 0.9;
+    else if (f.kind === 'puff') { f.obj.scale.setScalar(0.35 + (1 - k) * 1.4); f.obj.material.opacity = k * 0.45; f.obj.position.y += dt * 0.4; }
     else if (f.kind === 'orbball') { f.obj.scale.setScalar(0.5 + (1 - k) * 3.2); f.obj.material.opacity = k * 0.9; }
     else if (f.kind === 'ball') { f.obj.scale.setScalar(0.5 + (1 - k) * T.grenadeRadius * 0.7); f.obj.material.opacity = k * 0.9; }
     if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
@@ -1308,7 +1456,9 @@ function updateViewModel(dt) {
   if (!w) return;
   if (vmGunId !== w.def.id) {
     if (vmGun) vmRoot.remove(vmGun);
-    vmGun = gunModelMk2(w.def.id); vmGun.traverse((o) => (o.castShadow = false)); if (w.def.id === 'orb') { vmGun.scale.setScalar(0.62); vmGun.position.set(0.06, -0.06, 0.04); } vmRoot.add(vmGun); vmGunId = w.def.id;
+    vmGun = gunModelMk2(w.def.id); vmGun.traverse((o) => (o.castShadow = false)); if (w.def.id === 'orb') { vmGun.scale.setScalar(0.62); vmGun.position.set(0.06, -0.06, 0.04); }
+    if (w.def.id === 'blade') { vmGun.rotation.set(0.5, 0.15, -0.5); vmGun.position.set(0.05, -0.08, 0.1); }
+    if (w.def.id === 'rocket') { vmGun.scale.setScalar(0.5); vmGun.position.set(0.1, 0.0, 0.14); vmGun.rotation.set(0.05, 0.1, 0); } vmRoot.add(vmGun); vmGunId = w.def.id;
   }
   const rec = w.def.feel.recover;
   G.vmKick *= Math.exp(-rec * 0.8 * dt); G.vmRot *= Math.exp(-rec * 0.8 * dt);
@@ -1411,9 +1561,10 @@ function clearMatch() {
   for (const p of G.pickups) { scene.remove(p.mesh); if (p.ring) scene.remove(p.ring); }
   for (const g of G.grenades) scene.remove(g.mesh);
   for (const o of G.orbs) scene.remove(o.mesh);
+  for (const k of G.rockets) scene.remove(k.mesh);
   for (const m of netMeshes.values()) scene.remove(m.mesh);
   netMeshes.clear();
-  G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.events = []; G.hist = [];
+  G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
 }
@@ -1688,8 +1839,9 @@ function hostSend(dt) {
   const statics = G.pickups.filter((p) => !p.dropped);
   const base = {
     ty: 'snap', t: Math.round(G.time * 1000) / 1000, mt: Math.round(G.matchTime), ts: G.teamScore, ents: G.entities.map(entState),
-    gr: G.grenades.map((g) => [g.id, ...v3a(g.pos)]), ob: G.orbs.map((o) => [o.id, ...v3a(o.pos)]),
+    gr: G.grenades.map((g) => [g.id, ...v3a(g.pos)]), ob: G.orbs.map((o) => [o.id, ...v3a(o.pos)]), rk: G.rockets.map((k) => [k.id, ...v3a(k.pos), ...v3a(k.vel)]),
     pk: statics.map((p) => (p.available ? 1 : 0)).join(''),
+    pw: statics.map((p) => (p.rotation ? p.weapon : '')).join(','),
     dp: G.pickups.filter((p) => p.dropped && p.available).map((p) => [p.id, p.weapon, ...v3a(p.base)]),
   };
   for (const link of n.net.links.values()) {
@@ -1759,7 +1911,8 @@ function clientSnap(s) {
   for (const e of G.entities) { const st = s.map.get(e.id); if (st) { e.kills = st.k; e.deaths = st.d; } }
   // pickups
   const statics = G.pickups.filter((p) => !p.dropped);
-  statics.forEach((p, i) => { p.available = s.pk[i] === '1'; p.mesh.visible = p.available; });
+  const pw = s.pw ? s.pw.split(',') : [];
+  statics.forEach((p, i) => { if (pw[i]) setPickupWeapon(p, pw[i]); p.available = s.pk[i] === '1'; p.mesh.visible = p.available; });
   const keep = new Set(s.dp.map((d) => d[0]));
   for (const p of G.pickups.filter((x) => x.dropped && !keep.has(x.hostId))) { scene.remove(p.mesh); G.pickups.splice(G.pickups.indexOf(p), 1); }
   for (const [id, weapon, x, y, z] of s.dp) {
@@ -1850,15 +2003,20 @@ function interpolate(rt) {
   }
   // grenades and orbs
   const seen = new Set();
-  for (const [list, kind] of [[sb.gr, 'g'], [sb.ob, 'o']]) {
-    for (const [id, x, y, z] of list) {
+  for (const [list, kind] of [[sb.gr, 'g'], [sb.ob, 'o'], [sb.rk || [], 'r']]) {
+    for (const [id, x, y, z, vx, vy, vz] of list) {
       seen.add(id);
       let m = netMeshes.get(id);
-      if (!m) { m = kind === 'g' ? { mesh: grenadeMesh() } : orbMesh(); netMeshes.set(id, m); }
-      const prev = (kind === 'g' ? sa.gr : sa.ob).find((q) => q[0] === id);
+      if (!m) { m = kind === 'g' ? { mesh: grenadeMesh() } : kind === 'r' ? { mesh: rocketMesh(), puff: 0 } : orbMesh(); netMeshes.set(id, m); }
+      const prev = (kind === 'g' ? sa.gr : kind === 'r' ? sa.rk || [] : sa.ob).find((q) => q[0] === id);
       if (prev) m.mesh.position.set(prev[1] + (x - prev[1]) * k, prev[2] + (y - prev[2]) * k, prev[3] + (z - prev[3]) * k);
       else m.mesh.position.set(x, y, z);
       if (m.halo) m.halo.scale.setScalar(1 + Math.sin(G.time * 30) * 0.15);
+      if (kind === 'r') {
+        const dir = tB.set(vx, vy, vz).normalize();
+        m.mesh.lookAt(tA.copy(m.mesh.position).add(dir));
+        m.puff -= 1 / 60; if (m.puff <= 0) { m.puff = 0.03; rocketPuff(m.mesh.position, dir); }
+      }
     }
   }
   for (const [id, m] of netMeshes) if (!seen.has(id)) { scene.remove(m.mesh); netMeshes.delete(id); }
@@ -1882,9 +2040,9 @@ function clientEvent(ev) {
     case 'pop': { const c = at(ev.p); burst(c.x, c.y + 1.2, c.z, 0x8ff8ff, 22, 5); sfx.play('shieldPop', ev.id === me ? 1 : volAt(c) * 0.8); break; }
     case 'kill': killConfirm(ev.v); break;
     case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
-    case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s); break;
+    case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
-    case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p)); break;
+    case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p), ev.k === 'rocket' ? WEAPONS.rocket.rocketRadius : undefined); break;
     case 'snd': if (ev.id !== me) sfx.play(ev.s, volAt(at(ev.p))); break;
     case 'got': sfx.play('pickup'); if (ev.m) centerMsg(ev.m); if (ev.swap) { G.zoomed = false; G.swapAnim = 1; } break;
     case 'spawn': if (p) { p.yaw = ev.yaw; p.pitch = 0; G.zoomed = false; G.net.pending = []; G.smooth.set(0, 0, 0); } break;
@@ -1976,6 +2134,7 @@ function update(dt) {
   for (const e of [...G.entities]) { if (e.remote) updateRemote(e, dt); else updateEntity(e, dt); }
   updateGrenades(dt);
   updateOrbs(dt);
+  updateRockets(dt);
   updatePickups(dt);
   if (G.matchTime >= T.timeLimit) endMatch();
   if (isHost()) { recordHistory(); hostSend(dt); }

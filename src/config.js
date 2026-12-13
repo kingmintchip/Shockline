@@ -88,6 +88,24 @@ export const WEAPONS = {
     spread: 0, mag: 1, reserve: 2, reload: 1.6, zoom: 0, auto: false, priority: 5,
     botRange: [5, 26], sound: 'orb', tracer: 0x3ff6ff,
   },
+  // v0.12: two more power weapons. GUESS: all numbers, tune by feel.
+  // Ion Cleaver: fire (or melee) slashes. An enemy inside lungeRange in front of you turns the crosshair red,
+  // and a slash then launches you at them. Every hit kills, shields or not. mag = battery charges, no reload.
+  blade: {
+    feel: { kick: 0, kickYaw: 0, recover: 8, vmKick: 0, vmRot: 0, fov: 5, shake: 0.02, flash: [0xff7a2a, 0], rumble: [0.8, 0.8, 140], muzzle: -0.2 },
+    id: 'blade', name: 'Ion Cleaver', mode: 'melee', melee: true, cooldown: 0.55, damage: 250,
+    lungeRange: 6, lungeSpeed: 17, lungeTime: 0.4, hitRange: 2.4, lockCone: 0.9,
+    spread: 0, mag: 10, reserve: 0, reload: 0, zoom: 0, auto: false, priority: 5,
+    botRange: [0, 6], sound: 'blade', tracer: 0xff7a2a,
+  },
+  // Comet Launcher: a straight-flying rocket (no drop) with a big blast that hurts you too.
+  rocket: {
+    feel: { kick: 5, kickYaw: 0.8, recover: 5, vmKick: 0.18, vmRot: 0.25, fov: 4, shake: 0.05, flash: [0xffb060, 0.7], rumble: [1.0, 0.7, 240], muzzle: -0.7 },
+    id: 'rocket', name: 'Comet Launcher', mode: 'semi', projectile: 'rocket', cooldown: 0.85, damage: 0,
+    rocketSpeed: 30, rocketLife: 4, rocketRadius: 5, rocketDamage: 150, rocketPush: 14,
+    spread: 0, mag: 2, reserve: 4, reload: 2.4, zoom: 2, auto: false, priority: 5,
+    botRange: [7, 40], sound: 'rocket', tracer: 0xffb060,
+  },
 };
 
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
