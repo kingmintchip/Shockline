@@ -1,0 +1,64 @@
+# QA bots, long pass: every night, longer bot matches with several seeds on every map and mode. Likely bugs become
+# GitHub issues (one per bug, updated in place), and a rolling "[QA] Nightly bot report" issue sums up the night.
+# Screenshots are published to the qa-shots branch so issues can show them. Run it by hand from the Actions tab too.
+name: QA bots (nightly)
+on:
+  schedule:
+    - cron: '0 9 * * *' # 09:00 UTC, the middle of the night in the US
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Matches per map and mode
+        default: '3'
+      seconds:
+        description: Seconds per match
+        default: '600'
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: qa-nightly
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm i --no-save --no-package-lock playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Play bot matches
+        run: node tools/qa/run.mjs --seeds ${{ inputs.seeds || '3' }} --seconds ${{ inputs.seconds || '600' }}
+      - name: Upload report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-report
+          path: qa-report/
+          retention-days: 30
+      - name: Publish screenshots to the qa-shots branch
+        id: shots
+        run: |
+          day=$(date -u +%F)-${{ github.run_id }}
+          git config user.name "shockline-qa-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth=1 origin qa-shots; then git worktree add -B qa-shots shots-branch FETCH_HEAD
+          else git worktree add --orphan -b qa-shots shots-branch; fi
+          cd shots-branch
+          mkdir -p "$day" && cp ../qa-report/shots/*.jpg "$day"/ 2>/dev/null || true
+          # keep two weeks of screenshots
+          shopt -s nullglob; cutoff=$(date -u -d '14 days ago' +%F)
+          for d in */; do d=${d%/}; if [[ "${d:0:10}" < "$cutoff" ]]; then git rm -rq "$d" || true; fi; done
+          git add -A
+          if git commit -qm "QA screenshots $day"; then git push origin qa-shots; else echo "nothing to publish"; fi
+          echo "base=https://raw.githubusercontent.com/${{ github.repository }}/qa-shots/$day" >> "$GITHUB_OUTPUT"
+      - name: File and update issues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHOTS_BASE: ${{ steps.shots.outputs.base }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/qa/issues.mjs qa-report/report.json

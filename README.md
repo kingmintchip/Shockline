@@ -62,6 +62,20 @@ The seventh map, at step 2: a 1992 undersea resort of mosaic, wavy plaster and v
 ## Changing code: run the stamp
 After editing anything in `src/` or `vendor/`, run `node tools/stamp.js` and commit `index.html` with your change. It tags every script with a hash of its contents, so players who loaded an older version never get a mix of old and new files from their browser cache. A check on each pull request fails if you forget.
 
+## QA bots: automated bug hunting
+Bot-only matches run in headless Chromium on every map, in FFA and Team Slayer, and report anything that looks like a bug:
+bots stuck or trapped, players inside walls, through the floor or outside the arena, spots the bots' walking routes can't
+reach (spawns and pickups included), deaths right after spawning, matches that never end, long stretches with no kills,
+script errors and slow simulation ticks. Each report has the map, position, a screenshot and the seed to replay it.
+
+- **Every pull request** runs a 2-minute match per map and mode and posts one comment with the results. It fails only on crashes.
+- **Every night** (and on demand from the Actions tab) longer matches with 3 seeds each file one GitHub issue per likely bug,
+  labelled `qa-bot`, and keep a rolling `[QA] Nightly bot report` issue. A known bug updates its issue instead of filing a new one.
+  Close an issue when it's fixed; it reopens if the bots see it again. Label it `qa-ignore` to stop that.
+- **Locally:** `npm i playwright && npx playwright install chromium`, then `node tools/qa/run.mjs` (report in `qa-report/`).
+  `--only spindle:ffa:3` replays one match exactly. Matches are seeded and fixed-step, so a replay gives the same result.
+- In the browser, `?qa&seed=N&mode=team` loads a paused, seeded bot match driven by `window.__step(n)`.
+
 ## v0.4: play with friends (peer-to-peer test)
 Milestone 1 from the [multiplayer plan](https://claude.ai/artifact/KiXpeSUDEaTq61khGNqS9T). No server to pay for: the host's browser runs the match.
 

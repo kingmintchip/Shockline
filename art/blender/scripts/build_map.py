@@ -619,10 +619,11 @@ def dress_spindle(lv, mat, covers, walls):
             lv.slab("Arcade", scr, sx[0], y0 + 0.08, sx[1], y1 - 0.08, 1.25, 1.85)
             mx = sorted((f0, f0 + d * 0.2))
             lv.slab("Arcade", cyan if i % 2 == 0 else mag, mx[0], y0, mx[1], y1, 1.95, 2.15)
-    # mirror pillars at the atrium corners: chrome columns with neon rings at three heights (new collision)
+    # mirror pillars off the atrium corners: chrome columns with neon rings at three heights (new collision)
     pits = [r for r in KIT_RECTS if r.kind == "pit"]
+    PO = 2.4                      # far enough out that the corners stay open for bots and players
     for p in pits:
-        for (px, py) in ((p.x0 - 0.7, p.y0 - 0.7), (p.x1 + 0.7, p.y0 - 0.7), (p.x0 - 0.7, p.y1 + 0.7), (p.x1 + 0.7, p.y1 + 0.7)):
+        for (px, py) in ((p.x0 - PO, p.y0 - PO), (p.x1 + PO, p.y0 - PO), (p.x0 - PO, p.y1 + PO), (p.x1 + PO, p.y1 + PO)):
             top = CFG.get("ceiling", H["wall"])
             lv.lathe("MirrorPillars", chrome, [(0, 0), (0.42, 0), (0.42, top), (0, top)], bl(px, py, 0), n=20)
             for k, z in enumerate((0.6, 2.4, 5.2)):
