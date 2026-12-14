@@ -1391,6 +1391,9 @@ function updateEntity(e, dt) {
   } else moveStep(e, inp, dt);
   if (!e.alive) { if (e === G.player) showSwapPrompt(null); return; }
   updateWeapon(e, dt);
+  // Whirligig: the goo burns shield, then health (host / solo only; clients get the result in snapshots)
+  if (world.inGoo?.(e.pos)) applyDamage(e, world.look.goo.dps * dt, { attacker: null, bleed: true, weapon: 'Goo' });
+  if (!e.alive) return;
   // shields
   if (G.time - e.lastDamage > T.shieldDelay && e.shield < T.maxShield) {
     if (!e.charging) { e.charging = true; if (e === G.player) sfx.play('shieldCharge', 0.8); }
@@ -1412,10 +1415,14 @@ function moveStep(e, inp, dt) {
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
   const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1)
+    * (world.inGoo?.(e.pos) ? world.look.goo.slow : 1)   // Whirligig's goo
     * (1 - WEAPONS.chill.chillSlow * (e.chill || 0));
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   const lane = e.onGround ? world.laneAt(e.pos) : null;   // Gunmetal speed lane: a strong push along the lane
-  if (lane) { target.x += lane.dir[0] * T.walkSpeed * 0.95; target.z += lane.dir[1] * T.walkSpeed * 0.95; }
+  if (lane) {   // Gunmetal speed lane or Whirligig conveyor (look.lanes.speed, default 0.95 x walk pace)
+    const k = T.walkSpeed * (world.look.lanes.speed ?? 0.95);
+    target.x += lane.dir[0] * k; target.z += lane.dir[1] * k;
+  }
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
@@ -2570,6 +2577,17 @@ function laneCues() {
   laneCue = on;
 }
 
+// Whirligig: a klaxon before the vat floods, then a glugging rush as the goo pours in.
+let gooCue = 0;
+function gooCues() {
+  if (!world.look.goo || (G.state !== 'playing' && G.state !== 'paused')) { gooCue = 0; return; }
+  const cue = world.klaxonAt(G.time) ? 1 : world.gooLevel(G.time) !== null ? 2 : 0;
+  if (cue === gooCue) return;
+  gooCue = cue;
+  if (cue === 1) { sfx.play('klaxon'); centerMsg('Goo fill: get out of the vat'); }
+  if (cue === 2) sfx.play('gooFill');
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 function update(dt) {
@@ -2604,7 +2622,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
-  if (world) { world.clock = G.time; engineTestCues(); laneCues(); }
+  if (world) { world.clock = G.time; engineTestCues(); laneCues(); gooCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);

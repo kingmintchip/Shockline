@@ -389,6 +389,15 @@ function roam(b, D, m, P, eye, dt) {
     inp.fz = Math.cos(rel); inp.fx = -Math.sin(rel);
     if (t.y > b.pos.y + 0.6 && Math.hypot(t.x - b.pos.x, t.z - b.pos.z) < 3) inp.jump = true;
   } else {
+    if (world.gooDanger?.() && world.inVat(b.pos) && m.goalKind !== 'flee') {
+      // Whirligig: the klaxon is going or the vat is flooded: climb out by the nearest dry ground
+      let best = null, bd = Infinity;
+      for (const n of world.nodes) {
+        if (world.inVat(n) || n.y < -0.5) continue;
+        const d = (n.x - b.pos.x) ** 2 + (n.z - b.pos.z) ** 2; if (d < bd) { bd = d; best = n; }
+      }
+      b.path = world.findPath(world.nearestNode(b.pos), best); b.pathIdx = 0; b.goalUntil = g.time + 6; m.goalKind = 'flee';
+    }
     if (!b.path || b.pathIdx >= b.path.length || g.time > b.goalUntil) {
       if (b.path && b.pathIdx >= b.path.length) arrived(b, m, P, def);
       if (g.time >= m.holdUntil && g.time >= m.lookUntil) pickGoal(b, D, m, P);
