@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "whirligig")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -67,6 +67,11 @@ MAPS = {
     "gunmetal": {"title": "Gunmetal", "H": {"pit": -3.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 2.7},
                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
                  "pad_rise": True, "floating_centre": True, "dress": "metalheart"},
+    # Factory Pomo gadget factory: a 2.5 m goo vat (floods on a timer, see world.js), 3 m rim catwalks, docks and pipe
+    # galleries. Stack columns (pillars) run full height. pad_rise: the vat-floor spring pads throw you up onto the rims.
+    "whirligig": {"title": "Whirligig Works", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "wall": 9.0, "pillar": 9.0},
+                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
+                  "pad_rise": True},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
