@@ -196,19 +196,21 @@ export const DIFFICULTY = {
     fireCone: 0.14,          // starts shooting once the aim is this close (~8 deg)
     vision: 1.57,            // forward field of view (~90 deg)
     headChance: 0.05, lead: 0, spread: 0.025, semiDelay: 0.4,
-    strafe: 0.25, stopToFire: 1.0, jumpChance: 0.04, grenadeChance: 0.12, memory: 3, swapDelay: [4, 7],
+    // jumpChance: hop when starting a strafe run (more on a direction change); fightHop: hops per second in a fight
+    // (several times more just after being hit); routeHop: bunny hops per second on a long straight run
+    strafe: 0.25, stopToFire: 1.0, jumpChance: 0.04, fightHop: 0.1, routeHop: 0.01, grenadeChance: 0.12, memory: 3, swapDelay: [4, 7],
   },
   normal: {
     perceive: 0.22, react: [0.5, 0.7], surprise: 0.22,
     aimFreq: 13, aimDamp: 0.53, aimMaxSpeed: 10, tremor: 0.04, fireCone: 0.105, vision: 1.75,
     headChance: 0.12, lead: 0.3, spread: 0.012, semiDelay: 0.2,
-    strafe: 0.5, stopToFire: 0.75, jumpChance: 0.08, grenadeChance: 0.25, memory: 4, swapDelay: [3, 5],
+    strafe: 0.5, stopToFire: 0.75, jumpChance: 0.08, fightHop: 0.15, routeHop: 0.02, grenadeChance: 0.25, memory: 4, swapDelay: [3, 5],
   },
   hard: {
     perceive: 0.15, react: [0.3, 0.45], surprise: 0.12,
     aimFreq: 18, aimDamp: 0.62, aimMaxSpeed: 14, tremor: 0.02, fireCone: 0.07, vision: 2.1,
     headChance: 0.25, lead: 0.6, spread: 0.005, semiDelay: 0.08,
-    strafe: 0.7, stopToFire: 0.45, jumpChance: 0.12, grenadeChance: 0.4, memory: 6, swapDelay: [2, 3.5],
+    strafe: 0.7, stopToFire: 0.45, jumpChance: 0.12, fightHop: 0.35, routeHop: 0.03, grenadeChance: 0.4, memory: 6, swapDelay: [2, 3.5],
   },
 };
 
@@ -230,3 +232,7 @@ export const DEFAULT_PROFILE = { aggression: 0.5, strafe: 1, react: 1, aim: 1, o
 export const BOT_NAMES = ['Bishop', 'Kestrel', 'Nomad', 'Rook', 'Talon', 'Vesper', 'Cinder'];
 export const BOT_COLORS = [0xd94f3d, 0xe0a030, 0x8fbf3a, 0xb05cd6, 0xe86fa8, 0xd8d8d0, 0x5a8fd9];
 export const PLAYER_COLOR = 0x2fc6c0;
+
+// Railings (standing rule for every map): a railing you can see must stop you, or it must not be there. Map parts whose
+// name matches this get body-only collision in world.js and are checked by tools/qa/rails.mjs.
+export const RAILING = /Rail|Balustrade|Banister|Fence|Guard/i;

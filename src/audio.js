@@ -295,16 +295,37 @@ export class Sfx {
         this.noise(0.2, 'bandpass', 700, 0.4 * v, { to: 300, q: 2 });
         this.tone('triangle', 420, 260, 0.5, 0.12 * v, { delay: 0.05 });
         break;
-      case 'blade': // Ion Cleaver swing: a hard-light hum that sweeps past, with an electric edge
-        this.noise(0.22, 'bandpass', 600, 0.45 * v, { to: 2600, q: 1.4, attack: 0.04 });
-        this.tone('sawtooth', 160, 340, 0.22, 0.12 * v, { dist: true, attack: 0.03 });
-        this.tone('sine', 82, 120, 0.3, 0.25 * v, { verb: 0.2 });
-        this.noise(0.12, 'highpass', 5000, 0.12 * v, { delay: 0.05 });
+      // Ion Cleaver. Your own swing is split in two so the whoosh lands on the cut: bladeWind as the blade
+      // cocks, bladeStrike as it sweeps. Everyone else hears 'blade', both halves in one.
+      case 'blade':
+      case 'bladeWind': // the blade flares as it is drawn back: a hum climbing, a crackle along the edge
+        this.tone('sine', 70, 150, 0.14, 0.35 * v, { attack: 0.03 });
+        this.tone('sawtooth', 110, 210, 0.12, 0.05 * v, { dist: true, attack: 0.04 });
+        this.noise(0.1, 'bandpass', 350, 0.22 * v, { to: 1000, q: 1.2, attack: 0.06 });
+        this.noise(0.05, 'highpass', 6000, 0.06 * v, { delay: 0.02 });
+        if (name === 'bladeWind') break;
+        // fall through: the strike, a wind-up later
+      case 'bladeStrike': { // the cut: a heavy hard-light whoosh tearing past, low hum riding under it
+        const d = name === 'blade' ? 0.075 : 0;
+        this.noise(0.11, 'bandpass', 500, 0.6 * v, { to: 3400, q: 1.1, attack: 0.035, delay: d });
+        this.noise(0.2, 'bandpass', 3000, 0.4 * v, { to: 500, q: 1.3, delay: d + 0.09 });
+        this.tone('sawtooth', 240, 85, 0.26, 0.13 * v, { dist: true, delay: d });
+        this.tone('square', 480, 170, 0.14, 0.03 * v, { delay: d + 0.02 });
+        this.tone('sine', 150, 50, 0.32, 0.55 * v, { delay: d, verb: 0.25 });
+        this.noise(0.08, 'highpass', 6500, 0.12 * v, { delay: d + 0.05 });
         break;
-      case 'bladeKill': // the cut: a sizzle and a deep searing thump
-        this.noise(0.4, 'highpass', 3500, 0.35 * v, { to: 8000, verb: 0.3 });
-        this.tone('sawtooth', 420, 90, 0.3, 0.2 * v, { dist: true });
-        this.tone('sine', 60, 30, 0.45, 0.9 * v, { verb: 0.4 });
+      }
+      case 'bladeCharge': // lunging in with the blade cocked: a rising, tightening whine
+        this.tone('sawtooth', 170, 560, 0.38, 0.07 * v, { dist: true, attack: 0.12 });
+        this.tone('sine', 60, 120, 0.4, 0.4 * v, { attack: 0.1 });
+        this.noise(0.38, 'bandpass', 400, 0.3 * v, { to: 2400, q: 1.4, attack: 0.2 });
+        break;
+      case 'bladeKill': // the cut lands: a crack, a searing hiss and a deep drop
+        this.noise(0.04, 'highpass', 1800, 0.9 * v, { dist: true });
+        this.noise(0.18, 'bandpass', 2600, 0.5 * v, { to: 7000, q: 1.5 });
+        this.noise(0.45, 'highpass', 3500, 0.3 * v, { to: 8000, verb: 0.3, delay: 0.03 });
+        this.tone('sawtooth', 460, 80, 0.32, 0.22 * v, { dist: true });
+        this.tone('sine', 95, 26, 0.55, 1.0 * v, { verb: 0.4 });
         break;
       case 'rocket': // Comet launch: a hollow cough, then the motor's roar tearing away
         this.noise(0.06, 'highpass', 1500, 0.7 * v, { dist: true });
