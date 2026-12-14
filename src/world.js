@@ -157,6 +157,13 @@ const PADS = {
     [-10, -8, ['chill', 'arc']], [10, 8, ['chill', 'arc']],                // galleries
     // grenades on the upper decks, health on the ground ring
   ],
+  lumen: [
+    [0, 0, ['rocket', 'scatter']],  // Time Capsule pit under the observatory: a dead end with one ramp out
+    [0, 2.4, ['rail', 'swarm']],    // observatory: ride the orrery up, or take the one jump pad in full view
+    [-14, -18, ['saucer', 'marksman']], [14, -18, ['saucer', 'marksman']], // Hall of Maps
+    [-14, 15.5, ['chill', 'arc']], [14, 15.5, ['chill', 'arc']],           // Greenhouse Walk
+    [-30, 0, 'grenade'], [30, 0, 'grenade'],       // flag decks
+  ],
 };
 
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
@@ -198,6 +205,17 @@ const LOOK = {
     lanes: { on: 20, off: 20, list: [
       { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
+  // Lumen Academy (Utopian Scholastic): late morning on a perfect school day, clean white sun, soft blue sky bounce.
+  // orrery (see orreryAt): planets you can stand on circle the rotunda, `period` s a lap at `radius` m. Each one's top
+  // height swings with the angle: top = mid + amp * cos(2 * angle), so the low pair (amp > 0) rises to the balcony at
+  // the wing bridges (east and west) and the high pair (amp < 0) rises to the observatory at the north and south.
+  // GUESS: greybox values, the dressing pass tunes them.
+  lumen: { hemi: 1.35, sun: 2.6, sky: 0xf4f8ff, ground: 0xb8c2d4, sunColor: 0xfff8ec, fog: [0xdce8f6, 70, 200],
+    skyGrad: [0x2f5db8, 0x7fb0ea, 0xe6f0fa], sunDisc: 1, lamps: [[-29, 0, 0xff6a50], [29, 0, 0x4f9fff], [0, 0, 0xffe7a0]],
+    orrery: { period: 48, radius: 6, half: 1.0, thick: 0.5, planets: [
+      { phase: 0, mid: 2.15, amp: 1.25, color: 0x2f7fd8 }, { phase: Math.PI, mid: 2.15, amp: 1.25, color: 0x2e9b4f },
+      { phase: Math.PI / 2, mid: 4.9, amp: -1.5, color: 0xd63a2f }, { phase: Math.PI * 1.5, mid: 4.9, amp: -1.5, color: 0xf6c531 }],
+      sun: [0, 8.2, 0, 1.3] } },
 };
 
 export class World {
@@ -235,6 +253,8 @@ export class World {
     if (this.look.lanes) this.addLanes(this.look.lanes);
     if (this.look.snow) this.addSnow(this.look.snow);
     this.buildNav();
+    this.movers = [];
+    if (this.look.orrery) this.addOrrery(this.look.orrery);   // after buildNav: bots path round the planets, not over them
   }
 
   dispose() { this.scene.remove(this.root); }
@@ -402,6 +422,58 @@ export class World {
     }
     return null;
   }
+  // Lumen's orrery: where planet i is at match time t. x, z: centre; y: top of the ring you stand on.
+  orreryAt(i, t, out) {
+    const O = this.look.orrery, P = O.planets[i], a = P.phase + (t / O.period) * Math.PI * 2;
+    return out.set(Math.cos(a) * O.radius, P.mid + P.amp * Math.cos(2 * a), Math.sin(a) * O.radius);
+  }
+  addOrrery(O) {
+    const grey = new THREE.MeshStandardMaterial({ color: 0xb88a2e, roughness: 0.35, metalness: 0.7 });
+    O.planets.forEach((P, i) => {
+      const box = new THREE.Box3(); box.mover = true;
+      const m = { i, box, cur: new THREE.Vector3(), prev: new THREE.Vector3() };
+      this.boxes.push(box); this.movers.push(m);
+      // greybox look: a flat brass ring to stand on with the planet hanging under it
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(O.half * 1.15, O.half * 1.15, O.thick, 24), grey); ring.position.y = -O.thick / 2;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(O.half * 0.8, 20, 14), new THREE.MeshStandardMaterial({ color: P.color, roughness: 0.4 }));
+      ball.position.y = -O.thick - O.half * 0.75;
+      g.add(ring, ball); this.root.add(g); m.mesh = g;
+    });
+    if (O.sun) {
+      const [x, y, z, r] = O.sun;
+      const sun = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshStandardMaterial({ color: 0xf6c531, emissive: 0xf6a531, emissiveIntensity: 0.8 }));
+      sun.position.set(x, y, z); this.root.add(sun);
+    }
+    this.setMovers(0);
+    this.fx.push(() => { for (const m of this.movers) m.mesh.position.copy(this.orreryAt(m.i, this.clock, m.cur)); });
+  }
+  // Move every planet's collision box to match time t. Called once per tick by the game, before anything moves.
+  setMovers(t) {
+    const O = this.look.orrery; if (!O) return;
+    for (const m of this.movers) {
+      const c = this.orreryAt(m.i, t, m.cur);
+      m.box.min.set(c.x - O.half, c.y - O.thick, c.z - O.half); m.box.max.set(c.x + O.half, c.y, c.z + O.half);
+    }
+  }
+  // Ride a planet: how far the one under p moved in the last dt seconds (null when p isn't standing on one).
+  // Also lifts anyone a planet has swung into onto its top, or shoves them out sideways when it hits them low.
+  carry(p, r, h, t, dt, out) {
+    const O = this.look.orrery; if (!O) return null;
+    for (const m of this.movers) {
+      const prev = this.orreryAt(m.i, t - dt, m.prev), cur = this.orreryAt(m.i, t, m.cur);
+      const inside = (c) => Math.abs(p.x - c.x) < O.half + r && Math.abs(p.z - c.z) < O.half + r;
+      if (inside(prev) && Math.abs(p.y - prev.y) < 0.12) return out.subVectors(cur, prev);
+      if (inside(cur) && p.y < cur.y && p.y + h > cur.y - O.thick) {
+        if (p.y > cur.y - O.thick - 0.6) return out.set(0, cur.y - p.y, 0);
+        const dx = p.x - cur.x, dz = p.z - cur.z;   // under it: push out the short way
+        if (Math.abs(dx) > Math.abs(dz)) return out.set(Math.sign(dx) * (O.half + r + 0.01) - dx, 0, 0);
+        return out.set(0, 0, Math.sign(dz) * (O.half + r + 0.01) - dz);
+      }
+    }
+    return null;
+  }
+
   // One chevron (pointing +u) on a transparent tile, shared by every lane belt.
   chevronTex() {
     if (this._chev) return this._chev;

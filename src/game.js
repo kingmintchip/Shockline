@@ -299,7 +299,7 @@ const G = {
 };
 window.__shockline = G; window.__W = WEAPONS; // handy for debugging in the console
 
-const tA = new V3(), tB = new V3(), tC = new V3(), tD = new V3(), tE = new V3();
+const tA = new V3(), tB = new V3(), tC = new V3(), tD = new V3(), tE = new V3(); const tRide = new V3();
 const ray = new THREE.Ray();
 const R = T.radius;
 
@@ -1380,6 +1380,8 @@ function moveStep(e, inp, dt) {
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
+  const ride = world.carry(e.pos, R, e.height, G.time, dt, tRide);   // Lumen: stand on an orrery planet and it carries you
+  if (ride) { e.pos.add(ride); if (ride.y > 0 && e.vel.y < 0) e.vel.y = 0; }
   moveEntity(e, dt);
   padStep(e);
 }
@@ -2269,6 +2271,7 @@ function clientUpdate(dt) {
   const n = G.net, p = G.player, now = performance.now() / 1000;
   if (n.off === null || !p) { pressed.clear(); return; }
   G.time = now + n.off;
+  world?.setMovers(G.time);
   if (G.state === 'playing') readPlayerInput(dt); else { pressed.clear(); Object.assign(p.input, blankInput()); mouseDX = mouseDY = 0; }
   const inp = p.input;
   const b = (inp.jump ? 1 : 0) | (inp.fire ? 2 : 0) | (inp.melee ? 4 : 0) | (inp.grenade ? 8 : 0) | (inp.reload ? 16 : 0)
@@ -2482,6 +2485,7 @@ let last = performance.now();
 function update(dt) {
   G.time += dt; G.matchTime += dt;
   if (world) world.clock = G.time;   // map timers (Kosmograd's engine test) run on match time, so clients agree
+  world?.setMovers(G.time);         // Lumen's orrery planets
   if (!DEMO && G.state === 'playing') readPlayerInput(dt);
   else { pressed.clear(); mouseDX = mouseDY = 0; if (G.player && !G.player.isBot) Object.assign(G.player.input, blankInput()); }
   updateBots(dt);

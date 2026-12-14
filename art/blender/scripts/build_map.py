@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "lumen")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -67,6 +67,12 @@ MAPS = {
     "gunmetal": {"title": "Gunmetal", "H": {"pit": -3.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 2.7},
                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
                  "pad_rise": True, "floating_centre": True, "dress": "metalheart"},
+    # Utopian Scholastic school: the Time Capsule pit (2.5 m) under a floating 6 m observatory, a 3 m balcony ring, the
+    # Hall of Maps (3 m) and two 3 m flag decks. The orrery planets that orbit the rotunda are moving boxes in world.js.
+    # pit_first: a pickup drawn in the pit sits in the pit even though the observatory hangs over it.
+    "lumen": {"title": "Lumen Academy", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0},
+              "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "catwalk_pickups": True,
+              "pad_rise": True, "floating_centre": True, "pit_first": True, "hill_top": 2.0},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -1477,6 +1483,8 @@ def main():
             hi_pt = (r.cx, r.y1 + 0.5 if uy > 0 else r.y0 - 0.5)
             lo_pt = (r.cx, r.y0 - 0.5 if uy > 0 else r.y1 + 0.5)
         ends = ("upper", "tower", "deck", "catwalk", "pit", "ground") if CFG.get("ramps_to_catwalks") else ("tower", "deck", "pit", "ground")
+        if CFG.get("pit_first"):   # Lumen: the pit ramp's low end is under the observatory, so it must find the pit first
+            ends = ("pit",) + tuple(k for k in ends if k != "pit")
         hi = surface_height(rects, *hi_pt, ends) or 0.0
         lo = surface_height(rects, *lo_pt, ends) or 0.0
         if hi == lo == 0.0:
@@ -1748,6 +1756,8 @@ def main():
                     push = [-1 if x > cw.cx else 1, 0]
                 kind = "JumpPad"
             z = surface_height(rects, x, y) or 0.0
+        elif CFG.get("pit_first") and in_kind("pit", x, y):
+            z = H["pit"]
         elif in_kind("upper", x, y):
             z = H["upper"]
         elif CFG.get("catwalk_pickups") and in_kind("catwalk", x, y):
@@ -1791,7 +1801,7 @@ def main():
     for k, zname in CFG.get("zones", {}).items():
         for r in by(k):
             if k == "pit":
-                z0, z1 = H["pit"], (CFG.get("water") if zname == "Water" else CFG.get("ceiling", H["wall"]))
+                z0, z1 = H["pit"], (CFG.get("water") if zname == "Water" else CFG.get("hill_top", CFG.get("ceiling", H["wall"])))
                 add_zone(mk, zname, r.x0, r.y0, r.x1, r.y1, z0, z1)
             else:
                 add_zone(mk, zname, r.x0 - 3, r.y0 - 3, r.x1 + 3, r.y1 + 3, H["pit"], CFG.get("solid_bunker", 4) + 3)
