@@ -1,5 +1,6 @@
 // Arena geometry, collision (axis-aligned boxes) and bot navigation graph.
 import * as THREE from '../vendor/three.module.js';
+import { RAILING, T } from './config.js';
 
 const TEX = 2; // metres per texture tile
 
@@ -200,6 +201,11 @@ const LOOK = {
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
 };
 
+// Railings (RAILING in config.js): a railing you can see must stop you, or it must not be there. build_map.py gives
+// each one a "<Part>-col" box from the walkway up to the top bar, and tools/qa/rails.mjs fails if a railing mesh in a
+// map .glb has no box. Railing boxes stop bodies only, not shots, sight lines or thrown things: the bars are thin and
+// open underneath, so bullets, rockets and grenades still pass under or through them.
+
 export class World {
   // level: the JSON written by blender/scripts/build_map.py, visual: Object3D from the map's .glb
   constructor(scene, level, visual) {
@@ -212,7 +218,9 @@ export class World {
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
     this.root.add(visual);
-    for (const c of level.cols) this.addSlab(c);
+    this.rails = [];   // railings: block bodies (players, bots, ragdolls) but not shots, sight or thrown things
+    for (const c of level.cols) if (RAILING.test(c.part)) this.addRail(c); else this.addSlab(c);
+    this.addBounds(level);
     for (const m of level.markers) {
       const pos = new THREE.Vector3(m.x, m.y, m.z);
       if (m.kind === 'Spawn') this.spawns.push({ pos, yaw: Math.atan2(m.x, m.z), team: m.sub });
@@ -517,6 +525,77 @@ export class World {
     }
   }
 
+  // A body (feet at p, height h, radius r) coming down on a railing's top bar slides off to the side its middle is on.
+  // Returns false if there is no room there (a wall right behind the rail): then it stands on the bar after all.
+  slideOffRail(p, h, rail, r) {
+    const alongX = rail.max.x - rail.min.x >= rail.max.z - rail.min.z, ax = alongX ? 'z' : 'x';
+    const mid = (rail.min[ax] + rail.max[ax]) / 2, old = p[ax];
+    p[ax] = p[ax] >= mid ? rail.max[ax] + r + 0.002 : rail.min[ax] - r - 0.002;
+    if (!this.query(p.x - r, p.y + 0.001, p.z - r, p.x + r, p.y + h, p.z + r, true).length) return true;
+    p[ax] = old; return false;
+  }
+
+  // An invisible fence over the outer walls (their inner faces, up to 60 m): a blast can throw you high, but never out
+  // of the arena, and nobody stands on top of an outer wall.
+  // Like a railing it stops bodies only (shots and thrown things fly on and are cleaned up as before).
+  addBounds(level) {
+    const [w, d] = this.size, hw = w / 2, hd = d / 2, y0 = -3, y1 = 60, t = 3;
+    for (const [x0, z0, x1, z1] of [[-hw - t, -hd - t, hw + t, -hd], [-hw - t, hd, hw + t, hd + t], [-hw - t, -hd, -hw, hd], [hw, -hd, hw + t, hd]]) {
+      const box = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); box.rail = 'Boundary'; box.bound = true;
+      this.rails.push(box);
+    }
+  }
+
+  addRail(c) {
+    const top = Math.max(...c.tops);
+    const box = new THREE.Box3(new THREE.Vector3(c.x0, c.b, c.z0), new THREE.Vector3(c.x1, top, c.z1)); box.rail = c.part;
+    this.rails.push(box);
+  }
+
+  // Nav: move a point standing at height h out to 0.45 m from any railing next to it, onto the side that still has
+  // floor at that height (the side it was on, if both do). Null if there is no floor there.
+  offRail(x, h, z) {
+    const floorAt = (px, pz) => this.boxes.some((b) => Math.abs(b.max.y - h) < 0.001 && px + 0.013 > b.min.x && px + 0.013 < b.max.x && pz + 0.017 > b.min.z && pz + 0.017 < b.max.z);
+    let px = x, pz = z;
+    for (const r of this.rails) {
+      if (r.bound || r.max.y <= h + 0.56 || r.min.y >= h + 1.75) continue;
+      const alongX = r.max.x - r.min.x >= r.max.z - r.min.z, ax = alongX ? 'z' : 'x', lx = alongX ? 'x' : 'z';
+      const u = alongX ? px : pz, v = alongX ? pz : px, mid = (r.min[ax] + r.max[ax]) / 2;
+      if (u < r.min[lx] - 0.3 || u > r.max[lx] + 0.3 || Math.abs(v - mid) >= 0.45) continue;
+      const pref = v + 0.017 >= mid ? 1 : -1;
+      let moved = false;
+      for (const side of [pref, -pref]) {
+        const nv = mid + side * 0.45, qx = alongX ? px : nv, qz = alongX ? nv : pz;
+        if (floorAt(qx, qz)) { px = qx; pz = qz; moved = true; break; }
+      }
+      if (!moved) return null;
+    }
+    return floorAt(px, pz) ? [px, pz] : null;
+  }
+
+  // Does walking from (ax, az) to (bx, bz) with feet at y run into a railing too tall to step over?
+  hitsRail(ax, az, bx, bz, y, step) {
+    for (const r of this.rails) {
+      if (r.max.y <= y + step + 0.001 || r.min.y >= y + 1.75) continue;
+      if (this._crosses(r, ax, az, bx, bz)) return true;
+    }
+    return false;
+  }
+  // Does the step cross the rail's centre line within its length (plus a body radius at each end cap)?
+  _crosses(r, ax, az, bx, bz) {
+    const alongX = r.max.x - r.min.x >= r.max.z - r.min.z;
+    if (alongX) {
+      const mid = (r.min.z + r.max.z) / 2;
+      if (Math.sign(az - mid) === Math.sign(bz - mid)) return false;
+      const x = ax + ((bx - ax) * (mid - az)) / (bz - az);
+      return x > r.min.x - 0.3 && x < r.max.x + 0.3;
+    }
+    const mid = (r.min.x + r.max.x) / 2;
+    if (Math.sign(ax - mid) === Math.sign(bx - mid)) return false;
+    const z = az + ((bz - az) * (mid - ax)) / (bx - ax);
+    return z > r.min.z - 0.3 && z < r.max.z + 0.3;
+  }
+
   inZone(name, p) {
     for (const z of this.zones) {
       if (z.name === name && p.x > z.min[0] && p.x < z.max[0] && p.y > z.min[1] - 0.2 && p.y < z.max[1] && p.z > z.min[2] && p.z < z.max[2]) return true;
@@ -537,11 +616,17 @@ export class World {
   // ---------- collision queries
   // A ramp answers as a box whose top is the slope's height under the middle of the query, so anything standing
   // on it (players, grenades, ragdolls) rises and falls smoothly with the slope.
-  query(minx, miny, minz, maxx, maxy, maxz) {
+  // bodies: also railings (players, bots, ragdolls and nav; shots and thrown things pass them).
+  query(minx, miny, minz, maxx, maxy, maxz, bodies = false) {
     const out = this._q; out.length = 0;
     for (const b of this.boxes) {
       if (b.ramp) continue;
       if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+    }
+    if (bodies) {
+      for (const b of this.rails) {
+        if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+      }
     }
     let used = 0;
     for (const r of this.ramps) {
@@ -579,7 +664,14 @@ export class World {
   }
 
   // ---------- navigation
-  occupied(x, h, z, r) { return this.query(x - r, h + 0.56, z - r, x + r, h + 1.75, z + r).length > 0; }
+  // Railings count with a smaller radius: a node or step right beside a railing on a narrow catwalk is fine (walkable()
+  // stops paths that cross one), it just must not stand inside it.
+  occupied(x, h, z, r) {
+    if (this.query(x - r, h + 0.56, z - r, x + r, h + 1.75, z + r).length) return true;
+    const q = Math.min(r, 0.12);
+    for (const b of this.rails) if (b.max.x > x - q && b.min.x < x + q && b.max.y > h + 0.56 && b.min.y < h + 1.75 && b.max.z > z - q && b.min.z < z + q) return true;
+    return false;
+  }
 
   groundAt(x, z, ymax, r) {
     let best = -Infinity;
@@ -594,14 +686,38 @@ export class World {
   walkable(a, b, maxStep) {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.ceil(dist / 0.35);
-    let y = a.y;
+    // railings: at the start height (dropping off a railed edge), the end height (climbing onto one) and on the way
+    if (this.rails.length && (this.hitsRail(a.x, a.z, b.x, b.z, a.y, maxStep) || this.hitsRail(a.x, a.z, b.x, b.z, b.y, maxStep))) return false;
+    let y = a.y, px = a.x, pz = a.z;
     for (let i = 1; i <= n; i++) {
-      const t = i / n;
+      const t = i / n, qx = a.x + (b.x - a.x) * t, qz = a.z + (b.z - a.z) * t;
+      if (this.rails.length && this.hitsRail(px, pz, qx, qz, y, maxStep)) return false;   // no walking (or dropping) through a railing
+      px = qx; pz = qz;
       const g = this.groundAt(a.x + (b.x - a.x) * t + 0.013, a.z + (b.z - a.z) * t + 0.017, y + maxStep, 0.33); // off-edge, as in buildNav
       if (g === -Infinity) return false;
       y = g;
     }
     return Math.abs(y - b.y) < 0.25;
+  }
+
+  // Can you hop from node a up onto node b (rise 0.5 to 1.5 m), or step off a ledge from a down to b (up to 4.5 m)?
+  // The walk test can't answer these: right at the foot of a ledge the body already overlaps it, so it reads as
+  // blocked. Instead check that the ground between the two never drops into a hole, that nothing taller than the
+  // higher node stands in the way, and (going up) that there is room overhead to jump.
+  hoppable(a, b) {
+    const rise = b.y - a.y, dist = Math.hypot(b.x - a.x, b.z - a.z), hi = Math.max(a.y, b.y), lo = Math.min(a.y, b.y);
+    if (rise > 1.5 || rise < -4.5 || Math.abs(rise) < 0.5 || dist > 3) return false;
+    if (rise > 0 && this.query(a.x - 0.3, a.y + 1.8, a.z - 0.3, a.x + 0.3, b.y + 1.9, a.z + 0.3).length) return false; // low ceiling
+    if (this.rails.length && this.hitsRail(a.x, a.z, b.x, b.z, hi, 0.05)) return false;   // over a railing: no hop or drop
+    const n = Math.ceil(dist / 0.25);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, x = a.x + (b.x - a.x) * t + 0.013, z = a.z + (b.z - a.z) * t + 0.017;
+      let g = -Infinity;
+      for (const box of this.boxes) if (x > box.min.x && x < box.max.x && z > box.min.z && z < box.max.z && box.max.y <= hi + 0.05 && box.max.y > g) g = box.max.y;
+      if (g < lo - 0.3) return false;                                                       // a gap: not a simple hop
+      if (this.query(x - 0.05, hi + 0.05, z - 0.05, x + 0.05, hi + 1.75, z + 0.05, true).length) return false; // a wall or railing
+    }
+    return true;
   }
 
   buildNav() {
@@ -616,25 +732,96 @@ export class World {
         const sx = x + 0.013, sz = z + 0.017;
         for (const b of this.boxes) if (sx > b.min.x && sx < b.max.x && sz > b.min.z && sz < b.max.z) tops.add(b.max.y);
         for (const h of tops) {
-          if (h > 6.6 || this.occupied(x, h, z, 0.42)) continue;
-          const node = { id: nodes.length, x, y: h, z, i, j, links: [] };
+          if (h > 6.6) continue;
+          // a grid point on or right beside a railing (catwalk edges often sit on even metres) moves onto the walkway
+          const at = this.offRail(x, h, z);
+          if (!at || this.occupied(at[0], h, at[1], 0.42)) continue;
+          const node = { id: nodes.length, x: at[0], y: h, z: at[1], i, j, links: [] };
+          node.water = this.inWater(node); // slow going: routes avoid wading when there's a dry way round
           nodes.push(node);
           const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(node);
         }
       }
     }
+    const wade = 1 / Math.max(0.3, this.waterSpeed);
     for (const a of nodes) {
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue;
         const list = grid.get(key(a.i + di, a.j + dj)); if (!list) continue;
         for (const b of list) {
-          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * (a.water || b.water ? wade : 1);
           if (this.walkable(a, b, 0.6)) a.links.push({ to: b.id, cost: d });
-          else if (b.y - a.y > 0.6 && b.y - a.y < 1.5 && this.walkable(a, b, 1.5)) a.links.push({ to: b.id, cost: d + 2, jump: true });
+          else if (this.hoppable(a, b)) a.links.push(b.y > a.y ? { to: b.id, cost: d + 1.5, jump: true } : { to: b.id, cost: d + 0.5, drop: true });
         }
       }
     }
     this.nodes = nodes;
+    this.addPadLinks();
+  }
+
+  // Lifts and jump pads: give each one its own node right on the pad, then fly a test body off it (steering a few
+  // ways, as a bot would) and link the pad to wherever it lands. Bots then route over pads like over any step.
+  addPadLinks() {
+    const nodes = this.nodes;
+    for (const pad of this.pads) {
+      const pn = { id: nodes.length, x: pad.pos.x, y: pad.pos.y, z: pad.pos.z, links: [], pad };
+      // walk on from the ground around it (both ways, so the pad is also somewhere you can step off)
+      for (const n of nodes) {
+        if (Math.hypot(n.x - pn.x, n.z - pn.z) > 2.9 || Math.abs(n.y - pn.y) > 0.7) continue;
+        if (this.walkable(n, pn, 0.6)) n.links.push({ to: pn.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+        if (this.walkable(pn, n, 0.6)) pn.links.push({ to: n.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+      }
+      if (!nodes.some((n) => n.links.some((l) => l.to === pn.id))) continue; // nobody can walk onto it
+      nodes.push(pn);
+      const seen = new Set();
+      for (let k = -1; k < 16; k++) {
+        const steer = k < 0 ? null : [Math.sin((k / 16) * Math.PI * 2), Math.cos((k / 16) * Math.PI * 2)];
+        const land = this.flyFrom(pad, steer);
+        if (!land) continue;
+        const n = this.nearestNode(land.pos);
+        if (!n || n === pn || n.pad || seen.has(n.id) || Math.hypot(n.x - land.pos.x, n.z - land.pos.z) > 1.5 || Math.abs(n.y - land.pos.y) > 0.3) continue;
+        if (n.y < pad.pos.y + 0.6 && Math.hypot(n.x - pn.x, n.z - pn.z) < 4) continue; // fell back down next to it: no use
+        seen.add(n.id);
+        pn.links.push({ to: n.id, cost: land.t * T.walkSpeed + 1, pad: true, steer });
+      }
+    }
+  }
+
+  // A rough copy of the game's movement for a body launched off a pad, steering (or not) with air control.
+  // Returns where and when it lands, or null if it never does.
+  flyFrom(pad, steer) {
+    // launch speeds as in game.js padStep
+    const up = pad.rise ? Math.sqrt(2 * T.gravity * (pad.rise + 1.2)) : pad.kind === 'Lift' ? 12.2 : 11.2;
+    const R = T.radius, H = T.height, dt = 1 / 60, p = pad.pos.clone(), v = new THREE.Vector3(0, up, 0);
+    let push = pad.push ? pad.pos.y + (pad.rise ?? 3.0) : null;
+    for (let i = 0; i < 360; i++) {
+      if (push !== null && p.y > push) { v.x = pad.push[0] * 3.6; v.z = pad.push[1] * 3.6; push = null; }
+      if (steer && i > 3) {
+        const tx = steer[0] * T.walkSpeed, tz = steer[1] * T.walkSpeed, dx = tx - v.x, dz = tz - v.z, dl = Math.hypot(dx, dz), step = T.airAccel * dt;
+        if (dl > step) { v.x += (dx / dl) * step; v.z += (dz / dl) * step; } else { v.x = tx; v.z = tz; }
+      }
+      for (const axis of ['x', 'z']) {
+        const old = p[axis]; p[axis] += v[axis] * dt;
+        const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R, true);
+        if (!hits.length) continue;
+        let top = -Infinity, rail = false; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = !!b.rail; }
+        if (v.y <= 0 && top - p.y <= 0.3 && !rail) { p.y = top; continue; }
+        p[axis] = old; v[axis] = 0;
+      }
+      v.y -= T.gravity * this.gravityScale(p) * dt;
+      p.y += v.y * dt;
+      const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R, true);
+      if (hits.length) {
+        if (v.y <= 0) {
+          let top = -Infinity, rail = null; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = b.rail ? b : null; }
+          if (rail && this.slideOffRail(p, H, rail, R)) continue;   // as in game.js: nobody lands on a top bar
+          p.y = top; return i > 5 ? { pos: p, t: i * dt } : null;
+        }
+        let bot = Infinity; for (const b of hits) bot = Math.min(bot, b.min.y); p.y = bot - H - 0.002; v.y = 0;
+      }
+      if (p.y < pad.pos.y - 20) return null;
+    }
+    return null;
   }
 
   nearestNode(p) {

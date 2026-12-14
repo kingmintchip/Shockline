@@ -52,7 +52,7 @@ window.__qaRun = function qaRun(opts) {
     const ns = nodes.filter((n) => comp[n.id] === c), mid = midOf(c);
     const xs = ns.map((n) => n.x), zs = ns.map((n) => n.z);
     add({ kind: 'nav-island', severity: 'bug', who: labels.join(', '), ...mid, island: `${Math.round(mid.x)}_${Math.round(mid.z)}`, area: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)],
-      detail: `An area (x ${Math.min(...xs)} to ${Math.max(...xs)}, z ${Math.min(...zs)} to ${Math.max(...zs)}) is cut off from the rest of the bots' walking routes. On it: ${labels.join(', ')}. Bots can't walk there, or out of it if they spawn there. Lifts and jump pads aren't part of the bots' routes yet.` });
+      detail: `An area (x ${Math.min(...xs)} to ${Math.max(...xs)}, z ${Math.min(...zs)} to ${Math.max(...zs)}) is cut off from the rest of the bots' walking routes. On it: ${labels.join(', ')}. Bots can't walk there, or out of it if they spawn there. Bot routes include hops up to 1.5 m, drops, lifts and jump pads (world.js buildNav), so this needs a way in that none of those covers.` });
   }
   for (const [id, labels] of pockets) add({ kind: 'nav-pocket', severity: 'bug', who: labels.join(', '), x: nodes[id].x, y: nodes[id].y, z: nodes[id].z, detail: `Bots can walk to ${labels.join(', ')} but have no walkable way back out.` });
   return runMatch();
