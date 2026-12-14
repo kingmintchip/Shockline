@@ -183,6 +183,20 @@ export const MODES = {
 // Low Orbit: a gravity rule that works with every mode. Lower gravity, slightly softer jump, so jumps go higher and hang.
 export const LOW_ORBIT = { name: 'Low Orbit', gravity: 0.45, jump: 0.85 };
 
+// Funhouse: silly toggles that stack on top of any mode, map and rule (?fun=bighead,bighands,bobble,confetti).
+// Each one is independent. GUESS: all numbers, tune by feel.
+export const FUNHOUSE = {
+  // helmets grow from the neck; the head hit sphere grows with them, so headshots get easier
+  bighead: { name: 'Big Head', scale: 3, hitScale: 2.6 },
+  // giant gloves on the body and in first person; melee reaches further, lunges further and shoves harder
+  bighands: { name: 'Big Hands', scale: 2.6, reach: 1.5, lunge: 1.3, push: 1.8 },
+  // heads sit on a spring and wobble when you run, jump or turn, then pop off when you die
+  bobble: { name: 'Bobblehead', scale: 1.35, spring: 140, damp: 7, drive: 0.02, pop: 8.5 },
+  // every death bursts into confetti with a party horn, instead of a ragdoll, an explosion or a melt
+  confetti: { name: 'Confetti Kills', pieces: 220, speed: 6.5, life: 7 },
+};
+export const FUN_KEYS = Object.keys(FUNHOUSE);
+
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
 // they see the world a beat late, re-react when you change direction, and aim with a springy
 // "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.
