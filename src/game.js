@@ -9,6 +9,7 @@ import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
 import { LEVELS } from './assets_data.js';
 import { Sfx } from './audio.js';
+import { bladePose, makeTrail, updateTrail, swooshMesh, BLADE_COCK, BLADE_HIT, BLADE_END } from './blade.js';
 import { HostNet, ClientNet, makeCode, cleanCode } from './net.js';
 
 const V3 = THREE.Vector3;
@@ -113,6 +114,7 @@ const vmRoot = new THREE.Group(); vmScene.add(vmRoot);
 window.__vm = vmRoot;
 const vmFlash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
 vmRoot.add(vmFlash);
+const vmTrail = makeTrail(); vmScene.add(vmTrail); // Ion Cleaver smear
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -293,7 +295,7 @@ const G = {
   usingPad: false, lastBeep: 0, blasts: [],
   // multiplayer: net = null (solo) or { role: 'host' | 'client', ... }
   net: null, smooth: new V3(), mode: 'ffa', teamScore: [0, 0], events: [], hist: [], nextObj: 1, rewindTo: null, cosmetic: false, replaying: false,
-  kickP: 0, kickY: 0, kickRecover: 10, roll: 0, fovPunch: 0, vmKick: 0, vmRot: 0, pumpT: 9, meleeT: 9, hitStop: 0,
+  kickP: 0, kickY: 0, kickRecover: 10, roll: 0, fovPunch: 0, vmKick: 0, vmRot: 0, pumpT: 9, meleeT: 9, hitStop: 0, bladeT: 9, bladeSide: -1, bladeHold: 0, bladeFreeze: 0, bladeBoost: 1,
 };
 window.__shockline = G; window.__W = WEAPONS; // handy for debugging in the console
 
@@ -494,7 +496,7 @@ function applyDamage(target, amount, o) {
 function killEntity(victim, attacker, weaponLabel, head) {
   if (!victim.alive) return;
   victim.alive = false; victim.deaths++; victim.respawnAt = G.time + T.respawnTime; victim.deathTime = G.time;
-  victim.health = 0; victim.burstLeft = 0; victim.lungeT = 0; victim.lungeBlade = false;
+  victim.health = 0; victim.burstLeft = 0; victim.lungeT = 0; victim.lungeBlade = false; victim.bladeStrikeAt = 0;
   if (attacker && attacker !== victim) {
     attacker.kills++;
     if (G.mode === 'team' && G.game === 'slayer') G.teamScore[attacker.team]++;
@@ -674,6 +676,7 @@ function updateWeapon(e, dt) {
       else if (inp.melee) melee(e);
     }
     if (e.meleeStrikeAt && G.time >= e.meleeStrikeAt) { e.meleeStrikeAt = 0; meleeStrike(e); }
+    if (e.bladeStrikeAt && G.time >= e.bladeStrikeAt) bladeStrike(e);
     if (inp.grenade && e.grenades > 0 && e.grenadeCooldown <= 0) throwGrenade(e);
     return;
   }
@@ -754,20 +757,47 @@ function bladeTarget(e, def = WEAPONS.blade) {
   }
   return best;
 }
+// A slash cocks the blade for BLADE_COCK seconds, then cuts. In reach, the cut lands then; out of reach but
+// locked, you lunge with the blade held cocked and the cut lands on contact.
 function bladeSlash(e, def) {
   e.fireCooldown = def.cooldown; e.meleeCooldown = def.cooldown; e.lastFired = G.time;
-  if (e === G.player) { G.meleeT = 0; applyFeel(def); }
-  sfx.play('blade', e === G.player ? 0.9 : volAt(e.pos));
+  const t = bladeTarget(e, def); // clients run it too, but only to pick the animation
+  const far = !!t && e.pos.distanceTo(t.pos) > def.hitRange;
+  if (e === G.player) { applyFeel(def); bladeSwingStart(t ? (far ? def.lungeTime + 0.15 : 0.25) : 0); sfx.play('bladeWind', 0.9); }
+  else sfx.play('blade', volAt(e.pos));
+  bladeSwingFx(e, far);
   emit({ e: 'snd', s: 'blade', p: v3a(e.pos), id: e.id });
   if (G.cosmetic) return; // the host decides the hit
   e.weapon.mag--;
-  const t = bladeTarget(e, def);
   if (!t) return;
-  if (e.pos.distanceTo(t.pos) > def.hitRange) {
+  if (far) {
     e.lungeT = def.lungeTime; e.lungeTarget = t; e.lungeBlade = true;
-    if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 8; }
-    if (e.remote) emit({ e: 'lunge', to: e.id });
-  } else bladeHit(e, t);
+    if (e === G.player) { sfx.play('lunge', 0.8); sfx.play('bladeCharge', 0.8); G.fovPunch += 8; }
+    if (e.remote) emit({ e: 'lunge', to: e.id, bl: 1 });
+  } else { e.bladeStrikeAt = G.time + BLADE_COCK; e.bladeStrikeTarget = t; }
+}
+// The cocked cut lands, if they are still there to be cut.
+function bladeStrike(e) {
+  const o = e.bladeStrikeTarget, def = WEAPONS.blade; e.bladeStrikeAt = 0; e.bladeStrikeTarget = null;
+  if (o && o.alive && foes(e, o) && e.pos.distanceTo(o.pos) < def.hitRange * 1.4) bladeHit(e, o);
+}
+// What everyone else sees of a swing: the body whips round, and a whiff leaves a crescent of hard light.
+function bladeSwingFx(e, far) {
+  e.swingAt = G.time; e.swingSide = -(e.swingSide || 1); e.swingFar = far;
+  if (e === G.focus || far) return; // a lunge shows its crescent at the cut instead
+  const g = new THREE.Group(), roll = new THREE.Group(), flat = new THREE.Group(), m = swooshMesh(1.4, e.swingSide, 0xff7a2a, 2.4);
+  m.rotation.z = Math.PI / 2; flat.rotation.x = -Math.PI / 2; roll.rotation.z = e.swingSide * 0.95; // a diagonal cut, so it never shows edge-on at eye level
+  flat.add(m); roll.add(flat); g.add(roll);
+  g.position.set(e.pos.x, e.pos.y + e.height * 0.62, e.pos.z); g.rotation.y = e.yaw;
+  m.material.opacity = 0; scene.add(g);
+  G.fx.push({ obj: g, mesh: m, life: 0.3, max: 0.3, kind: 'swoosh', delay: BLADE_COCK, spin: e.swingSide * 1.6 });
+}
+// The cut: a bigger crescent across the victim, facing whoever is watching.
+function bladeCutFx(pos, side) {
+  const g = new THREE.Group(), m = swooshMesh(0.95, side, 0xff8a3a, 2.9);
+  g.add(m); g.position.set(pos.x, pos.y + 1.15, pos.z); g.lookAt(camera.position); m.rotation.z = side * 0.7 + Math.PI;
+  scene.add(g);
+  G.fx.push({ obj: g, mesh: m, life: 0.28, max: 0.28, kind: 'swoosh', delay: 0, spin: side * 0.8, grow: 0.5 });
 }
 function bladeHit(e, o) {
   e.lungeT = 0; e.lungeBlade = false;
@@ -783,7 +813,8 @@ function meleeFx(attackerIsMe, victimIsMe, behind, pos, shielded, blade = false)
   const near = attackerIsMe || victimIsMe;
   sfx.play(behind ? 'meleeKill' : 'melee', near ? 1 : volAt(pos));
   burst(pos.x, pos.y + 1.2, pos.z, blade ? 0xff7a2a : shielded ? 0x8ff8ff : 0xffd090, blade ? 26 : 14, blade ? 6 : 4);
-  if (blade) sfx.play('bladeKill', near ? 1 : volAt(pos));
+  if (blade) { sfx.play('bladeKill', near ? 1 : volAt(pos)); bladeCutFx(pos, attackerIsMe ? G.bladeSide : Math.random() < 0.5 ? 1 : -1); }
+  if (blade && attackerIsMe) { bladeContact(); flash('vignette', 0.35); }
   if (near) G.hitStop = behind ? 0.12 : 0.07; // freeze-frame so contact lands (only your screen in multiplayer)
   if (attackerIsMe) { G.kickP -= 2.5 * DEG; G.roll += 4 * DEG; G.shake = Math.max(G.shake, 0.05); rumble(1, 1, 140); }
   if (victimIsMe) { G.shake = 0.15; G.roll -= 5 * DEG; rumble(1, 0.6, 200); }
@@ -1313,7 +1344,7 @@ function spawnEntity(e) {
   e.cur = 0;
   // Testing shortcut: ?give=orb,marksman spawns you (everyone in ?demo) with those guns.
   if (GIVE.length && (e === G.player || DEMO || e.remote)) GIVE.slice(0, 2).forEach((id, i) => { e.weapons[i] = makeWeapon(id); });
-  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.fireCooldown = 0.3; e.chill = 0; e.lockT = 0; e.lockTarget = null;
+  e.height = T.height; e.crouch = false; e.reloading = false; e.burstLeft = 0; e.lungeT = 0; e.lungeBlade = false; e.bladeStrikeAt = 0; e.fireCooldown = 0.3; e.chill = 0; e.lockT = 0; e.lockTarget = null;
   e.target = null; e.path = null; e.lastSeenTime = -99; e.onGround = false; e.viewOffset = 0;
   e.mesh.rotation.set(0, 0, 0); e.mesh.visible = e !== G.focus;
   if (e === G.player) G.zoomed = false;
@@ -1570,7 +1601,12 @@ function updateFx(dt) {
     else if (f.kind === 'fade') f.obj.material.opacity = k * 0.9;
     else if (f.kind === 'puff') { f.obj.scale.setScalar(0.35 + (1 - k) * 1.4); f.obj.material.opacity = k * 0.45; f.obj.position.y += dt * 0.4; }
     else if (f.kind === 'orbball') { f.obj.scale.setScalar(0.5 + (1 - k) * 3.2); f.obj.material.opacity = k * 0.9; }
+    else if (f.kind === 'swoosh') { // waits out the wind-up, then sweeps, grows and fades
+      if (f.delay > 0) { f.delay -= dt; f.life += dt; f.mesh.material.opacity = 0; }
+      else { f.mesh.material.opacity = Math.min(1, k * 1.6); f.mesh.rotation.z += f.spin * dt; f.obj.scale.setScalar(1 + (1 - k) * (f.grow || 0.15)); }
+    }
     else if (f.kind === 'ball') { f.obj.scale.setScalar(0.5 + (1 - k) * T.grenadeRadius * 0.7); f.obj.material.opacity = k * 0.9; }
+    if (f.life <= 0 && f.kind === 'swoosh') { scene.remove(f.obj); f.mesh.geometry.dispose(); f.mesh.material.dispose(); G.fx.splice(i, 1); continue; }
     if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
   }
   boomLight.intensity *= Math.exp(-10 * dt);
@@ -1725,6 +1761,7 @@ function updateViewModel(dt) {
   muzzleLight.intensity *= Math.exp(-30 * dt);
   // melee keyframes: [time, x, y, z, rotX, rotY, rotZ] offsets
   const M = meleePose(G.meleeT);
+  if (vmGunId === 'blade') { const B = updateBladeSwing(dt); for (let j = 0; j < 6; j++) M[j] += B[j]; } else vmTrail.visible = false;
   if (vmGunId === 'core') { // the core crackles in your hand and flares through a swing
     animateCore(vmGun, dt, G.time, G.meleeT < 0.35 ? 1 - G.meleeT / 0.35 * 0.7 : 0.3);
     M[2] -= Math.sin(Math.PI * clamp(G.meleeT / 0.3, 0, 1)) * 0.12; // shove it forward into them
@@ -1745,7 +1782,40 @@ function updateViewModel(dt) {
   vmRoot.visible = p.alive && !G.zoomed;
 }
 
+// Ion Cleaver swing, first person. Slashes alternate forehand and backhand. Every slash cocks the blade
+// over the shoulder; a lunge holds it there while you fly in, and contact snaps the swing to mid-sweep and
+// freezes it for a beat with the smear lit, so the cut lands on the frame you hit.
+const VM_BASE = new V3(0.22, -0.22, -0.48), BLADE_ROOT = new V3(0, 0.01, -0.3), BLADE_TIP = new V3(0, 0.01, -0.8), bladeOut = [];
+function bladeSwingStart(hold) {
+  G.bladeT = 0; G.bladeSide = -G.bladeSide; G.bladeHold = hold; G.bladeFreeze = 0; G.bladeBoost = 1;
+  G.roll -= G.bladeSide * 2 * DEG; G.kickP += 1.2 * DEG; // the shoulder winds up
+}
+function bladeContact() {
+  G.bladeHold = 0; G.bladeFreeze = 0.11; G.bladeBoost = 1.8;
+  if (G.bladeT < BLADE_HIT) G.bladeT = BLADE_HIT;
+  G.kickY += G.bladeSide * 2.5 * DEG; G.roll += G.bladeSide * 6 * DEG;
+}
+function updateBladeSwing(dt) {
+  let bdt = dt;
+  if (G.bladeFreeze > 0) { G.bladeFreeze -= dt; bdt = 0; }
+  const prev = G.bladeT;
+  if (G.bladeHold > 0) { G.bladeHold -= dt; G.bladeT = Math.min(G.bladeT + bdt, BLADE_COCK); } else G.bladeT += bdt;
+  if (prev < BLADE_COCK && G.bladeT >= BLADE_COCK && prev > 0) { // the strike: body and camera turn into the cut
+    G.kickY += G.bladeSide * 1.5 * DEG; G.roll += G.bladeSide * 4 * DEG; G.kickP -= 1.5 * DEG; G.fovPunch += 3;
+    sfx.play('bladeStrike', 0.9);
+  }
+  if (G.bladeBoost > 1 && G.bladeFreeze <= 0) G.bladeBoost = Math.max(1, G.bladeBoost - dt * 4);
+  if (G.bladeHold > 0 && G.bladeT >= BLADE_COCK) { // cocked through a lunge: tremble with charge
+    bladeOut.length = 6; bladePose(G.bladeT, G.bladeSide, bladeOut);
+    bladeOut[0] += rand(-0.004, 0.004); bladeOut[1] += rand(-0.004, 0.004);
+  } else bladePose(G.bladeT, G.bladeSide, bladeOut);
+  vmGun.updateMatrix();
+  updateTrail(vmTrail, G.bladeT, G.bladeSide, VM_BASE, vmGun.matrix, BLADE_ROOT, BLADE_TIP, G.bladeBoost);
+  return bladeOut;
+}
+
 // ---------------------------------------------------------------- render
+const tPose = [];
 function updateMeshes(dt) {
   for (const e of G.entities) {
     const m = e.mesh, u = m.userData;
@@ -1774,6 +1844,10 @@ function updateMeshes(dt) {
       e.heldGun = holdId === 'core' ? coreModel(0.55, true) : gunModelMk2(holdId); u.gunHold.add(e.heldGun); e.heldGunId = holdId;
     }
     if (holdId === 'core') animateCore(e.heldGun, dt, G.time, G.time - (e.swingAt || -9) < 0.35 ? 1 : 0.3);
+    // Ion Cleaver in third person: the upper body winds up and whips through the cut
+    const sw = holdId === 'blade' ? G.time - (e.swingAt || -9) : 9;
+    if (sw < BLADE_END) { bladePose(sw, e.swingSide || 1, tPose); u.torso.rotation.y = tPose[4] * 0.55; u.torso.rotation.z = tPose[5] * 0.12; u.gunHold.rotation.x = tPose[3] * 0.8; }
+    else if (u.torso.rotation.y !== 0) { u.torso.rotation.y = 0; u.torso.rotation.z = 0; u.gunHold.rotation.x = 0; }
   }
 }
 
@@ -1829,7 +1903,7 @@ function clearMatch() {
   for (const m of netMeshes.values()) scene.remove(m.mesh);
   netMeshes.clear();
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.discs = []; G.events = []; G.hist = [];
-  G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0;
+  G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0; G.bladeT = 9; G.bladeHold = 0; G.bladeFreeze = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
   clearObjective();
 }
@@ -2021,7 +2095,7 @@ function hostOnLeave(link) {
 function removeEntity(e) {
   scene.remove(e.mesh);
   G.entities = G.entities.filter((x) => x !== e);
-  for (const o of G.entities) { if (o.target === e) o.target = null; if (o.lungeTarget === e) o.lungeT = 0; if (o.lastAttacker === e) o.lastAttacker = null; }
+  for (const o of G.entities) { if (o.target === e) o.target = null; if (o.lungeTarget === e) o.lungeT = 0; if (o.bladeStrikeTarget === e) o.bladeStrikeAt = 0; if (o.lastAttacker === e) o.lastAttacker = null; }
 }
 function hostOnMessage(link, msg) {
   if (msg.ty === 'in') {
@@ -2314,10 +2388,16 @@ function clientEvent(ev) {
     case 'kill': killConfirm(ev.v); break;
     case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
-    case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
+    case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6;
+      if (ev.bl) { sfx.play('bladeCharge', 0.8); if (G.bladeT < BLADE_COCK + 0.02) G.bladeHold = WEAPONS.blade.lungeTime + 0.15; } // hold the cocked blade through the lunge
+      break;
     case 'zap': zapFx(at(ev.a), at(ev.b), ev.id === me, ev.v === me); break;
     case 'boom': if (ev.k === 'orb') orbBurstFx(at(ev.p)); else explodeFx(at(ev.p), WEAPONS[ev.k]?.rocketRadius, ev.k === 'swarm'); break;
-    case 'snd': if (ev.id !== me) sfx.play(ev.s, volAt(at(ev.p))); break;
+    case 'snd': if (ev.id !== me) {
+      sfx.play(ev.s, volAt(at(ev.p)));
+      const e = ev.s === 'blade' && G.entities.find((x) => x.id === ev.id);
+      if (e) { const t = bladeTarget(e); bladeSwingFx(e, !!t && e.pos.distanceTo(t.pos) > WEAPONS.blade.hitRange); }
+    } break;
     case 'got': sfx.play('pickup'); if (ev.m) centerMsg(ev.m); if (ev.swap) { G.zoomed = false; G.swapAnim = 1; } break;
     case 'spawn': if (p) { p.yaw = ev.yaw; p.pitch = 0; G.zoomed = false; G.net.pending = []; G.smooth.set(0, 0, 0); } break;
   }
