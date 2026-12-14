@@ -361,7 +361,8 @@ function bodyBlock(e) {
     if (o.pos.y >= p.y + e.height - 0.1 || p.y >= o.pos.y + o.height - 0.1) continue; // above or below them
     const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz);
     if (d >= BODY) continue;
-    const nx = d > 1e-4 ? dx / d : Math.cos(e.id || 0), nz = d > 1e-4 ? dz / d : Math.sin(e.id || 0), k = BODY - d;
+    // at most 8 cm a step, so a shove can never carry a body through a thin wall
+    const nx = d > 1e-4 ? dx / d : Math.cos(e.id || 0), nz = d > 1e-4 ? dz / d : Math.sin(e.id || 0), k = Math.min(0.08, BODY - d);
     const ox = p.x, oz = p.z; p.x += nx * k; p.z += nz * k;
     if (world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + e.height, p.z + R).length) { p.x = ox; p.z = oz; continue; } // pinned against a wall: let it be
     const vn = e.vel.x * nx + e.vel.z * nz;
