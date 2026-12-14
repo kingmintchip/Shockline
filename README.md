@@ -192,6 +192,14 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 - Bots use both: they close in before swinging the Cleaver, aim rockets at your feet, and won't fire a rocket at point-blank range.
 - Testing shortcut: `?give=blade,rocket`. Models: `blade`, `rocket` and `rocket_round` in `art/blender/scripts/build_weapons.py` (`build_weapons.py norender` exports without rendering, for machines without a GPU).
 
+## Ion Cleaver swing rework
+- **A real slash.** The Cleaver no longer borrows the punch animation. Slashes alternate between a forehand (cocked over the right shoulder, carved down and across to the left) and a backhand (drawn across the body, cut out to the right). Keyframes and easing live in `src/blade.js`.
+- **Wind-up, then the cut.** Each slash cocks the blade for 0.075 s, then cuts. Up close the hit lands at the cut, not at the click. When you lunge, the blade stays cocked and trembling while you fly in, and the cut lands on contact.
+- **The contact frame.** On a hit the swing snaps to mid-sweep and freezes for a tenth of a second with its smear lit up, the camera whips into the cut, the screen edge flares, and a crescent of hard light flashes across the victim.
+- **Hard-light smear.** A ribbon trail follows the edge through the arc. It samples the swing's own curve between frames, so it stays smooth at any frame rate.
+- **Other players' swings** whip their upper body round and leave a diagonal crescent in front of them (a lunge shows its crescent at the cut instead).
+- **Sound in two halves:** a rising hum as the blade cocks (`bladeWind`), a heavy whoosh on the cut (`bladeStrike`), a tightening whine through a lunge (`bladeCharge`) and a harder crack and drop on a kill. Other players hear both halves as one `blade` sound.
+
 ## Weapon placement pass
 - The VK-3 Carbine is no longer a map pickup: everyone spawns with it, so its pads now hold something worth the walk.
 - Each map has a hand-placed layout in `PADS` (`src/world.js`): `[x, z, contents]`, where contents is a weapon, `health`, `grenade`, or a list of weapons that take turns on that pad. An entry takes over the nearest pad on the plan, and a missing pad shows a `[map]` warning in the console.

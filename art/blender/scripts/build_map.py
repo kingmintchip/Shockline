@@ -381,15 +381,19 @@ def dress_memphis(lv, mat, landmark, columns, drums, catwalks):
             lv.lathe("Drums", memphis_mat(zone_of(d.cx, d.cy)), [(0, 0), (r, 0), (r, hc - 0.06), (0, hc - 0.06)], bl(d.cx, d.cy, 0), n=32)
             lv.lathe("Drums", mat["pit"], [(0, 0), (r + 0.04, 0), (r + 0.04, 0.06), (0, 0.06)], bl(d.cx, d.cy, hc - 0.06), n=32)
     # Zigzag balustrades on the open edge of each balcony, red on the north one and cobalt on the south one.
+    # An opening is left wherever a jump pad throws you up onto the balcony (PAD_GAPS).
     for c in catwalks:
         t = H["catwalk"]
         y = c.y1 - 0.08 if c.cy < D / 2 else c.y0 + 0.08
         col = memphis_mat("red" if c.cy < D / 2 else "cobalt")
-        n = int(c.w / 0.6)
-        pts = [bl(c.x0 + c.w * i / n, y, t + (1.0 if i % 2 else 0.35)) for i in range(n + 1)]
-        for p, q in zip(pts, pts[1:]):
-            beam("Balustrades", col, p, q, 0.045)
-        beam("Balustrades", memphis_mat("ink"), bl(c.x0, y, t + 1.02), bl(c.x1, y, t + 1.02), 0.05)
+        gaps = [(g[0], g[2]) for g in PAD_GAPS if g[1] - 0.2 <= y <= g[3] + 0.2]
+        for x0, x1 in open_spans(c.x0, c.x1, gaps):
+            n = max(2, round((x1 - x0) / 0.6))
+            pts = [bl(x0 + (x1 - x0) * i / n, y, t + (1.0 if i % 2 else 0.35)) for i in range(n + 1)]
+            for p, q in zip(pts, pts[1:]):
+                beam("Balustrades", col, p, q, 0.045)
+            beam("Balustrades", memphis_mat("ink"), bl(x0, y, t + 1.02), bl(x1, y, t + 1.02), 0.05)
+            lv.slab("Balustrades-col", mat["metal"], x0 - 0.05, y - 0.05, x1 + 0.05, y + 0.05, t, t + 1.07, visual=False)
 
 
 # ------------------------------------------------------------------ Y2K dressing (Halcyon Expo)
@@ -813,6 +817,20 @@ def dress_nouveau(lv, mat, covers, pillars, catwalks, ramps, walls, pads):
                 ya, yb = (r.y0, r.y1) if uy > 0 else (r.y1, r.y0)
                 a, b = bl(x, ya, lo + 1.0), bl(x, yb, hi + 1.0)
             chain(lv, "RampRails", verd, [a, b], 0.04)
+            # collision: a stepped wall under the handrail, flush with the ramp at the low end of each step and
+            # running 7 cm past each end post, so the whole railing stops you (tools/qa/rails.mjs checks it)
+            steps, e = 8, 0.07
+            for k in range(steps):
+                f0, f1 = k / steps, (k + 1) / steps
+                z0, z1 = lo + (hi - lo) * f0, lo + (hi - lo) * f1
+                if ux:
+                    x0, x1 = sorted((xa + (xb - xa) * f0, xa + (xb - xa) * f1))
+                    x0, x1 = (x0 - e if k == 0 or k == steps - 1 else x0), (x1 + e if k == 0 or k == steps - 1 else x1)
+                    lv.slab("RampRails-col", verd, x0, y - e, x1, y + e, min(z0, z1), max(z0, z1) + 1.05, visual=False)
+                else:
+                    y0, y1 = sorted((ya + (yb - ya) * f0, ya + (yb - ya) * f1))
+                    y0, y1 = (y0 - e if k == 0 or k == steps - 1 else y0), (y1 + e if k == 0 or k == steps - 1 else y1)
+                    lv.slab("RampRails-col", verd, x - e, y0, x + e, y1, min(z0, z1), max(z0, z1) + 1.05, visual=False)
             for k in range(4):
                 p = a.lerp(b, k / 3)
                 chain(lv, "RampRails", shell, [p - Vector((0, 0, 1.0 - 0.05)), p], 0.06)
@@ -1425,6 +1443,21 @@ def dress_cistern(lv, mat, covers):
 KIT_RECTS = []
 
 
+PAD_GAPS = []   # openings in railed edges where a jump pad throws you over: (x0, y0, x1, y1), plan metres
+
+
+def open_spans(a0, a1, gaps):
+    """[a0, a1] minus the (g0, g1) gaps, as a list of spans."""
+    out, a = [], a0
+    for g0, g1 in sorted(gaps):
+        if g0 > a:
+            out.append((a, min(g0, a1)))
+        a = max(a, g1)
+    if a < a1:
+        out.append((a, a1))
+    return [(u, v) for u, v in out if v - u > 1e-3]
+
+
 def main():
     global W, D
     sc = L.reset_scene()
@@ -1572,6 +1605,48 @@ def main():
                                  (back, r.y0, back + th, r.y1)):
             lv.slab("Bunkers-col", mat["bunker"], x0, y0, x1, y1, t, t + 1.0)
 
+    # ---- jump pads: a lift mark drawn on an upper deck or a catwalk becomes a jump pad just outside its edge that
+    # throws you over that edge onto it. Returns (kind, x, y, push, upper or None, (rect, side) or None).
+    def pad_throw(kind, x, y):
+        if kind != "Lift":
+            return kind, x, y, None, None, None
+        up = next((r for r in by("upper") if r.contains(x, y)), None)
+        if up:
+            gap = {"w": x - up.x0, "e": up.x1 - x, "n": y - up.y0, "s": up.y1 - y}
+            side = min(gap, key=gap.get)
+            x = {"w": up.x0 - 1.4, "e": up.x1 + 1.4}.get(side, x)
+            y = {"n": up.y0 - 1.4, "s": up.y1 + 1.4}.get(side, y)
+            push = {"w": [1, 0], "e": [-1, 0], "n": [0, 1], "s": [0, -1]}[side]
+            return "JumpPad", x, y, push, up, (up, side)
+        cw = next((r for r in by("catwalk") if r.contains(x, y)), None)
+        if not cw:
+            return kind, x, y, None, None, None
+        by_mark = CFG.get("pad_side_by_mark")
+        if cw.w > cw.h:
+            south = (y > cw.cy) if by_mark and abs(y - cw.cy) > 0.01 else cw.cy <= D / 2
+            y = cw.y1 + 1.4 if south else cw.y0 - 1.4
+            return "JumpPad", x, y, [0, -1 if y > cw.cy else 1], None, (cw, "s" if south else "n")
+        east = (x > cw.cx) if by_mark and abs(x - cw.cx) > 0.01 else cw.cx < W / 2
+        x = cw.x1 + 1.4 if east else cw.x0 - 1.4
+        return "JumpPad", x, y, [-1 if x > cw.cx else 1, 0], None, (cw, "e" if east else "w")
+
+    # Where a jump pad throws you over a railed edge, the railing gets a 2.6 m opening (mesh and collision both).
+    # (also in the Memphis balustrades, see dress_memphis)
+    pad_gaps = PAD_GAPS   # (x0, y0, x1, y1) in plan metres: a rail segment inside one is left out
+    pad_gaps.clear()
+    for kind, sub, x, y in marks:
+        kind, px, py, push, up, edge = pad_throw(kind, x, y)
+        if kind in ("Lift", "JumpPad"):   # and no railing right beside the pad itself, where you stand to ride it
+            pad_gaps.append((px - 1.3, py - 1.3, px + 1.3, py + 1.3))
+        if edge:
+            r, side = edge
+            ex = {"w": r.x0, "e": r.x1}.get(side)
+            ey = {"n": r.y0, "s": r.y1}.get(side)
+            if ex is not None:
+                pad_gaps.append((ex - 0.3, py - 1.3, ex + 0.3, py + 1.3))
+            else:
+                pad_gaps.append((px - 1.3, ey - 0.3, px + 1.3, ey + 0.3))
+
     # ---- catwalks and bridges
     for r in by("catwalk") + by("upper"):      # upper: a second, higher catwalk level (Kosmograd's saucer roof)
         t = H[r.kind]
@@ -1589,21 +1664,26 @@ def main():
                         y = r.y0 + 0.3 + f * (r.h - 0.6); x = r.x0 + 0.3 if side == 0 else r.x1 - 0.3
                     base = surface_height(rects, x, y, ("pit", "ground")) or 0.0
                     lv.slab("CatwalkPosts-col", mat["metal"], x - 0.12, y - 0.12, x + 0.12, y + 0.12, base, t - 0.3)
-        # thin rails on long edges, with gaps where another catwalk joins
+        # thin rails on long edges, with gaps where another catwalk, upper bridge or ramp joins. Each rail gets a
+        # collision box from the walkway up to the bar (tools/qa/rails.mjs checks it): a railing must stop you.
         def rail_x(y, x0, x1):
-            gaps = sorted((b.x0, b.x1) for b in by("catwalk") + by("ramp")
+            gaps = sorted((b.x0, b.x1) for b in by("catwalk") + by("upper") + by("ramp")
                           if b is not r and b.x0 < x1 and b.x1 > x0 and b.y0 - 0.1 <= y <= b.y1 + 0.1)
+            gaps = sorted(gaps + [(g[0], g[2]) for g in pad_gaps if g[0] < x1 and g[2] > x0 and g[1] <= y <= g[3]])
             xa = x0
             for g0, g1 in gaps + [(x1, x1)]:
                 lv.slab("Rails", mat["metal"], xa, y - 0.04, max(xa, g0), y + 0.04, t + 0.95, t + 1.0)
+                lv.slab("Rails-col", mat["metal"], xa, y - 0.04, max(xa, g0), y + 0.04, t, t + 1.0, visual=False)
                 xa = max(xa, g1)
 
         def rail_y(x, y0, y1):
-            gaps = sorted((b.y0, b.y1) for b in by("catwalk") + by("ramp")
+            gaps = sorted((b.y0, b.y1) for b in by("catwalk") + by("upper") + by("ramp")
                           if b is not r and b.y0 < y1 and b.y1 > y0 and b.x0 - 0.1 <= x <= b.x1 + 0.1)
+            gaps = sorted(gaps + [(g[1], g[3]) for g in pad_gaps if g[1] < y1 and g[3] > y0 and g[0] <= x <= g[2]])
             ya = y0
             for g0, g1 in gaps + [(y1, y1)]:
                 lv.slab("Rails", mat["metal"], x - 0.04, ya, x + 0.04, max(ya, g0), t + 0.95, t + 1.0)
+                lv.slab("Rails-col", mat["metal"], x - 0.04, ya, x + 0.04, max(ya, g0), t, t + 1.0, visual=False)
                 ya = max(ya, g1)
         if DRESS:
             continue                      # Memphis balconies get zigzag balustrades in dress_memphis instead
@@ -1729,29 +1809,10 @@ def main():
     def in_kind(k, x, y):
         return any(r.kind == k and r.contains(x, y) for r in rects)
     for kind, sub, x, y in marks:
-        push = None
-        up = next((r for r in by("upper") if r.contains(x, y)), None) if kind == "Lift" else None
+        kind, x, y, push, up, _ = pad_throw(kind, x, y)
         if up:   # a pad drawn on an upper deck: a jump pad just outside its nearest edge, throwing you onto it
-            gap = {"w": x - up.x0, "e": up.x1 - x, "n": y - up.y0, "s": up.y1 - y}
-            side = min(gap, key=gap.get)
-            x = {"w": up.x0 - 1.4, "e": up.x1 + 1.4}.get(side, x)
-            y = {"n": up.y0 - 1.4, "s": up.y1 + 1.4}.get(side, y)
-            push = {"w": [1, 0], "e": [-1, 0], "n": [0, 1], "s": [0, -1]}[side]
-            kind = "JumpPad"
             z = surface_height(rects, x, y, ("tower", "deck", "catwalk", "pit", "ground")) or 0.0
-        elif kind == "Lift":
-            cw = next((r for r in by("catwalk") if r.contains(x, y)), None)
-            if cw:   # a pad drawn on a catwalk becomes a jump pad below it, just clear of the catwalk edge
-                by_mark = CFG.get("pad_side_by_mark")
-                if cw.w > cw.h:
-                    south = (y > cw.cy) if by_mark and abs(y - cw.cy) > 0.01 else cw.cy <= D / 2
-                    y = cw.y1 + 1.4 if south else cw.y0 - 1.4
-                    push = [0, -1 if y > cw.cy else 1]
-                else:
-                    east = (x > cw.cx) if by_mark and abs(x - cw.cx) > 0.01 else cw.cx < W / 2
-                    x = cw.x1 + 1.4 if east else cw.x0 - 1.4
-                    push = [-1 if x > cw.cx else 1, 0]
-                kind = "JumpPad"
+        elif kind in ("Lift", "JumpPad"):
             z = surface_height(rects, x, y) or 0.0
         elif in_kind("upper", x, y):
             z = H["upper"]
