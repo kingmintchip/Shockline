@@ -198,11 +198,11 @@ const LOOK = {
   // Every 90 s the test engine fills the trench with smoke (see smokeAt). GUESS: greybox values, the dressing pass tunes them.
   kosmograd: { hemi: 1.0, sun: 1.5, sky: 0xb8c8e8, ground: 0x3a3c48, sunColor: 0xffc8a0, fog: [0x56607a, 45, 150],
     skyGrad: [0x141c34, 0x4a5a82, 0xe0a07a], sunDisc: 1, lamps: [[-26, 0, 0xff963c], [26, 0, 0xff963c], [0, 0, 0xff963c]],
-    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] } },
+    smoke: { every: 90, lasts: 10, warn: 3, min: [-3, -2, -14], max: [3, 3.2, 14] }, snow: 1400, env: 0.45 },
   // Gunmetal (Metalheart): no sky, a cold white key light down the shaft, yellow under the platform, team status lights.
   // Speed lanes (see laneAt): 20 s on, 20 s off, each pushes along dir. min/max are the lane's box (x, y, z).
   gunmetal: { hemi: 0.7, sun: 1.8, sky: 0xdfe6ee, ground: 0x15181c, sunColor: 0xf4f8ff, fog: [0x0e1013, 30, 90],
-    skyGrad: [0x050607, 0x0e1013, 0x2a3038], sunDisc: 0, lamps: [[0, 0, 0xffc21a], [-14, 0, 0xffa020], [14, 0, 0x3d8bff]],
+    skyGrad: [0x050607, 0x0e1013, 0x2a3038], sunDisc: 0, lamps: [[0, 0, 0xffc21a], [-14, 0, 0xffa020], [14, 0, 0x3d8bff]], env: 0.3,
     lanes: { on: 20, off: 20, list: [
       { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
@@ -257,6 +257,7 @@ export class World {
     if (this.look.lanes) this.addLanes(this.look.lanes);
     if (this.look.goo) this.addGoo(this.look.goo);
     if (this.look.hypno || this.look.cogs) this.addCogs();
+    if (this.look.snow) this.addSnow(this.look.snow);
     this.buildNav();
   }
 
@@ -354,6 +355,22 @@ export class World {
       for (let i = 0; i < n; i++) {
         const p = tubes[(i / per) | 0].pos, [o, a, r] = seed[i], f = (o + t * (0.55 + 0.4 * r)) % 1;
         P[i * 3] = p.x + Math.cos(a + t * 2 * r) * r * 0.8; P[i * 3 + 1] = p.y + f * h; P[i * 3 + 2] = p.z + Math.sin(a + t * 2 * r) * r * 0.8;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+
+  // Kosmograd: light snow drifting down over the whole campus (looks only; loops in a box over the map).
+  addSnow(n) {
+    const [w, d] = this.size, h = 16, P = new Float32Array(n * 3);
+    const seed = Array.from({ length: n }, () => [Math.random() * w - w / 2, Math.random() * h, Math.random() * d - d / 2, Math.random() * 6.28, 0.6 + Math.random() * 0.6]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xf4f7fa, size: 0.07, transparent: true, opacity: 0.85, depthWrite: false }));
+    pts.frustumCulled = false; this.root.add(pts);
+    this.fx.push((t) => {
+      for (let i = 0; i < n; i++) {
+        const [x, y, z, a, v] = seed[i];
+        P[i * 3] = x + Math.sin(a + t * 0.5) * 0.6; P[i * 3 + 1] = ((y - t * v) % h + h) % h - 1; P[i * 3 + 2] = z + Math.cos(a * 1.3 + t * 0.4) * 0.6;
       }
       g.attributes.position.needsUpdate = true;
     });
@@ -482,6 +499,19 @@ export class World {
       });
     }
   }
+  // One chevron (pointing +u) on a transparent tile, shared by every lane belt.
+  chevronTex() {
+    if (this._chev) return this._chev;
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.lineJoin = 'miter'; g.lineCap = 'butt';
+    const path = () => { g.beginPath(); g.moveTo(30, 12); g.lineTo(88, 64); g.lineTo(30, 116); };
+    g.strokeStyle = 'rgba(20,14,0,0.85)'; g.lineWidth = 34; path(); g.stroke();
+    g.strokeStyle = '#ffffff'; g.lineWidth = 22; path(); g.stroke();
+    const tex = new THREE.CanvasTexture(c); tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    return (this._chev = tex);
+  }
+
   addLanes(L) {
     const mats = [];
     for (const l of L.list) {
@@ -493,13 +523,21 @@ export class World {
       };
       const alongX = l.dir[0] !== 0;
       for (const side of [-1, 1]) strip(alongX ? w : 0.12, alongX ? 0.12 : d, alongX ? 0 : side * (w / 2 - 0.1), alongX ? side * (d / 2 - 0.1) : 0, 0xffc21a);
-      // chevron dashes that run along the lane while it is on
-      const dash = strip(alongX ? 0.8 : 0.5, alongX ? 0.5 : 0.8, 0, 0, 0xfff6d8), mesh = this.root.children[this.root.children.length - 1];
-      const len = alongX ? w : d, start = alongX ? l.min[0] : l.min[2], dirv = alongX ? l.dir[0] : l.dir[1];
+      // a full-length belt of bold chevrons that scrolls in the push direction while the lane is on, and sits dim and still when off
+      const len = alongX ? w : d, wid = (alongX ? d : w) - 0.3, dirv = alongX ? l.dir[0] : l.dir[1], period = 1.1;
+      const tex = this.chevronTex().clone(); tex.needsUpdate = true; tex.repeat.set(len / period, 1);
+      const belt = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xffe066 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, wid).rotateX(-Math.PI / 2), belt);
+      mesh.position.set(l.min[0] + w / 2, y + 0.01, l.min[2] + d / 2);
+      mesh.rotation.y = alongX ? (dirv > 0 ? 0 : Math.PI) : (dirv > 0 ? -Math.PI / 2 : Math.PI / 2);
+      this.root.add(mesh);
+      let last = 0, off = 0;
       this.fx.push((t) => {
-        const on = this.lanesOn(this.clock);
-        dash.opacity = on ? 0.95 : 0; const f = ((t * 1.6) % 1 + 1) % 1, u = dirv > 0 ? f : 1 - f;
-        if (alongX) mesh.position.x = start + 0.4 + u * (len - 0.8); else mesh.position.z = start + 0.4 + u * (len - 0.8);
+        const on = this.lanesOn(this.clock), dt = Math.min(0.1, Math.max(0, t - last)); last = t;
+        if (on) off -= dt * 4.5 / period;          // pattern moves at 4.5 m/s
+        tex.offset.x = off;
+        belt.opacity = on ? 0.75 + 0.25 * Math.sin(t * 9) : 0.12;
+        belt.color.setHex(on ? 0xffe066 : 0x707070);
       });
     }
     this.fx.push(() => { const on = this.lanesOn(this.clock); for (const m of mats) if (m.color.getHex() === 0xffc21a) m.opacity = on ? 0.95 : 0.18; });

@@ -595,9 +595,9 @@ s.rect(-25, -23, 25, 23, 'floor')
 s.rect(-7, -5, 7, 5, 'pit')
 rramp(-12, 1, -7, 4.5, 'x-')
 # rim catwalks (3 m) along the vat's north and south edges, a ramp up to each from the factory floor
-rrect(-9, -8, 9, -5.5, 'mid', op=.9)
-rramp(-13, -8, -9, -5.5, 'x+')
-s.pick(-3, -5.8, 'lift'); s.pick(3, 5.8, 'lift')      # on the rim's vat edge: a spring pad in the vat below it
+rrect(-9, -8, 9, -5, 'mid', op=.9)            # flush with the vat edge: no ledge under the rim to get stuck on
+rramp(-13, -8, -9, -5, 'x+')
+s.pick(-3, -5.3, 'lift'); s.pick(3, 5.3, 'lift')      # on the rim's vat edge: a spring pad in the vat below it
 # Orange dock (Ember, west) and Blue dock (Tide, east): 3 m decks with two front ramps each
 rrect(-25, -12, -19, 12, 'high')
 s.rect(-19.4, -12, -19, 12, fill=EMBER, stroke='none'); s.rect(19, -12, 19.4, 12, fill=TIDE, stroke='none')

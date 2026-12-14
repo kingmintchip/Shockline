@@ -59,13 +59,14 @@ MAPS = {
     # Cosmic-modernist space campus: a 2 m test trench under a saucer whose rim (3 m) and roof (6 m) make the centre
     # room's upper floors; 3 m lab decks and a 3 m gantry. Pillars run up to the underside of the saucer roof.
     "kosmograd": {"title": "Kosmograd", "H": {"pit": -2.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 5.7},
-                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True},
+                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
+                  "dress": "cosmo"},
     # Metalheart server core: a 3 m shaft with a floating platform (3 m) reached by jump pads from the shaft floor, galleries
     # and bridges at 3 m, upper decks and high bridges at 6 m. Racks (pillars) stop at 2.7 m so they fit under a gallery.
     # pad_rise: each jump pad throws you high enough for the platform it serves, whatever floor it stands on.
     "gunmetal": {"title": "Gunmetal", "H": {"pit": -3.0, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0, "pillar": 2.7},
                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
-                 "pad_rise": True},
+                 "pad_rise": True, "floating_centre": True, "dress": "metalheart"},
     # Factory Pomo gadget factory: a 2.5 m goo vat (floods on a timer, see world.js), 3 m rim catwalks, docks and pipe
     # galleries. Stack columns (pillars) run full height. pad_rise: the vat-floor spring pads throw you up onto the rims.
     "whirligig": {"title": "Whirligig Works", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "wall": 9.0, "pillar": 9.0},
@@ -216,10 +217,10 @@ def box_uvs(ob):
                 me.materials.append(metal)
             p.material_index = list(me.materials).index(metal)
     floor = bpy.data.materials.get("M_Grey_Floor")
-    if THEME == "googie" and floor:         # motel facades on the sides only; their roofs are pebble-concrete walkways
+    if THEME in ("googie", "cosmo") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
         for p in me.polygons:
             mat = me.materials[p.material_index] if me.materials else None
-            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide") and p.normal.z > 0.5:
+            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide") and p.normal.z > 0.5:
                 if floor.name not in me.materials:
                     me.materials.append(floor)
                 p.material_index = list(me.materials).index(floor)
@@ -956,6 +957,239 @@ def dress_nouveau(lv, mat, covers, pillars, catwalks, ramps, walls, pads):
 KIT = CFG.get("kit")
 
 
+# ------------------------------------------------------------------ Cosmo dressing (Kosmograd)
+# Synthesis on the greybox: the collision stays boxes; props are concrete, bronze and mustard steel, with snow on top.
+COSMO = CFG.get("dress") == "cosmo"
+METAL = CFG.get("dress") == "metalheart"
+
+
+def cmat(name, color, rough=0.6, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Cosmo_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def snowcap(lv, x0, y0, x1, y1, z, snow, th=0.08):
+    lv.slab("Snow", snow, x0, y0, x1, y1, z, z + th)
+
+
+def dress_cosmo(lv, mat, covers, pillars, catwalks, uppers, decks, pits, pads):
+    conc, bronze, steel = cmat("Concrete", 0xA8A59E, 0.85), cmat("Bronze", 0x8A6A3A, 0.35, 0.6), mat["metal"]
+    snow, dark = cmat("Snow", 0xF4F7FA, 0.9), cmat("Soot", 0x2E2C2A, 0.9)
+    sodium, red = cmat("Sodium", 0xFF963C, emissive=3.0), cmat("WarnRed", 0xFF3B2F, emissive=3.5)
+    dish_c, glow = cmat("DishWhite", 0xE8E2D4, 0.5), cmat("EngineGlow", 0xFF7A2A, emissive=2.5)
+    rust, teal, sky = cmat("RustTile", 0xA63A22, 0.5), cmat("TealTile", 0x2F7F84, 0.5), cmat("SkyPaint", 0x8FB3C8, 0.6)
+    cx, cy = W / 2, D / 2
+    roof = uppers[0] if uppers else None
+    # ---- the saucer: a thick concrete lip round the roof, slit windows lit from inside, a snowy crown, sodium lamps under
+    if roof:
+        t = H["upper"]
+        R_ = max(roof.w, roof.h) / 2 + 0.9
+        lv.lathe("Saucer", conc, [(R_ - 1.4, t - 0.55), (R_, t - 0.25), (R_ + 0.15, t), (R_, t + 0.25), (R_ - 1.2, t + 0.35), (R_ - 1.2, t + 0.05), (R_ - 1.4, t - 0.55)],
+                 bl(cx, cy, 0), n=40)
+        hring(lv, "Saucer", sodium, cx, cy, t - 0.28, R_ - 0.25, 0.05, 40, sides=4)
+        lv.lathe("Saucer", snow, [(R_ - 1.2, t + 0.35), (R_ - 0.1, t + 0.27), (R_ - 0.1, t + 0.32), (R_ - 1.2, t + 0.42)], bl(cx, cy, 0), n=40)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                disc(lv, "Saucer", sodium, cx + sx * roof.w * 0.32, cy + sy * roof.h * 0.3, t - 0.33, 0.35, 0, 0, n=12)
+    # ---- the stem and the rim columns: tapered concrete with bronze bands, the stem flaring into the saucer
+    for r in pillars:
+        base = surface_height(KIT_RECTS, r.cx, r.cy, ("pit", "ground")) or 0.0
+        rad = min(r.w, r.h) / 2
+        if r.contains(cx, cy):
+            lv.lathe("Stem", conc, [(0, base), (rad * 1.1, base), (rad, base + 3.0), (rad * 1.5, H["pillar"] - 0.6), (rad * 2.6, H["pillar"]), (0, H["pillar"])], bl(cx, cy, 0), n=20)
+            hring(lv, "Stem", bronze, cx, cy, 0.0, rad * 1.04, 0.06, 20, sides=4)
+            continue
+        if max(r.w, r.h) > 3:          # the test engine: a soot-black bell nozzle pointing down the trench, glowing throat
+            fy = 1 if r.cy < cy else -1
+            lv.slab("Engine", dark, r.x0, r.y0, r.x1, r.y1, base, H["pillar"], visual=True)
+            rot = Matrix.Rotation(math.pi / 2 * fy, 4, "X")   # bell opens toward the trench
+            lv.lathe("Engine", steel, [(0.35, 0), (0.9, 0.3), (1.5, 1.2), (1.6, 1.3), (0.35, 0.2)], bl(r.cx, r.y1 if fy > 0 else r.y0, base + 1.4), n=20, rot=rot)
+            disc(lv, "Engine", glow, r.cx, (r.y1 if fy > 0 else r.y0) + 0.05 * fy, base + 1.4, 0.38, 0, fy, n=14)
+            snowcap(lv, r.x0, r.y0, r.x1, r.y1, H["pillar"], snow)
+            continue
+        if rad < 0.7:                 # rim columns
+            lv.lathe("RimColumns", conc, [(0, 0), (rad * 1.1, 0), (rad * 0.8, H["pillar"] - 0.4), (rad * 1.2, H["pillar"]), (0, H["pillar"])], bl(r.cx, r.cy, 0), n=12)
+            hring(lv, "RimColumns", bronze, r.cx, r.cy, H["catwalk"] + 1.1, rad * 0.85, 0.05, 12, sides=4)
+            continue
+        north = r.cy < cy
+        lv.slab("Plinths", conc, r.x0, r.y0, r.x1, r.y1, 0, 2.6)
+        snowcap(lv, r.x0 - 0.05, r.y0 - 0.05, r.x1 + 0.05, r.y1 + 0.05, 2.6, snow)
+        if north:                     # capsule mock-up on a plinth: a riveted descent capsule, scorched heat shield
+            lv.lathe("Capsules", bronze, [(0, 0), (0.9, 0.05), (1.0, 0.25), (0.95, 0.5), (0.7, 1.4), (0.45, 2.0), (0.3, 2.3), (0, 2.35)], bl(r.cx, r.cy, 2.68), n=18)
+            disc(lv, "Capsules", dark, r.cx, r.cy, 2.66, 0.95, 0, 0, n=18)
+            disc(lv, "Capsules", sodium, r.cx + 0.6, r.cy, 3.9, 0.18, 1, 0, n=8)
+            lv.lathe("Capsules", snow, [(0, 0), (0.28, 0), (0, 0.06)], bl(r.cx, r.cy, 5.0), n=10)
+        else:                         # cosmonaut statue: helmeted figure in bronze, one arm raised to the sky
+            z0 = 2.68
+            lv.lathe("Statues", bronze, [(0, 0), (0.5, 0), (0.55, 0.9), (0.6, 1.6), (0.45, 1.9), (0, 1.95)], bl(r.cx, r.cy, z0), n=12)
+            lv.lathe("Statues", bronze, sphere_prof(0.42, 0, 6), bl(r.cx, r.cy, z0 + 1.9), n=12)
+            disc(lv, "Statues", cmat("Visor", 0x2A3038, 0.2, 0.6), r.cx, r.cy + (0.38 if r.cy < cy else -0.38) * -1, z0 + 2.32, 0.24, 0, -1 if r.cy > cy else 1, n=10)
+            chain(lv, "Statues", bronze, [bl(r.cx + 0.4, r.cy, z0 + 1.6), bl(r.cx + 0.6, r.cy, z0 + 2.4), bl(r.cx + 0.55, r.cy, z0 + 2.95)], 0.1)
+            lv.lathe("Statues", snow, [(0, 0), (0.3, 0), (0, 0.08)], bl(r.cx, r.cy, z0 + 2.74), n=10)
+    # ---- covers: antenna dishes (north squares), instrument benches (long), snowy planters with a small fir (south squares)
+    for r, on in covers:
+        sq = abs(r.w - r.h) < 0.3
+        h = H["cover"]
+        if sq and r.cy < cy and on == 0:
+            lv.slab("DishPosts", steel, r.cx - 0.3, r.cy - 0.3, r.cx + 0.3, r.cy + 0.3, 0, h)
+            lv.lathe("Dishes", dish_c, [(0, 0), (0.6, 0.06), (1.2, 0.3), (1.6, 0.62), (1.52, 0.66), (1.12, 0.36), (0.55, 0.12), (0, 0.06)],
+                     bl(r.cx, r.cy, h + 0.15), n=20, rot=Matrix.Rotation(0.75, 4, "X") @ Matrix.Rotation(0.4 * (1 if r.cx < cx else -1), 4, "Y"))
+            chain(lv, "Dishes", steel, [bl(r.cx, r.cy, h + 0.2), bl(r.cx, r.cy - 0.8, h + 1.7)], 0.03)
+            lv.lathe("Dishes", red, sphere_prof(0.06, 0, 3), bl(r.cx, r.cy - 0.8, h + 1.7), n=6)
+        elif sq and on == 0:
+            lv.slab("Planters", conc, r.x0, r.y0, r.x1, r.y1, 0, 0.8)
+            snowcap(lv, r.x0 + 0.08, r.y0 + 0.08, r.x1 - 0.08, r.y1 - 0.08, 0.75, snow, 0.12)
+            fir = cmat("Fir", 0x24412E, 0.8)
+            for k, (rr_, zz) in enumerate(((0.65, 0.9), (0.5, 1.6), (0.32, 2.2))):
+                lv.lathe("Planters", fir, [(0, 0), (rr_, 0), (0, 0.8)], bl(r.cx, r.cy, zz), n=8)
+                lv.lathe("Planters", snow, [(0, 0.45), (rr_ * 0.45, 0.45), (0, 0.8)], bl(r.cx, r.cy, zz), n=8)
+        else:                          # instrument bench: sky-blue cabinet, a slanted dial panel, sodium indicator lamps
+            lv.slab("Benches", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + h - 0.35)
+            along_x = r.w >= r.h
+            if along_x:
+                lv.slab("Benches", sky, r.x0, r.y0, r.x1, r.y1, on + h - 0.35, on + h, (on + h, on + h, on + h - 0.25, on + h - 0.25))
+            else:
+                lv.slab("Benches", sky, r.x0, r.y0, r.x1, r.y1, on + h - 0.35, on + h, (on + h - 0.25, on + h, on + h, on + h - 0.25))
+            n = max(2, int(max(r.w, r.h) / 0.8))
+            for k in range(n):
+                f = (k + 0.5) / n
+                x = r.x0 + f * r.w if along_x else r.cx; y = r.cy if along_x else r.y0 + f * r.h
+                lv.lathe("Benches", sodium if k % 2 else red, sphere_prof(0.05, 0, 3), bl(x, y, on + h - 0.1), n=6)
+    # ---- the rocket gantry: mustard lattice towers on the platform corners, a red warning light on top
+    gantry = next((r for r in catwalks if r.cy < cy - 12 and abs(r.cx - cx) < 3), None)
+    if gantry:
+        top = 12.0
+        cs = [(gantry.x0 + 0.15, gantry.y0 + 0.15), (gantry.x1 - 0.15, gantry.y0 + 0.15)]
+        for (x, y) in cs:
+            chain(lv, "Gantry", steel, [bl(x, y, 0), bl(x, y, top)], 0.12)
+        (xa, ya), (xb, yb) = cs
+        for k in range(8):
+            z0, z1 = H["catwalk"] + k * 1.15, H["catwalk"] + (k + 1) * 1.15
+            chain(lv, "Gantry", steel, [bl(xa, ya, z0), bl(xb, yb, z1)] if k % 2 else [bl(xb, yb, z0), bl(xa, ya, z1)], 0.06)
+        chain(lv, "Gantry", steel, [bl(xa, ya, top), bl(xb, yb, top)], 0.1)
+        lv.lathe("Gantry", red, sphere_prof(0.22, 0, 4), bl((xa + xb) / 2, ya, top + 0.1), n=8)
+        snowcap(lv, xa - 0.1, ya - 0.15, xb + 0.1, ya + 0.15, top + 0.1, snow, 0.06)
+    # ---- lab blocks: a bronze cornice and sodium window strip along the front, snow along the roofline
+    for d in decks:
+        front = d.x1 if d.cx < cx else d.x0
+        f0, f1 = (front - 0.1, front + 0.12) if d.cx < cx else (front - 0.12, front + 0.1)
+        lv.slab("LabTrim", bronze, f0, d.y0, f1, d.y1, H["deck"] - 0.12, H["deck"] + 0.08)
+        back = d.x0 if d.cx < cx else d.x1
+        b0, b1 = (back, back + 0.6) if d.cx < cx else (back - 0.6, back)
+        snowcap(lv, b0, d.y0, b1, d.y1, H["deck"], snow, 0.1)
+        for y in (d.y0 + 2, d.y1 - 2):
+            lv.slab("LabTrim", conc, (back + 0.2 if d.cx < cx else back - 0.8), y - 0.3, (back + 0.8 if d.cx < cx else back - 0.2), y + 0.3, H["deck"], H["deck"] + 2.4)
+            lv.lathe("LabTrim", sodium, sphere_prof(0.22, 0, 4), bl((back + 0.5 if d.cx < cx else back - 0.5), y, H["deck"] + 2.4), n=8)
+    # ---- the perimeter: snow capping the walls, lamp posts in the yard, birch trunks peeking over the wall
+    t = 1.0
+    for x0, y0, x1, y1 in ((-t, -t, W + t, 0), (-t, D, W + t, D + t), (-t, 0, 0, D), (W, 0, W + t, D)):
+        snowcap(lv, x0, y0, x1, y1, H["wall"], snow, 0.15)
+    birch, bark = cmat("Birch", 0xE8E4DA, 0.8), cmat("BirchBranch", 0x4A4640, 0.9)
+    rng = __import__("random").Random(7)
+    for k in range(22):
+        side = k % 2
+        x = rng.uniform(2, W - 2); y = (-2.2 - rng.uniform(0, 3)) if side else (D + 2.2 + rng.uniform(0, 3))
+        hgt = rng.uniform(11, 15)
+        chain(lv, "Birches", birch, [bl(x, y, 0), bl(x + rng.uniform(-0.4, 0.4), y, hgt)], 0.14)
+        chain(lv, "Birches", bark, [bl(x, y, hgt - 2.5), bl(x + rng.uniform(-1.4, 1.4), y + rng.uniform(-1, 1), hgt + 0.6)], 0.05)
+    for (x, y) in ((W / 2 - 14, 8.5), (W / 2 + 14, D - 8.5), (W / 2 - 14, D - 8.5), (W / 2 + 14, 8.5)):
+        chain(lv, "LampPosts", steel, [bl(x, y, 0), bl(x, y, 5.2)], 0.06)
+        lv.lathe("LampPosts", sodium, sphere_prof(0.26, 0, 5), bl(x, y, 5.2), n=10)
+
+
+# ------------------------------------------------------------------ Metalheart dressing (Gunmetal)
+def mmat(name, color, rough=0.35, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Metal_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def dress_metal(lv, mat, covers, pillars, catwalks, uppers, pits, pads):
+    chrome, gun = mmat("Chrome", 0xC8CED6, 0.18, 0.85), mmat("Gunmetal", 0x3A4048, 0.4, 0.6)
+    void = mmat("Void", 0x15181C, 0.5, 0.3)
+    yel, blue, red = mmat("SignalYellow", 0xFFC21A, emissive=3.0), mmat("CircuitBlue", 0x3D8BFF, emissive=3.0), mmat("AlertRed", 0xFF3B2F, emissive=3.0)
+    white = mmat("KeyLight", 0xF4F8FF, emissive=4.0)
+    haz = mmat("Hazard", 0xFFC21A, 0.5)
+    cable = mmat("Cable", 0x101214, 0.7)
+    cx, cy = W / 2, D / 2
+    # ---- the core shaft: red strips on every edge you can fall from, a yellow ring round the shaft floor
+    for p in pits:
+        for (x0, y0, x1, y1) in ((p.x0, p.y0 - 0.06, p.x1, p.y0), (p.x0, p.y1, p.x1, p.y1 + 0.06), (p.x0 - 0.06, p.y0, p.x0, p.y1), (p.x1, p.y0, p.x1 + 0.06, p.y1)):
+            lv.slab("EdgeLights", red, x0, y0, x1, y1, -0.08, 0.02)
+        hring(lv, "EdgeLights", yel, p.cx, p.cy, H["pit"] + 0.04, min(p.w, p.h) * 0.42, 0.06, 40, sides=4)
+    for r in catwalks + uppers:
+        t = H[r.kind]
+        if r.contains(cx, cy):
+            continue
+        along_x = r.w > r.h
+        for side in (0, 1):
+            if along_x:
+                y = r.y0 - 0.02 if side == 0 else r.y1 + 0.02
+                chain(lv, "EdgeLights", red, [bl(r.x0 + 0.1, y, t - 0.05), bl(r.x1 - 0.1, y, t - 0.05)], 0.03)
+            else:
+                x = r.x0 - 0.02 if side == 0 else r.x1 + 0.02
+                chain(lv, "EdgeLights", red, [bl(x, r.y0 + 0.1, t - 0.05), bl(x, r.y1 - 0.1, t - 0.05)], 0.03)
+        # cable bundles slung under each gallery and bridge
+        if along_x:
+            pts = [bl(r.x0 + 0.3 + (r.w - 0.6) * k / 8, r.cy, t - 0.45 - 0.25 * math.sin(math.pi * k / 8)) for k in range(9)]
+        else:
+            pts = [bl(r.cx, r.y0 + 0.3 + (r.h - 0.6) * k / 8, t - 0.45 - 0.25 * math.sin(math.pi * k / 8)) for k in range(9)]
+        chain(lv, "Cables", cable, pts, 0.09)
+    # ---- the floating platform: a chrome rim with hazard plating, a yellow glow underneath, four cables up into the dark
+    plat = next((r for r in catwalks if r.contains(cx, cy)), None)
+    if plat:
+        t = H["catwalk"]
+        lv.slab("Platform", haz, plat.x0 - 0.12, plat.y0 - 0.12, plat.x1 + 0.12, plat.y1 + 0.12, t - 0.32, t - 0.04)
+        lv.lathe("Platform", chrome, [(0, 0), (min(plat.w, plat.h) * 0.45, 0), (0.25, -1.1), (0, -1.3)], bl(cx, cy, t - 0.32), n=16)
+        disc(lv, "Platform", yel, cx, cy, t - 1.33, 0.35, 0, 0, n=12)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                chain(lv, "Platform", gun, [bl(cx + sx * (plat.w / 2 - 0.1), cy + sy * (plat.h / 2 - 0.1), t), bl(cx + sx * 3.5, cy + sy * 3.5, 14)], 0.03)
+    # ---- the key light: a ring of white lamps high over the shaft
+    hring(lv, "KeyLight", gun, cx, cy, 11.0, 6.5, 0.25, 32, sides=4)
+    hring(lv, "KeyLight", white, cx, cy, 10.75, 6.5, 0.1, 32, sides=4)
+    # ---- jump pads: chrome collars with yellow arrows
+    for (x, y, z) in pads:
+        hring(lv, "PadCollars", chrome, x, y, z + 0.05, 1.0, 0.07, 16, sides=4)
+    # ---- data pylons (the racks): smoked-glass towers with status-light strips and a chrome cap
+    for r in pillars:
+        lv.slab("Racks", void, r.x0, r.y0, r.x1, r.y1, 0, H["pillar"])
+        lv.slab("Racks", chrome, r.x0 - 0.05, r.y0 - 0.05, r.x1 + 0.05, r.y1 + 0.05, H["pillar"] - 0.12, H["pillar"])
+        for k in range(5):
+            z = 0.35 + k * 0.45
+            col = yel if k % 2 else blue
+            lv.slab("Racks", col, r.x0 - 0.02, r.y0 + 0.1, r.x0, r.y1 - 0.1, z, z + 0.06)
+            lv.slab("Racks", col, r.x1, r.y0 + 0.1, r.x1 + 0.02, r.y1 - 0.1, z, z + 0.06)
+    # ---- covers: wireframe cages (chrome edges) round a dark cable drum
+    for r, on in covers:
+        h = H["cover"]
+        lv.slab("Cages", mat["cover"], r.x0 + 0.15, r.y0 + 0.15, r.x1 - 0.15, r.y1 - 0.15, on, on + h - 0.25)
+        cs = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)]
+        for i in range(4):
+            (xa, ya), (xb, yb) = cs[i], cs[(i + 1) % 4]
+            chain(lv, "Cages", chrome, [bl(xa, ya, on), bl(xa, ya, on + h)], 0.035)
+            chain(lv, "Cages", chrome, [bl(xa, ya, on + h), bl(xb, yb, on + h)], 0.035)
+            chain(lv, "Cages", chrome, [bl(xa, ya, on + 0.03), bl(xb, yb, on + 0.03)], 0.035)
+    # ---- the outer walls: stacked chrome fins and fan housings
+    t = 0.0
+    for k in range(int(W / 2)):
+        x = 1.0 + k * 2.0
+        for y, d_ in ((0.0, 1), (D, -1)):
+            lv.slab("WallFins", chrome, x - 0.06, min(y, y + 0.22 * d_), x + 0.06, max(y, y + 0.22 * d_), 0.7, 8.4,
+                    (8.4, 8.4, 8.4, 8.4))
+    for k in range(int(D / 2)):
+        y = 1.0 + k * 2.0
+        for x, d_ in ((0.0, 1), (W, -1)):
+            lv.slab("WallFins", chrome, min(x, x + 0.22 * d_), y - 0.06, max(x, x + 0.22 * d_), y + 0.06, 0.7, 8.4)
+    for (x, y, fx, fy) in ((W / 2, 0.05, 0, 1), (W / 2, D - 0.05, 0, -1), (0.05, D / 2, 1, 0), (W - 0.05, D / 2, -1, 0)):
+        vring(lv, "Fans", gun, x, y, 7.2, 1.3, 0.16, fx, fy, n=24, sides=4)
+        disc(lv, "Fans", void, x, y, 7.2, 1.25, fx, fy, n=20)
+        for a in range(5):
+            ang = a * 2 * math.pi / 5
+            dx, dz = math.cos(ang) * 1.1, math.sin(ang) * 1.1
+            if fy:
+                chain(lv, "Fans", chrome, [bl(x, y + 0.05 * fy, 7.2), bl(x + dx, y + 0.05 * fy, 7.2 + dz)], 0.06)
+            else:
+                chain(lv, "Fans", chrome, [bl(x + 0.05 * fx, y, 7.2), bl(x + 0.05 * fx, y + dx, 7.2 + dz)], 0.06)
+
+
 def kmat(name, color, rough=0.5, metal=0.0, emissive=0.0, alpha=1.0):
     return L.material(f"M_Kit_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
 
@@ -1220,6 +1454,9 @@ def main():
     if GOOGIE:                                  # Tide's motel wing gets turquoise doors
         mat["deckb"] = m("M_Googie_DeckTide", 0xD9CFB8, rough=0.8)
         TEX_OF["M_Googie_DeckTide"] = "deckb"
+    if COSMO:                                   # Tide's Orbit lab gets the teal orbit mural
+        mat["deckb"] = m("M_Cosmo_DeckTide", 0xD9CFB8, rough=0.7)
+        TEX_OF["M_Cosmo_DeckTide"] = "deckb"
     if NOUVEAU:                                 # the stained-glass skylight over the Pool of Pearls
         mat["stained"] = m("M_Nouveau_StainedGlass", 0xFFFFFF, rough=0.1, alpha=0.6)
         TEX_OF["M_Nouveau_StainedGlass"] = "glass"
@@ -1300,7 +1537,7 @@ def main():
             lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
                     H["deck"] - 0.25, H["deck"] - 0.01)
             continue
-        lv.slab("Decks-col", mat["deckb"] if GOOGIE and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
             lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -1340,7 +1577,8 @@ def main():
         t = H[r.kind]
         lv.slab("Catwalks-col", mat["catwalk"], r.x0, r.y0, r.x1, r.y1, t - 0.3, t)
         along_x = r.w > r.h
-        if t > 0.5:
+        floating = CFG.get("floating_centre") and r.contains(W / 2, D / 2)   # Gunmetal's platform hangs on cables
+        if t > 0.5 and not floating:
             n = max(2, int((r.w if along_x else r.h) / 6) + 1)
             for i in range(n):
                 f = i / (n - 1)
@@ -1402,7 +1640,7 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
-        if GOOGIE or NOUVEAU:                     # dressed as cars, booths, pumps, shells and urchins below
+        if GOOGIE or NOUVEAU or COSMO or METAL:   # dressed as cars, booths, pumps, shells, dishes, benches and cages below
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
             d_covers.append((r, on))
             continue
@@ -1431,8 +1669,10 @@ def main():
                 lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
                 y2k_lamps.append(r)
             continue
-        if (GOOGIE or NOUVEAU) and not full:      # pillars: diner columns, rocket pylon, vacancy signs, bone columns
+        if (GOOGIE or NOUVEAU or COSMO or METAL) and not full:   # pillars: columns, pylons, signs, statues, racks
             base = H["pit"] if GOOGIE and r.contains(W / 2, D / 2) else 0
+            if COSMO or METAL:
+                base = surface_height(rects, r.cx, r.cy, ("pit", "ground")) or 0.0
             lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, base, H["pillar"], visual=False)
             d_pillars.append(r)
             continue
@@ -1549,6 +1789,10 @@ def main():
         dress_googie(lv, mat, d_covers, d_pillars, by("catwalk"), by("deck"))
     if NOUVEAU:
         dress_nouveau(lv, mat, d_covers, d_pillars, by("catwalk"), ramps, by("wall"), d_pads)
+    if COSMO:
+        dress_cosmo(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("deck"), by("pit"), d_pads)
+    if METAL:
+        dress_metal(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("pit"), d_pads)
     for k, zname in CFG.get("zones", {}).items():
         for r in by(k):
             if k == "pit":
