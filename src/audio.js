@@ -397,6 +397,17 @@ export class Sfx {
       case 'pickup': this.tone('sine', 600, 1250, 0.12, 0.18 * v); break;
       case 'swap': this.noise(0.06, 'bandpass', 2200, 0.2 * v, { q: 3 }); this.noise(0.05, 'bandpass', 1300, 0.2 * v, { q: 3, delay: 0.2 }); break;
       case 'land': this.noise(0.08, 'lowpass', 300, 0.25 * v); break;
+      case 'gib': // the suit bursts: a sharp crack, a wet thump and scrap clattering down
+        this.noise(0.05, 'highpass', 2000, 0.8 * v, { dist: true });
+        this.tone('sine', 120, 35, 0.4, 1.0 * v, { verb: 0.5 });
+        this.noise(0.5, 'lowpass', 900, 0.6 * v, { to: 120, verb: 0.6 });
+        for (let i = 0; i < 4; i++) this.tone('triangle', 900 + i * 430, 600 + i * 300, 0.05, 0.08 * v, { delay: 0.25 + i * 0.11 + Math.random() * 0.05 });
+        break;
+      case 'melt': // a searing hiss that sinks into a bubbling sizzle
+        this.noise(1.6, 'bandpass', 5000, 0.35 * v, { to: 1200, q: 0.7, verb: 0.3 });
+        this.tone('sawtooth', 220, 55, 1.2, 0.12 * v, { dist: true, attack: 0.1 });
+        for (let i = 0; i < 5; i++) this.tone('sine', 300 + Math.random() * 300, 120, 0.06, 0.1 * v, { delay: 0.3 + i * 0.22 + Math.random() * 0.1 });
+        break;
       case 'death': this.tone('sawtooth', 300, 55, 0.5, 0.18 * v, { verb: 0.3 }); break;
       case 'kill': this.tone('sine', 880, 880, 0.08, 0.15 * v); this.tone('sine', 1320, 1320, 0.1, 0.15 * v, { delay: 0.08 }); break;
     }

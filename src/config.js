@@ -236,3 +236,11 @@ export const PLAYER_COLOR = 0x2fc6c0;
 // Railings (standing rule for every map): a railing you can see must stop you, or it must not be there. Map parts whose
 // name matches this get body-only collision in world.js and are checked by tools/qa/rails.mjs.
 export const RAILING = /Rail|Balustrade|Banister|Fence|Guard/i;
+
+// Special deaths, by kill-feed weapon name: the chance a kill blows the body apart or melts it instead of the
+// usual ragdoll. The host rolls once per kill and sends the result, so every screen sees the same death.
+// GUESS: all chances, tune by feel.
+export const DEATH_FX = {
+  explode: { 'Comet Launcher': 0.75, 'Swarm Pod': 0.6, 'Bounce Orb': 0.5, 'Scatter Cannon': 0.4, 'Longshot Rail': 0.35 },
+  melt: { 'Ion Cleaver': 1 },
+};

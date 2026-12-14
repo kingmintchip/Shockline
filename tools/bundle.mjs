@@ -22,6 +22,7 @@ const mods = {
   'shk/modes': 'src/modes.js',
   'shk/bots': 'src/bots.js',
   'shk/ragdoll': 'src/ragdoll.js',
+  'shk/deathfx': 'src/deathfx.js',
   'shk/blade': 'src/blade.js',
   'shk/game': 'src/game.js',
 };
