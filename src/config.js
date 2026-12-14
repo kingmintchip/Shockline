@@ -226,3 +226,11 @@ export const DEFAULT_PROFILE = { aggression: 0.5, strafe: 1, react: 1, aim: 1, o
 export const BOT_NAMES = ['Bishop', 'Kestrel', 'Nomad', 'Rook', 'Talon', 'Vesper', 'Cinder'];
 export const BOT_COLORS = [0xd94f3d, 0xe0a030, 0x8fbf3a, 0xb05cd6, 0xe86fa8, 0xd8d8d0, 0x5a8fd9];
 export const PLAYER_COLOR = 0x2fc6c0;
+
+// Special deaths, by kill-feed weapon name: the chance a kill blows the body apart or melts it instead of the
+// usual ragdoll. The host rolls once per kill and sends the result, so every screen sees the same death.
+// GUESS: all chances, tune by feel.
+export const DEATH_FX = {
+  explode: { 'Comet Launcher': 0.75, 'Swarm Pod': 0.6, 'Bounce Orb': 0.5, 'Scatter Cannon': 0.4, 'Longshot Rail': 0.35 },
+  melt: { 'Ion Cleaver': 1 },
+};

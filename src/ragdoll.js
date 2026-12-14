@@ -12,7 +12,7 @@ const PELVIS = 0, NECK = 1, SL = 2, SR = 3, TL = 4, TR = 5, HEAD = 6, EL = 7, ER
 const RADIUS = [0.16, 0.16, 0.12, 0.12, 0.12, 0.12, 0.16, 0.08, 0.08, 0.08, 0.08, 0.1, 0.1];
 
 // Remember the standing pose of every group once, so a respawn puts the body back exactly.
-function rest(u) {
+export function rest(u) {
   if (u.rest) return u.rest;
   const groups = [u.torso, u.head, u.legL, u.legR, ...u.arms, ...u.arms.map((a) => a.userData.fore)];
   u.rest = groups.map((g) => [g, g.position.clone(), g.quaternion.clone()]);
@@ -81,7 +81,7 @@ export function startRagdoll(mesh, vel, pushes = []) {
   return { p, prev, rules, touch: new Uint8Array(p.length), still: 0, asleep: false, center: p[PELVIS] };
 }
 
-function collide(q, r, world) {
+export function collide(q, r, world) {
   const hits = world.query(q.x - r, q.y - r, q.z - r, q.x + r, q.y + r, q.z + r);
   let floor = false;
   for (const b of hits) {

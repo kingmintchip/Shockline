@@ -1,12 +1,13 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
+import { startExplode, startMelt, stepDeathFx, endDeathFx } from './deathfx.js';
 import { LEVELS } from './assets_data.js';
 import { Sfx } from './audio.js';
 import { HostNet, ClientNet, makeCode, cleanCode } from './net.js';
@@ -477,8 +478,9 @@ function killEntity(victim, attacker, weaponLabel, head) {
   } else { victim.kills = Math.max(0, victim.kills - 1); }
   const killer = attacker && attacker !== victim ? attacker.name : null;
   addFeed(killer, victim.name, weaponLabel, head);
-  noteKill(victim, attacker !== victim ? attacker : null, weaponLabel);
-  emit({ e: 'feed', k: killer, v: victim.name, w: weaponLabel, h: head ? 1 : 0, p: v3a(victim.pos), id: victim.id });
+  const fx = rollDeathFx(weaponLabel);
+  noteKill(victim, attacker !== victim ? attacker : null, weaponLabel, fx);
+  emit({ e: 'feed', k: killer, v: victim.name, w: weaponLabel, h: head ? 1 : 0, p: v3a(victim.pos), id: victim.id, x: fx || undefined });
   sfx.play('death', victim === G.player ? 0.8 : volAt(victim.pos) * 0.6);
   // drop the weapon in hand with its ammo
   const w = victim.weapon;
@@ -490,9 +492,15 @@ function killEntity(victim, attacker, weaponLabel, head) {
 }
 // Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
 const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Swarm Pod': 3, 'Saucer Launcher': 2.5, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
-function noteKill(victim, attacker, label) {
+function noteKill(victim, attacker, label, fx) {
   if (!victim) return;
-  victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6 };
+  victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6, fx: fx || null };
+}
+// Host only: does this kill blow the body apart ('x'), melt it ('m') or just ragdoll (null)?
+function rollDeathFx(label) {
+  if (Math.random() < (DEATH_FX.melt[label] || 0)) return 'm';
+  if (Math.random() < (DEATH_FX.explode[label] || 0)) return 'x';
+  return null;
 }
 function killConfirm(victimName) {
   sfx.play('kill', 0.8);
@@ -1545,7 +1553,7 @@ function updateFx(dt) {
     else if (f.kind === 'puff') { f.obj.scale.setScalar(0.35 + (1 - k) * 1.4); f.obj.material.opacity = k * 0.45; f.obj.position.y += dt * 0.4; }
     else if (f.kind === 'orbball') { f.obj.scale.setScalar(0.5 + (1 - k) * 3.2); f.obj.material.opacity = k * 0.9; }
     else if (f.kind === 'ball') { f.obj.scale.setScalar(0.5 + (1 - k) * T.grenadeRadius * 0.7); f.obj.material.opacity = k * 0.9; }
-    if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
+    if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite && !f.keepGeo) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
   }
   boomLight.intensity *= Math.exp(-10 * dt);
 }
@@ -1725,12 +1733,19 @@ function updateMeshes(dt) {
     const m = e.mesh, u = m.userData;
     if (!e.weapon) continue;
     if (!e.alive) {
+      // on a client the kill feed (with the killer and the kind of death) can land a moment after the snapshot that
+      // says they died: start over with it if it does
+      const kk = e.killKick;
+      if (e.rag && e.rag.kk !== kk && kk && kk.time >= e.deathTime - 0.1 && G.time - e.deathTime < 0.5) { endDeath(e); }
       if (!e.rag) e.rag = beginRagdoll(e);
-      else stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
-      m.visible = G.time - e.deathTime < T.respawnTime - 0.3;
+      else if (e.rag.kind === 'rag') stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
+      else stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      const show = G.time - e.deathTime < T.respawnTime - 0.3;
+      m.visible = show && e.rag.kind !== 'explode';
+      if (e.rag.kind === 'explode') for (const p of e.rag.pieces) p.obj.visible = show;
       continue;
     }
-    if (e.rag) { restorePose(m); e.rag = null; }
+    if (e.rag) endDeath(e);
     m.visible = e !== G.focus;
     m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
     m.scale.y = e.crouch ? 0.7 : 1;
@@ -1753,19 +1768,65 @@ function updateMeshes(dt) {
 
 // The body goes limp where it died, carrying its momentum, thrown by any blast from the last moment and
 // knocked away from the killer. Cosmetic only: each screen runs its own.
+// Power weapons sometimes blow the body apart instead, and the Ion Cleaver melts it (DEATH_FX in config.js).
 function beginRagdoll(e) {
   const m = e.mesh;
   m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0); m.scale.set(1, 1, 1);
   G.blasts = G.blasts.filter((b) => G.time - b.time < 0.6);
-  const pushes = G.blasts.slice();
-  const kk = e.killKick;
-  if (kk && G.time - kk.time < 0.6 && kk.from) {
+  const blasts = G.blasts.slice(), pushes = blasts.slice();
+  const kk = e.killKick, fresh = kk && G.time - kk.time < 0.6 ? kk : null;
+  let kick = null;
+  if (fresh && kk.from) {
     const dir = new V3().subVectors(e.pos, kk.from).setY(0);
-    if (dir.lengthSq() > 1e-4) pushes.push({ dir: dir.normalize().setY(0.25), strength: kk.strength });
+    if (dir.lengthSq() > 1e-4) { kick = { dir: dir.normalize().setY(0.25), strength: kk.strength }; pushes.push(kick); }
   }
   const vel = e.vel.clone();
   if (vel.lengthSq() > 900) vel.setLength(30);
-  return startRagdoll(m, vel, pushes);
+  let rd;
+  if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
+  else if (fresh?.fx === 'm') rd = meltDeath(e, m);
+  else { rd = startRagdoll(m, vel, pushes); rd.kind = 'rag'; }
+  rd.kk = kk;
+  return rd;
+}
+function endDeath(e) {
+  if (e.rag.kind !== 'rag') endDeathFx(e.rag, e.mesh);
+  restorePose(e.mesh);
+  e.rag = null;
+}
+const dripMat = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+const smokeMat = new THREE.MeshBasicMaterial({ color: 0x2a2624, transparent: true, opacity: 0.45, depthWrite: false });
+const smokeGeo = new THREE.SphereGeometry(0.12, 6, 4);
+const DEATH_HOOKS = {
+  // a smoky, sparking trail behind each flying piece
+  trail(pos, t) {
+    if (Math.random() < 0.5) {
+      const s = new THREE.Mesh(smokeGeo, smokeMat.clone()); s.position.copy(pos); scene.add(s);
+      G.fx.push({ obj: s, life: 0.7, max: 0.7, kind: 'puff', keepGeo: true });
+    }
+    if (t < 0.4 && Math.random() < 0.5) {
+      const s = new THREE.Mesh(sparkGeo, dripMat); s.position.copy(pos); scene.add(s);
+      G.fx.push({ obj: s, life: 0.3, max: 0.3, kind: 'spark', vel: new V3(rand(-1, 1), rand(0, 1), rand(-1, 1)) });
+    }
+  },
+  // molten drops sliding off a melting body
+  drip(pos) {
+    const s = new THREE.Mesh(sparkGeo, dripMat); s.position.copy(pos); scene.add(s);
+    G.fx.push({ obj: s, life: 0.45, max: 0.45, kind: 'spark', vel: new V3(rand(-0.4, 0.4), rand(-0.5, 0.3), rand(-0.4, 0.4)) });
+  },
+};
+function gibDeath(e, m, vel, kick, blasts) {
+  const c = tA.copy(e.pos).setY(e.pos.y + 1);
+  const near = volAt(e.pos);
+  sfx.play('gib', e === G.focus ? 1 : near);
+  boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = Math.max(boomLight.intensity, 30);
+  burst(c.x, c.y, c.z, 0xffa040, 18, 7);
+  burst(c.x, c.y, c.z, 0x8ff8ff, 10, 5); // the shield cell pops with it
+  return startExplode(m, scene, vel, kick, blasts, DEATH_HOOKS);
+}
+function meltDeath(e, m) {
+  sfx.play('melt', e === G.focus ? 1 : volAt(e.pos));
+  return startMelt(m, scene, world, DEATH_HOOKS);
 }
 
 function updateCamera(dt) {
@@ -1794,7 +1855,7 @@ function updateCamera(dt) {
 
 // ---------------------------------------------------------------- match flow
 function clearMatch() {
-  for (const e of G.entities) scene.remove(e.mesh);
+  for (const e of G.entities) { if (e.rag) endDeath(e); scene.remove(e.mesh); }
   for (const p of G.pickups) { scene.remove(p.mesh); if (p.ring) scene.remove(p.ring); }
   for (const g of G.grenades) scene.remove(g.mesh);
   for (const o of G.orbs) scene.remove(o.mesh);
@@ -1993,6 +2054,7 @@ function hostOnLeave(link) {
   if (G.state === 'lobby') renderLobby();
 }
 function removeEntity(e) {
+  if (e.rag) endDeath(e);
   scene.remove(e.mesh);
   G.entities = G.entities.filter((x) => x !== e);
   for (const o of G.entities) { if (o.target === e) o.target = null; if (o.lungeTarget === e) o.lungeT = 0; if (o.lastAttacker === e) o.lastAttacker = null; }
@@ -2286,7 +2348,7 @@ function clientEvent(ev) {
     case 'dmg': flash(ev.sh ? 'shield-flash' : 'vignette', ev.sh ? 0.5 : 0.7); G.zoomed = false; G.shake = Math.max(G.shake, 0.06); break;
     case 'pop': { const c = at(ev.p); burst(c.x, c.y + 1.2, c.z, 0x8ff8ff, 22, 5); sfx.play('shieldPop', ev.id === me ? 1 : volAt(c) * 0.8); break; }
     case 'kill': killConfirm(ev.v); break;
-    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
+    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w, ev.x); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6; break;
     case 'zap': zapFx(at(ev.a), at(ev.b), ev.id === me, ev.v === me); break;
@@ -2448,4 +2510,4 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), kill: (...a) => killEntity(...a), DEATH_FX, get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
