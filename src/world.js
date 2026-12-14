@@ -234,7 +234,7 @@ const LOOK = {
   // the wing bridges (east and west) and the high pair (amp < 0) rises to the observatory at the north and south.
   // GUESS: greybox values, the dressing pass tunes them.
   lumen: { hemi: 1.35, sun: 2.6, sky: 0xf4f8ff, ground: 0xb8c2d4, sunColor: 0xfff8ec, fog: [0xdce8f6, 70, 200],
-    skyGrad: [0x2f5db8, 0x7fb0ea, 0xe6f0fa], sunDisc: 1, lamps: [[-29, 0, 0xff6a50], [29, 0, 0x4f9fff], [0, 0, 0xffe7a0]],
+    skyGrad: [0x2f5db8, 0x7fb0ea, 0xe6f0fa], sunDisc: 1, lamps: [[-29, 0, 0xff6a50], [29, 0, 0x4f9fff], [0, 0, 0xffe7a0]], env: 0.35,
     orrery: { period: 48, radius: 6, half: 1.0, thick: 0.5, planets: [
       { phase: 0, mid: 2.15, amp: 1.25, color: 0x2f7fd8 }, { phase: Math.PI, mid: 2.15, amp: 1.25, color: 0x2e9b4f },
       { phase: Math.PI / 2, mid: 4.9, amp: -1.5, color: 0xd63a2f }, { phase: Math.PI * 1.5, mid: 4.9, amp: -1.5, color: 0xf6c531 }],

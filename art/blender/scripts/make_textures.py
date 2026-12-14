@@ -22,7 +22,8 @@ N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
 THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k",
-                "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart"}
+                "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart",
+                "lumen": "scholastic"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
@@ -35,6 +36,8 @@ TILE["nouveau"].update({"wall": (7.5, 7.5), "floor": (4, 4), "pit": (3, 3), "ram
                         "glass": (3.5, 3.5), "cover": (1.5, 1.5)})
 TILE["cosmo"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3), "catwalk": (4, 4),
                       "ramp": (2.5, 2.5), "cover": (2, 2)})
+TILE["scholastic"].update({"wall": (9, 9), "wallb": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3),
+                          "catwalk": (3, 3), "ramp": (2.5, 2.5), "cover": (1.5, 1.5)})
 TILE["metalheart"].update({"wall": (9, 9), "floor": (2, 2), "pit": (6, 6), "catwalk": (2, 2), "ramp": (2, 2), "cover": (1.5, 1.5)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
@@ -48,6 +51,15 @@ def font(px):
         except OSError:
             pass
     return ImageFont.load_default()
+
+
+def serif(px):
+    for f in ("timesbd.ttf", "Times New Roman Bold.ttf", "LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"):
+        try:
+            return ImageFont.truetype(f, px)
+        except OSError:
+            pass
+    return font(px)
 
 
 def C(h):
@@ -93,9 +105,9 @@ def soft(mask, px=1.5):
     return np.asarray(im, np.float32) / 255.0
 
 
-def text_mask(txt, px, cx, cy, rot=0):
+def text_mask(txt, px, cx, cy, rot=0, face=None):
     im = Image.new("L", (N, N), 0); d = ImageDraw.Draw(im)
-    f = font(px); b = d.textbbox((0, 0), txt, font=f)
+    f = (face or font)(px); b = d.textbbox((0, 0), txt, font=f)
     d.text((cx * N - (b[2] - b[0]) / 2 - b[0], cy * N - (b[3] - b[1]) / 2 - b[1]), txt, fill=255, font=f)
     if rot:
         im = im.rotate(rot, resample=Image.BICUBIC, center=(cx * N, cy * N))
@@ -792,6 +804,174 @@ def metalheart():
     brushed(T, C(M_SILVER))
     ceiling_plain(T, M_GUN, M_GLINT)
 
+# ================================================================== scholastic (Lumen Academy)
+# Utopian Scholastic (1990s edutainment): chalk-white plaster and pilasters, honey oak, polished terrazzo with brass
+# inlay, glossy textbook primaries, a navy frieze with gold serif labels and stock-photo collage panels of our own.
+S_RED, S_BLUE, S_NAVY, S_PENCIL, S_GREEN, S_BRASS = 0xD63A2F, 0x2F7FD8, 0x1C2E6B, 0xF6C531, 0x2E9B4F, 0xB88A2E
+S_CHALK, S_OAK, S_OAKD, S_STONE, S_SKY = 0xF6F4EC, 0xA8743E, 0x8A5A34, 0xE4E8EE, 0xCFE3FA
+
+
+def disc_mask(cx, cy, r, sx=1.0, sy=1.0):
+    return soft(((xx - cx) * sx) ** 2 + ((yy - cy) * sy) ** 2 < r * r, 1.0)
+
+
+def oak(boards, along_x=True, seed=0):
+    """Honey oak boards with grain and a dark gap between boards. Returns (albedo, height)."""
+    c = yy if along_x else xx
+    f = (c * boards) % 1.0
+    idx = np.floor(c * boards)
+    tone = 0.9 + 0.12 * np.sin(idx * 12.9898 + seed) % 0.1 * 10 / 10
+    g = noise(64, 2)
+    g = np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((N, 10) if along_x else (10, N)).resize((N, N), Image.BILINEAR), np.float32) / 255
+    gap = (f < 0.03).astype(np.float32)
+    alb = paint(S_OAK, (0.82 + 0.25 * g) * tone * (1 - 0.35 * gap))
+    return alb, 0.6 - 0.5 * gap + 0.05 * g
+
+
+def collage(img, cx, cy, R, kind):
+    """One glossy stock-style subject (planet, cell, pyramid, leaf, ringed planet) with a soft drop shadow."""
+    img = img * (1 - 0.3 * disc_mask(cx + 0.01, cy + 0.012, R))[..., None]
+    if kind == 0:     # blue planet with green land and a highlight
+        d0 = disc_mask(cx, cy, R)
+        img = paint(img, 1.0 + 0 * xx, (d0, S_BLUE), (disc_mask(cx - R * 0.3, cy - R * 0.2, R * 0.4) * d0, S_GREEN),
+                    (disc_mask(cx + R * 0.35, cy + R * 0.3, R * 0.3) * d0, S_GREEN), (disc_mask(cx - R * 0.4, cy - R * 0.45, R * 0.18) * 0.6, 0xFFFFFF))
+    elif kind == 1:   # a cell: pale membrane, nucleus, organelles
+        img = paint(img, 1.0 + 0 * xx, (disc_mask(cx, cy, R, 1, 1.3), 0x9CC4A8), (disc_mask(cx + R * 0.15, cy, R * 0.38), 0x6A4AA8),
+                    (disc_mask(cx - R * 0.45, cy + R * 0.3, R * 0.14), S_PENCIL), (disc_mask(cx + R * 0.1, cy - R * 0.45, R * 0.12), S_RED))
+    elif kind == 2:   # pyramid under a sun
+        tri = ((yy > cy - R) & (yy < cy + R * 0.8) & (np.abs(xx - cx) < (yy - (cy - R)) * 0.75)).astype(np.float32)
+        img = paint(img, 1.0 + 0 * xx, (disc_mask(cx + R * 0.6, cy - R * 0.6, R * 0.3), S_PENCIL), (soft(tri, 0.8), 0xE8C46A),
+                    (soft(tri * (xx > cx), 0.8) * 0.45, 0x7A5A1A))
+    elif kind == 3:   # leaf
+        leaf = disc_mask(cx, cy, R, 2.0, 1.0)
+        vein = soft(((np.abs(xx - cx) < 0.003) * (np.abs(yy - cy) < R)).astype(np.float32), 0.6)
+        img = paint(img, 1.0 + 0 * xx, (leaf, S_GREEN), (vein * leaf, 0xD7EEDC))
+    else:             # ringed planet
+        ring = soft((np.abs(np.hypot(xx - cx, (yy - cy) * 3.2) - R * 1.05) < R * 0.12).astype(np.float32), 0.8)
+        img = paint(img, 1.0 + 0 * xx, (disc_mask(cx, cy, R * 0.7), S_PENCIL), (ring, 0xE8C46A))
+    return img
+
+
+def scholastic():
+    T = "scholastic"
+    # floor: polished pale terrazzo in 2 m slabs, brass inlay strips in the joints, a brass star where four slabs meet
+    h0, sm = seams(2, 2, 0.003, 0.006)
+    tz = chips(S_STONE, [0xCDD3DC, 0xF4F6F9, 0xB9C6E0, 0xD7DDE6], 2400, lambda d, x, y, c, r: d.ellipse([x - 1.5, y - 1.2, x + 1.5, y + 1.2], fill=c), 61)
+    fx = (xx * 2) % 1.0; fy = (yy * 2) % 1.0
+    dx = np.minimum(fx, 1 - fx); dy = np.minimum(fy, 1 - fy)
+    star = soft(((dx + dy) < 0.06) & ((dx < 0.012) | (dy < 0.012) | ((dx + dy) < 0.035)), 0.8)
+    alb = paint(tz * (0.96 + 0.06 * noise(6, 2))[..., None], 1.0 + 0 * xx, (soft(sm, 0.8), S_BRASS), (star, S_BRASS))
+    save(T, "floor", alb, 0.5 + 0.2 * h0 + 0.2 * star, 2)
+    # pit (the rotunda floor, 4 x 4 m, centred on the tile corner): a compass rose over a navy world-map disc
+    c0 = 0.5
+    rr = np.hypot(xx - c0, yy - c0); ang = np.arctan2(yy - c0, xx - c0)
+    disc_ = soft(rr < 0.47, 1.0)
+    land = np.clip((noise(6, 3) - 0.52) * 9, 0, 1) * soft(rr < 0.44, 1.0)
+    ring = soft((np.abs(rr - 0.455) < 0.012).astype(np.float32), 0.8) + soft((np.abs(rr - 0.3) < 0.006).astype(np.float32), 0.6)
+    pts = []
+    for k in range(8):
+        a = k * np.pi / 4; L = 0.42 if k % 2 == 0 else 0.26; w = 0.07 if k % 2 == 0 else 0.05
+        u = (xx - c0) * np.cos(a) + (yy - c0) * np.sin(a); v = -(xx - c0) * np.sin(a) + (yy - c0) * np.cos(a)
+        pts.append(((u > 0) & (u < L) & (np.abs(v) < w * (1 - u / L))).astype(np.float32))
+        pts.append(((u > 0) & (u < L) & (v > 0) & (v < w * (1 - u / L))).astype(np.float32) * 0.0)
+    rose = soft(np.clip(sum(pts), 0, 1), 0.8)
+    shade = np.clip(sum(((((xx - c0) * np.cos(k * np.pi / 4) + (yy - c0) * np.sin(k * np.pi / 4)) > 0) &
+                         ((-(xx - c0) * np.sin(k * np.pi / 4) + (yy - c0) * np.cos(k * np.pi / 4)) > 0)).astype(np.float32) * 0 for k in range(1)), 0, 1)
+    half = rose * ((np.sin(ang * 4 + np.pi / 4 * 0) > 0).astype(np.float32))
+    alb = paint(tz, 1.0 + 0 * xx, (disc_, S_NAVY), (land * 0.85, 0x4F8F6A), (np.clip(ring, 0, 1), S_BRASS), (rose, 0xE8C46A),
+                (half * 0.4, 0x7A5A1A), (disc_mask(c0, c0, 0.03), S_RED))
+    alb = np.roll(np.roll(alb, N // 2, 0), N // 2, 1)
+    hgt = np.roll(np.roll(0.4 + 0.3 * rose + 0.2 * np.clip(ring, 0, 1) - 0.1 * disc_, N // 2, 0), N // 2, 1)
+    save(T, "pit", alb, hgt, 3)
+    # wall (9 m): oak wainscot, chalk plaster with pilasters every 3 m, collage panels between them, a navy frieze with
+    # gold serif labels, and a dentil cornice
+    Hh = (1 - yy) * 9.0
+    pil = ((xx * 3) % 1.0)
+    pil_m = soft((np.abs(pil - 0.5) > 0.44).astype(np.float32), 0.8)
+    plaster = paint(S_CHALK, (0.95 + 0.04 * noise(20, 3)) * (1 - 0.06 * soft((np.abs(np.abs(pil - 0.5) - 0.44) < 0.006).astype(np.float32), 0.8)))
+    wo, _ = oak(1, along_x=False)
+    wains = band(0, 1.2, Hh)
+    wpanel = soft(((np.abs(((xx * 6) % 1.0) - 0.5) < 0.42) & band(0.2, 1.0, Hh).astype(bool)).astype(np.float32), 0.8)
+    img = plaster * (1 - wains[..., None]) + wo * (0.9 + 0.1 * wpanel)[..., None] * wains[..., None]
+    img = paint(img, 1.0 + 0 * xx, (band(1.2, 1.32, Hh), S_BRASS), (pil_m * band(1.32, 6.4, Hh) * 0.5, 0xFFFFFF))
+    panel = ((np.abs(pil - 0.5) < 0.36) & band(2.3, 5.5, Hh).astype(bool)).astype(np.float32)
+    framed = paint(img, 1.0 + 0 * xx, (soft(panel, 0.8), S_SKY))
+    for k in range(3):     # two overlapping subjects per pilaster bay, each bay a different mix
+        bx = (k + 0.5) / 3
+        framed = collage(framed, bx - 0.025, 1 - 4.6 / 9, 0.075, (k * 2) % 5)
+        framed = collage(framed, bx + 0.03, 1 - 3.3 / 9, 0.06, (k * 2 + 1) % 5)
+    img = img * (1 - panel[..., None]) + framed * panel[..., None]
+    img = paint(img, 1.0 + 0 * xx, (soft((np.abs(np.abs(pil - 0.5) - 0.36) < 0.006).astype(np.float32) * band(2.3, 5.5, Hh), 0.6), S_BRASS),
+                (soft(band(2.3, 2.36, Hh) * (np.abs(pil - 0.5) < 0.36), 0.6) + soft(band(5.44, 5.5, Hh) * (np.abs(pil - 0.5) < 0.36), 0.6), S_BRASS))
+    fr = band(6.6, 7.7, Hh)
+    words = text_mask("THE SOLAR SYSTEM \u2022 NATURAL HISTORY \u2022", 21, 0.5, 1 - 7.15 / 9, face=serif)
+    img = paint(img, 1.0 + 0 * xx, (fr, S_NAVY), (band(6.6, 6.66, Hh) + band(7.64, 7.7, Hh), S_BRASS), (words * fr, 0xE8C46A))
+    dent = band(8.2, 8.5, Hh) * (((xx * 36) % 1.0) < 0.55)
+    img = paint(img, 1.0 + 0 * xx, (band(8.0, 9.0, Hh) * 0.6, 0xE9E5D8), (dent, 0xD9D3C2))
+    save(T, "wall", img * grime(0.03)[..., None], 0.4 + 0.15 * pil_m + 0.2 * panel - 0.1 * fr + 0.2 * dent + 0.1 * wpanel * wains, 5)
+    # wallb (library wing): floor-to-cornice oak bookcases with rows of spines, a brass rail for the rolling ladders
+    shelf_h = 1.1
+    row = (Hh / shelf_h) % 1.0
+    rng = np.random.default_rng(71)
+    cols = [S_NAVY, S_RED, S_GREEN, 0x6A2A2A, 0x2A4A3A, S_BLUE, 0xE9E0C8, 0x7A5A1A, 0x3E2A5A]
+    books = Image.new("RGB", (N, N)); d = ImageDraw.Draw(books)
+    px_row = shelf_h / 9 * N
+    for ri in range(int(9 / shelf_h) + 1):
+        x = 0
+        while x < N:
+            w = int(rng.integers(5, 12)); hb = rng.uniform(0.62, 0.88) * px_row
+            ybot = N - ri * px_row - 0.1 * px_row
+            c = cols[int(rng.integers(len(cols)))]
+            d.rectangle([x, ybot - hb, min(N, x + w - 1), ybot], fill=((c >> 16) & 255, (c >> 8) & 255, c & 255))
+            if rng.random() < 0.5:
+                d.rectangle([x + 1, ybot - hb * 0.8, min(N, x + w - 2), ybot - hb * 0.78], fill=(232, 196, 106))
+            x += w
+    bk = np.asarray(books, np.float32) / 255.0
+    shelf = (row < 0.1).astype(np.float32)
+    case = np.clip(shelf + soft((((xx * 3) % 1.0) < 0.04).astype(np.float32), 0.6) + band(7.7, 9.1, Hh), 0, 1)
+    oo, _ = oak(2, along_x=True, seed=3)
+    img = bk * (0.85 + 0.15 * noise(30, 2))[..., None] * (1 - 0.3 * (row < 0.16))[..., None]
+    img = img * (1 - case[..., None]) + oo * case[..., None]
+    words = text_mask("LIBRARY \u2022 READING ROOM \u2022", 30, 0.5, 1 - 8.3 / 9, face=serif)
+    img = paint(img, 1.0 + 0 * xx, (band(7.9, 8.7, Hh), S_NAVY), (words * band(7.9, 8.7, Hh), 0xE8C46A), (band(4.32, 4.4, Hh), S_BRASS))
+    save(T, "wallb", img, 0.6 * case + 0.3 * (1 - case) * (row > 0.1) + 0.1 * band(4.32, 4.4, Hh), 5)
+    # ramp: oak boards across the slope with brass nosing every half metre
+    al, h = oak(10, along_x=True, seed=5)
+    nose = band(0.0, 0.06, ((1 - yy) * 5) % 1.0)
+    save(T, "ramp", paint(al, 1.0 + 0 * xx, (nose, S_BRASS)), h + 0.3 * nose, 3)
+    # catwalk (balconies, bridges, Hall of Maps): oak parquet with a navy runner and a gold border
+    al, h = oak(12, along_x=False, seed=9)
+    runner = ((yy > 0.25) & (yy < 0.75)).astype(np.float32)
+    border = soft(((np.abs(yy - 0.27) < 0.008) | (np.abs(yy - 0.73) < 0.008)).astype(np.float32), 0.6)
+    alb = paint(al, 1.0 + 0 * xx, (runner, S_NAVY), (border, 0xE8C46A), (runner * soft(((xx * 6) % 1.0 < 0.05) * (np.abs(yy - 0.5) < 0.06), 0.6), 0xE8C46A))
+    save(T, "catwalk", alb * grime(0.03)[..., None], h * (1 - runner) + 0.5 * runner, 2)
+    # deck (flag decks, 6 x 3 m faces): glossy team-colour display panels. Ember: SCIENCE with an atom; Tide: LIBRARY
+    Wd = xx * 6.0; Hd = (1 - yy) * 3.0
+    gloss = band(2.0, 2.7, Hd) * 0.12
+    for key, base, title, seed in (("deck", S_RED, "SCIENCE", 1), ("deckb", S_BLUE, "LIBRARY", 2)):
+        img = paint(base, 0.92 + 0.08 * (1 - yy), (band(0, 0.3, Hd), S_NAVY), (band(2.8, 3.0, Hd), S_CHALK), (band(2.74, 2.8, Hd), S_BRASS))
+        cxm, cym = 1.05, 1.5
+        if key == "deck":
+            orb = sum((np.abs(np.hypot(((Wd - cxm) * np.cos(a) + (Hd - cym) * np.sin(a)), ((Wd - cxm) * -np.sin(a) + (Hd - cym) * np.cos(a)) * 3) - 0.85) < 0.05).astype(np.float32)
+                      for a in (0, np.pi / 3, -np.pi / 3))
+            img = paint(img, 1.0 + 0 * xx, (soft(np.clip(orb, 0, 1), 0.8), S_CHALK), (soft((np.hypot(Wd - cxm, Hd - cym) < 0.2).astype(np.float32), 0.8), S_PENCIL))
+        else:
+            gl = np.hypot(Wd - cxm, Hd - cym) < 0.85
+            landg = np.clip((noise(5, 3) - 0.5) * 8, 0, 1) * gl
+            mer = gl * (np.abs(np.cos((Wd - cxm) / 0.85 * np.pi * 1.5)) < 0.06)
+            img = paint(img, 1.0 + 0 * xx, (soft(gl.astype(np.float32), 0.8), 0x9CC4F2), (landg, S_GREEN), (mer.astype(np.float32) * 0.6, S_CHALK),
+                        (soft((np.abs(np.hypot(Wd - cxm, Hd - cym) - 0.92) < 0.04).astype(np.float32), 0.6), S_BRASS))
+        words = text_mask(title, 60, 0.66, 1 - 1.5 / 3, face=serif)
+        img = paint(img, 1.0 + 0 * xx, (words, S_CHALK), (gloss, 0xFFFFFF))
+        save(T, key, img, 0.5 + 0.2 * words - 0.2 * band(0, 0.3, Hd), 3)
+    # cover (learning pods, cases, planters): glossy beige plastic with rounded panels and a navy pinstripe
+    hp, sm = rounded_panels(2, 2, 0.12)
+    alb = paint(0xE6DCC4, 0.88 + 0.12 * hp, (sm * 0.5, 0x9A907A), (band(0.48, 0.5, yy), S_NAVY))
+    for key in ("cover", "bunker"):
+        save(T, key, alb, hp, 3)
+    brushed(T, S_BRASS)
+    ceiling_plain(T, S_CHALK, S_PENCIL)
+
 
 def brushed(T, col):
     br = noise(64, 2)
@@ -810,7 +990,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart()
+    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart(); scholastic()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)
