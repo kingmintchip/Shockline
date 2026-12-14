@@ -85,7 +85,7 @@ function resetBrain(b) {
     burstUntil: 0, pauseUntil: 0, noise: new V3(), noiseT: -99, noiseUsed: true,
     glanceUntil: 0, glanceOff: 0, nextGlance: ctx.G.time + rand(1.5, 4),
     holdUntil: 0, lookUntil: 0, lookBase: 0, lookStart: 0, goalKind: 'wander', nextSwap: 0, lf: b.lastFired,
-    aimPoint: new V3(), engaged: false,
+    aimPoint: new V3(), engaged: false, lastHopHit: -99, sideDir: 1, sideUntil: 0, anchor: b.pos.clone(), anchorT: ctx.G.time, padT: -99,
   });
   b.target = null; b.targetVisible = false; b.path = null; b.lastSeenTime = -99;
 }
@@ -290,8 +290,18 @@ function fight(b, t, D, m, P, eye, dt) {
       fx = clamp(fx * 0.4 + (cy * ux - sy * uz), -1, 1); fz = clamp(fz * 0.4 + (-sy * ux - cy * uz), -1, 1);
     }
   }
+  // stuck in the coolant or a pit mid-fight: head for the nearest dry ground
+  if (ctx.world().inWater(b.pos) && P.aggression < 0.9 && !(OBJ.kind === 'hill' && atObjective(b))) {
+    const dry = dryWay(b);
+    if (dry) {
+      const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw);
+      fx = clamp(fx * 0.3 + (cy * dry.x - sy * dry.z), -1, 1); fz = clamp(fz * 0.3 + (-sy * dry.x - cy * dry.z), -1, 1);
+    }
+  }
   inp.fx = fx; inp.fz = fz;
   const standing = fx === 0 && fz === 0;
+  fightHop(b, m, D, P, def, standing, dt);
+  unstick(b, inp, dt);
   if (def.zoom >= 3 && dist > 15 && standing) inp.zoom = true;
 
   // shooting: start once the aim is close, not perfect, so the opening shots often miss
@@ -314,15 +324,42 @@ function fight(b, t, D, m, P, eye, dt) {
   if (w.mag === 0) inp.reload = true;
 }
 
+// People hop in fights: when they get hit, when they change strafe direction, and now and then just because.
+// Precise shooters standing still for a shot don't.
+function fightHop(b, m, D, P, def, standing, dt) {
+  const g = G(), inp = b.input;
+  if (!b.onGround || (standing && isPrecise(def)) || inp.zoom) return;
+  const hit = g.time - b.lastDamage < 0.5 && b.lastDamage > m.lastHopHit;
+  let rate = D.fightHop * clamp(P.strafe, 0.4, 1.6);
+  if (hit) rate *= 3;
+  if (ctx.world().inWater(b.pos)) rate *= 3;
+  if (Math.random() < rate * dt) { inp.jump = true; if (hit) m.lastHopHit = b.lastDamage; }
+}
+
+// Unit vector (x, z) toward the nearest dry navigation point, or null.
+function dryWay(b) {
+  const world = ctx.world();
+  let best = null, bd = 64;
+  for (const n of world.nodes) {
+    if (n.water || n.pad) continue;
+    const d = (n.x - b.pos.x) ** 2 + (n.z - b.pos.z) ** 2;
+    if (d < bd && n.y - b.pos.y < 1.6) { bd = d; best = n; }
+  }
+  if (!best) return null;
+  const l = Math.sqrt(bd) || 1;
+  return { x: (best.x - b.pos.x) / l, z: (best.z - b.pos.z) / l };
+}
+
 function newPlan(b, m, D, P, def) {
   const g = G();
   m.planStart = g.time; m.planUntil = g.time + rand(0.8, 2.0);
   if (isPrecise(def) && Math.random() < D.stopToFire) { m.plan = 'stand'; return; }
   if (Math.random() < clamp(D.strafe * P.strafe, 0, 0.95)) {
     m.plan = 'strafe';
-    if (Math.random() < 0.6) m.planDir *= -1;
+    const flip = Math.random() < 0.6;
+    if (flip) m.planDir *= -1;
     m.planSpeed = rand(0.55, 1);
-    if (Math.random() < D.jumpChance) b.input.jump = true;
+    if (Math.random() < D.jumpChance * (flip ? 2.5 : 1)) b.input.jump = true; // jump-strafe on a direction change
   } else m.plan = Math.random() < P.aggression ? 'push' : 'stand';
 }
 
@@ -358,9 +395,14 @@ function roam(b, D, m, P, eye, dt) {
     }
     if (b.path && b.pathIdx < b.path.length) {
       let n = world.nodes[b.path[b.pathIdx]];
-      while (n && Math.hypot(n.x - b.pos.x, n.z - b.pos.z) < 0.9 && Math.abs(n.y - b.pos.y) < 1.2) {
+      // a lift or jump pad counts as passed once it has thrown us, not when we are merely near it
+      while (n && (n.pad ? !b.onGround && b.vel.y > 4 : Math.hypot(n.x - b.pos.x, n.z - b.pos.z) < 0.9 && Math.abs(n.y - b.pos.y) < 1.2)) {
+        if (n.pad) m.padT = g.time;
         b.pathIdx++; n = b.pathIdx < b.path.length ? world.nodes[b.path[b.pathIdx]] : null;
       }
+      // knocked off the route (a blast, a fall, a shove): plan again from here rather than walk at a wall
+      // (or dropped below it: a step too high to hop back up)
+      if (n && b.onGround && !n.pad && (Math.hypot(n.x - b.pos.x, n.z - b.pos.z) > 4.5 || n.y - b.pos.y > 1.6)) { b.path = null; n = null; }
       if (n) {
         const hd = Math.hypot(n.x - b.pos.x, n.z - b.pos.z), moveYaw = yawTo(b.pos, n.x, n.z);
         // look a little further down the path than the next step, like someone walking a route
@@ -370,7 +412,10 @@ function roam(b, D, m, P, eye, dt) {
         const rel = wrapAngle(moveYaw - b.yaw);
         inp.fz = Math.cos(rel); inp.fx = -Math.sin(rel);
         if (Math.abs(rel) > 1.2) { inp.fz *= 0.5; inp.fx *= 0.5; }
-        if (n.y > b.pos.y + 0.6 && hd < 2.2) inp.jump = true;
+        if (n.y > b.pos.y + 0.6 && hd < 2.2 && !n.pad) inp.jump = true;   // hop up a ledge (a lift does the lifting itself)
+        if (n.pad && hd < 1.5) { inp.fz *= 0.7; inp.fx *= 0.7; }               // ease onto a pad so we don't overrun it
+        // bunny hop now and then on a long straight run, like people do
+        if (b.onGround && !world.inWater(b.pos) && Math.abs(rel) < 0.3 && hd > 1.5 && Math.random() < D.routeHop * dt) inp.jump = true;
       }
     }
     // glance around now and then instead of staring down the path
@@ -381,17 +426,30 @@ function roam(b, D, m, P, eye, dt) {
   if (b.targetVisible && b.target) speed = 0.6; // spotted something, still processing it
   aimSpring(b, m, wantYaw, wantPitch, D, P, dt, speed);
 
-  if ((Math.abs(inp.fz) > 0.4 || Math.abs(inp.fx) > 0.4) && Math.hypot(b.vel.x, b.vel.z) < 0.8) {
-    b.stuckT += dt;
-    if (b.stuckT > 0.5) inp.jump = true;
-    if (b.stuckT > 2) { b.path = null; b.stuckT = 0; }
-  } else b.stuckT = 0;
+  unstick(b, inp, dt);
   if (w.mag < def.mag * 0.5 && w.reserve > 0 && g.time - b.lastSeenTime > 1.5) inp.reload = true;
   if (b.weapons.length > 1 && g.time > m.nextSwap) { // out of a fight: switch to the gun you like best
     m.nextSwap = g.time + 3;
     const other = b.weapons[1 - b.cur], score = (x) => x.def.priority + (x.def.id === P.fav ? 2 : 0) - (x.mag + x.reserve === 0 ? 10 : 0);
     if (score(other) > score(w)) inp.swap = true;
   }
+}
+
+// Pushing but going nowhere (a wall lip, a ledge, another player, the coolant's edge): hop, then try sideways,
+// then give up on this route. Measured by ground covered, not speed, so hopping in place still counts as stuck.
+// Wading is slow, so in water a bot hops for the edge much sooner.
+function unstick(b, inp, dt) {
+  const m = b.brain, g = G(), pushing = Math.abs(inp.fz) > 0.4 || Math.abs(inp.fx) > 0.4, wet = ctx.world().inWater(b.pos);
+  const moved = Math.hypot(b.pos.x - m.anchor.x, b.pos.z - m.anchor.z) > 1;
+  const running = m.engaged && Math.hypot(b.vel.x, b.vel.z) > 1.5; // a strafe run turning round isn't stuck
+  if (!pushing || moved || running || g.time - m.padT < 1.8) { m.anchor.copy(b.pos); m.anchorT = g.time; } // (a lift or pad throwing us isn't stuck)
+  const stuck = b.stuckT = g.time - m.anchorT;
+  if (stuck > (wet ? 0.25 : 0.5)) inp.jump = true;
+  if (stuck > 1.2) { // sidestep while hopping, in case it's a corner or a body in the way
+    if (g.time > m.sideUntil) { m.sideDir = Math.random() < 0.5 ? -1 : 1; m.sideUntil = g.time + 0.7; }
+    inp.fx = m.sideDir; inp.fz *= 0.3;
+  }
+  if (stuck > 2.5) { b.path = null; m.anchor.copy(b.pos); m.anchorT = g.time; }
 }
 
 // reached the end of a route
@@ -412,7 +470,8 @@ function finalApproach(b, m, g) {
   if (m.goalKind !== 'obj' || !m.objPoint || !b.path || b.pathIdx < b.path.length || g.time > b.goalUntil) return false;
   if (OBJ.kind === 'wire') { const live = objectiveGoal(b); if (!live) return false; m.objPoint.copy(live); }
   const d = Math.hypot(m.objPoint.x - b.pos.x, m.objPoint.z - b.pos.z);
-  return d > 0.5 && d < 9 && !atObjective(b);
+  const escort = OBJ.kind === 'wire' && OBJ.carrier && !ctx.foes(b, OBJ.carrier); // walk with them, not into them
+  return d > (escort ? 3 : 0.5) && d < 9 && !atObjective(b);
 }
 
 function pickGoal(b, D, m, P) {
@@ -452,6 +511,10 @@ function pickGoal(b, D, m, P) {
   }
   if (!goal) { const n = world.nodes[Math.floor(Math.random() * world.nodes.length)]; goal = new V3(n.x, n.y, n.z); }
   b.path = world.findPath(world.nearestNode(b.pos), world.nearestNode(goal));
+  if (!b.path && m.goalKind !== 'wander') { // can't get there from here: wander instead of standing still re-planning every frame
+    const n = world.nodes[Math.floor(Math.random() * world.nodes.length)];
+    b.path = world.findPath(world.nearestNode(b.pos), n); m.goalKind = 'wander';
+  }
   b.pathIdx = 0; b.goalUntil = g.time + (m.goalKind === 'obj' ? (OBJ.kind === 'wire' ? 2.5 : 6) : 14); // moving targets: re-plan often
 }
 

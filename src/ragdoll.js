@@ -82,7 +82,7 @@ export function startRagdoll(mesh, vel, pushes = []) {
 }
 
 function collide(q, r, world) {
-  const hits = world.query(q.x - r, q.y - r, q.z - r, q.x + r, q.y + r, q.z + r);
+  const hits = world.query(q.x - r, q.y - r, q.z - r, q.x + r, q.y + r, q.z + r, true);
   let floor = false;
   for (const b of hits) {
     // push out along the shallowest axis
