@@ -1,5 +1,6 @@
 // Arena geometry, collision (axis-aligned boxes) and bot navigation graph.
 import * as THREE from '../vendor/three.module.js';
+import { RAILING, T } from './config.js';
 
 const TEX = 2; // metres per texture tile
 
@@ -157,6 +158,14 @@ const PADS = {
     [-10, -8, ['chill', 'arc']], [10, 8, ['chill', 'arc']],                // galleries
     // grenades on the upper decks, health on the ground ring
   ],
+  whirligig: [
+    [0, 0, ['scatter', 'blade']],   // vat floor: low, exposed, and flooded with goo every 50 s
+    [4, -6.75, ['rail', 'swarm']],  // north rim, over the vat
+    [-4, 6.75, ['orb', 'rocket']],  // south rim
+    [-12, -18, ['saucer', 'marksman']], [12, 18, ['saucer', 'marksman']], // pipe galleries
+    [-9, 9, ['chill', 'arc']], [9, -9, ['chill', 'arc']],                  // factory floor between the docks
+    [-23, 0, 'grenade'], [23, 0, 'grenade'],       // dock decks
+  ],
   lumen: [
     [0, 0, ['rocket', 'scatter']],  // Time Capsule pit under the observatory: a dead end with one ramp out
     [0, 2.4, ['rail', 'swarm']],    // observatory: ride the orrery up, or take the one jump pad in full view
@@ -205,6 +214,20 @@ const LOOK = {
     lanes: { on: 20, off: 20, list: [
       { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
+  // Whirligig Works (Factory Pomo / Wacky Pomo): bright first-shift morning, warm sun, lime glow from the vat.
+  // goo (see gooLevel): every `every` s a klaxon warns for `warn` s, then goo floods the vat box for `lasts` s, rising to
+  // max[1]; it slows you to `slow` and burns `dps` (shield, then health). The conveyor ring is a set of always-on lanes,
+  // clockwise from above, at `speed` x walk pace. Cogs and the hypno wheel only turn (no collision).
+  // GUESS: greybox values, the dressing pass tunes them.
+  whirligig: { hemi: 1.3, sun: 2.5, sky: 0xfff0c8, ground: 0x6a6050, sunColor: 0xffe8b0, fog: [0xe8dcc0, 60, 170],
+    skyGrad: [0x5a8ad8, 0xb8d0f0, 0xffe08a], sunDisc: 1, lamps: [[-22, 0, 0xff7a2a], [22, 0, 0x3a7aff], [0, 0, 0x9eff4a]],
+    goo: { every: 50, lasts: 12, warn: 3, rise: 1.6, fall: 1.4, slow: 0.55, dps: 32, min: [-7, -2.5, -5], max: [7, -0.7, 5] },
+    lanes: { on: 1, off: 0, speed: 0.55, list: [
+      { min: [-16, -0.3, -13.5], max: [14, 1.2, -11.5], dir: [1, 0] }, { min: [14, -0.3, -13.5], max: [16, 1.2, 11.5], dir: [0, 1] },
+      { min: [-14, -0.3, 11.5], max: [16, 1.2, 13.5], dir: [-1, 0] }, { min: [-16, -0.3, -11.5], max: [-14, 1.2, 13.5], dir: [0, -1] }] },
+    hypno: [0, 10, 0, 3.2],   // x, y, z, radius: the spiral wheel hung over the vat
+    cogs: [[-24.9, 5.5, -17, 2.2, 1], [-24.9, 6.5, 16, 1.6, -1], [24.9, 5.5, 17, 2.2, 1], [24.9, 6.5, -16, 1.6, -1],
+      [-10, 6, -22.9, 2.0, 1], [10, 6, 22.9, 2.0, 1], [-6, 5, -22.9, 1.2, -1], [6, 5, 22.9, 1.2, -1]] },   // x, y, z, radius, spin
   // Lumen Academy (Utopian Scholastic): late morning on a perfect school day, clean white sun, soft blue sky bounce.
   // orrery (see orreryAt): planets you can stand on circle the rotunda, `period` s a lap at `radius` m. Each one's top
   // height swings with the angle: top = mid + amp * cos(2 * angle), so the low pair (amp > 0) rises to the balcony at
@@ -218,6 +241,11 @@ const LOOK = {
       sun: [0, 8.2, 0, 1.3] } },
 };
 
+// Railings (RAILING in config.js): a railing you can see must stop you, or it must not be there. build_map.py gives
+// each one a "<Part>-col" box from the walkway up to the top bar, and tools/qa/rails.mjs fails if a railing mesh in a
+// map .glb has no box. Railing boxes stop bodies only, not shots, sight lines or thrown things: the bars are thin and
+// open underneath, so bullets, rockets and grenades still pass under or through them.
+
 export class World {
   // level: the JSON written by blender/scripts/build_map.py, visual: Object3D from the map's .glb
   constructor(scene, level, visual) {
@@ -230,7 +258,9 @@ export class World {
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
     this.root.add(visual);
-    for (const c of level.cols) this.addSlab(c);
+    this.rails = [];   // railings: block bodies (players, bots, ragdolls) but not shots, sight or thrown things
+    for (const c of level.cols) if (RAILING.test(c.part)) this.addRail(c); else this.addSlab(c);
+    this.addBounds(level);
     for (const m of level.markers) {
       const pos = new THREE.Vector3(m.x, m.y, m.z);
       if (m.kind === 'Spawn') this.spawns.push({ pos, yaw: Math.atan2(m.x, m.z), team: m.sub });
@@ -251,6 +281,8 @@ export class World {
     this.clock = 0;   // match time (G.time), set by the game every tick so the smoke runs the same for everyone
     if (this.look.smoke) this.addSmoke(this.look.smoke);
     if (this.look.lanes) this.addLanes(this.look.lanes);
+    if (this.look.goo) this.addGoo(this.look.goo);
+    if (this.look.hypno || this.look.cogs) this.addCogs();
     if (this.look.snow) this.addSnow(this.look.snow);
     this.buildNav();
     this.movers = [];
@@ -474,6 +506,79 @@ export class World {
     return null;
   }
 
+  // Whirligig's fill cycle: the top of the goo at match time t, or null while the vat is dry. klaxonAt: the warning.
+  gooLevel(t) {
+    const G = this.look.goo; if (!G) return null;
+    const ph = t % G.every, start = G.every - G.lasts;
+    if (ph < start) return null;
+    const k = ph - start, f = Math.min(1, k / G.rise, (G.lasts - k) / G.fall);
+    return f <= 0 ? null : G.min[1] + (G.max[1] - G.min[1]) * f;
+  }
+  klaxonAt(t) { const G = this.look.goo; if (!G) return false; const ph = t % G.every; return ph > G.every - G.lasts - G.warn && ph < G.every - G.lasts; }
+  inVat(p) { const G = this.look.goo; return !!G && p.x > G.min[0] && p.x < G.max[0] && p.z > G.min[2] && p.z < G.max[2] && p.y < G.max[1] + 0.5; }
+  // Are p's feet under the goo right now?
+  inGoo(p) { const h = this.gooLevel(this.clock); return h !== null && this.inVat(p) && p.y < h - 0.05; }
+  // Bots: the vat is a bad place from the klaxon until the goo drains.
+  gooDanger() { return !!this.look.goo && (this.klaxonAt(this.clock) || this.gooLevel(this.clock) !== null); }
+  addGoo(G) {
+    const [x0, y0, z0] = G.min, [x1, , z1] = G.max, w = x1 - x0, d = z1 - z0;
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9ee04a, emissive: 0x6fbf1a, emissiveIntensity: 0.9, roughness: 0.25, transparent: true, opacity: 0.88 });
+    const goo = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 1, d - 0.02), mat); goo.visible = false; this.root.add(goo);
+    const glow = new THREE.PointLight(0x9eff4a, 0, 18, 1.4); glow.position.set((x0 + x1) / 2, y0 + 1, (z0 + z1) / 2); this.root.add(glow);
+    // bubbles that pop up through the surface while it is flooded
+    const n = 60, P = new Float32Array(n * 3), seed = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random()]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const bub = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8ffc0, size: 0.35, transparent: true, opacity: 0.9 }));
+    bub.frustumCulled = false; this.root.add(bub);
+    this.fx.push((t) => {
+      const h = this.gooLevel(this.clock);
+      goo.visible = bub.visible = h !== null; glow.intensity = h === null ? 0 : 40;
+      if (h === null) return;
+      const th = Math.max(0.05, h - y0); goo.scale.y = th; goo.position.set((x0 + x1) / 2, y0 + th / 2, (z0 + z1) / 2);
+      for (let i = 0; i < n; i++) {
+        const [u, v, r] = seed[i], f = (r + t * (0.5 + r)) % 1;
+        P[i * 3] = x0 + 0.3 + u * (w - 0.6); P[i * 3 + 1] = y0 + f * (th + 0.15); P[i * 3 + 2] = z0 + 0.3 + v * (d - 0.6);
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+  // Greybox stand-ins for the factory's moving parts: flat cogs turning on the outer walls and the hypno wheel over the
+  // vat, which spins up while the goo is in.
+  addCogs() {
+    const cogShape = (R, teeth) => {
+      const sh = new THREE.Shape(), n = teeth * 4;
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2, r = (i % 4 < 2) ? R : R * 0.82;
+        if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      const hole = new THREE.Path(); hole.absarc(0, 0, R * 0.25, 0, Math.PI * 2, true); sh.holes.push(hole);
+      return new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: false }).translate(0, 0, -0.15);
+    };
+    const grey = new THREE.MeshStandardMaterial({ color: 0x9a96a8, roughness: 0.6, metalness: 0.3 });
+    for (const [x, y, z, R, spin] of this.look.cogs || []) {
+      const m = new THREE.Mesh(cogShape(R, Math.round(R * 6)), grey);
+      m.position.set(x, y, z); if (Math.abs(x) > Math.abs(z)) m.rotation.y = Math.PI / 2;
+      this.root.add(m);
+      this.fx.push((t) => { m.rotation.z = t * 0.4 * spin / R; });
+    }
+    if (this.look.hypno) {
+      const [x, y, z, R] = this.look.hypno, c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d'); g.fillStyle = '#fff6dc'; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = '#7a4ad0'; g.lineWidth = 16; g.beginPath();
+      for (let a = 0; a < Math.PI * 12; a += 0.05) { const r = a * 3.3; g.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); }
+      g.stroke();
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.3, 48).rotateX(Math.PI / 2),
+        [new THREE.MeshStandardMaterial({ color: 0x7a4ad0 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 })]);
+      wheel.position.set(x, y, z); wheel.rotation.y = Math.PI / 2; this.root.add(wheel);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 9, 8), grey); axle.position.set(x, y + 4.5, z); this.root.add(axle);
+      let ang = 0, last = 0;
+      this.fx.push((t) => {
+        const dt = Math.min(0.1, Math.max(0, t - last)); last = t;
+        ang += dt * (this.gooDanger() ? 6 : 0.6); wheel.rotation.x = ang;
+      });
+    }
+  }
   // One chevron (pointing +u) on a transparent tile, shared by every lane belt.
   chevronTex() {
     if (this._chev) return this._chev;
@@ -589,6 +694,77 @@ export class World {
     }
   }
 
+  // A body (feet at p, height h, radius r) coming down on a railing's top bar slides off to the side its middle is on.
+  // Returns false if there is no room there (a wall right behind the rail): then it stands on the bar after all.
+  slideOffRail(p, h, rail, r) {
+    const alongX = rail.max.x - rail.min.x >= rail.max.z - rail.min.z, ax = alongX ? 'z' : 'x';
+    const mid = (rail.min[ax] + rail.max[ax]) / 2, old = p[ax];
+    p[ax] = p[ax] >= mid ? rail.max[ax] + r + 0.002 : rail.min[ax] - r - 0.002;
+    if (!this.query(p.x - r, p.y + 0.001, p.z - r, p.x + r, p.y + h, p.z + r, true).length) return true;
+    p[ax] = old; return false;
+  }
+
+  // An invisible fence over the outer walls (their inner faces, up to 60 m): a blast can throw you high, but never out
+  // of the arena, and nobody stands on top of an outer wall.
+  // Like a railing it stops bodies only (shots and thrown things fly on and are cleaned up as before).
+  addBounds(level) {
+    const [w, d] = this.size, hw = w / 2, hd = d / 2, y0 = -3, y1 = 60, t = 3;
+    for (const [x0, z0, x1, z1] of [[-hw - t, -hd - t, hw + t, -hd], [-hw - t, hd, hw + t, hd + t], [-hw - t, -hd, -hw, hd], [hw, -hd, hw + t, hd]]) {
+      const box = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); box.rail = 'Boundary'; box.bound = true;
+      this.rails.push(box);
+    }
+  }
+
+  addRail(c) {
+    const top = Math.max(...c.tops);
+    const box = new THREE.Box3(new THREE.Vector3(c.x0, c.b, c.z0), new THREE.Vector3(c.x1, top, c.z1)); box.rail = c.part;
+    this.rails.push(box);
+  }
+
+  // Nav: move a point standing at height h out to 0.45 m from any railing next to it, onto the side that still has
+  // floor at that height (the side it was on, if both do). Null if there is no floor there.
+  offRail(x, h, z) {
+    const floorAt = (px, pz) => this.boxes.some((b) => Math.abs(b.max.y - h) < 0.001 && px + 0.013 > b.min.x && px + 0.013 < b.max.x && pz + 0.017 > b.min.z && pz + 0.017 < b.max.z);
+    let px = x, pz = z;
+    for (const r of this.rails) {
+      if (r.bound || r.max.y <= h + 0.56 || r.min.y >= h + 1.75) continue;
+      const alongX = r.max.x - r.min.x >= r.max.z - r.min.z, ax = alongX ? 'z' : 'x', lx = alongX ? 'x' : 'z';
+      const u = alongX ? px : pz, v = alongX ? pz : px, mid = (r.min[ax] + r.max[ax]) / 2;
+      if (u < r.min[lx] - 0.3 || u > r.max[lx] + 0.3 || Math.abs(v - mid) >= 0.45) continue;
+      const pref = v + 0.017 >= mid ? 1 : -1;
+      let moved = false;
+      for (const side of [pref, -pref]) {
+        const nv = mid + side * 0.45, qx = alongX ? px : nv, qz = alongX ? nv : pz;
+        if (floorAt(qx, qz)) { px = qx; pz = qz; moved = true; break; }
+      }
+      if (!moved) return null;
+    }
+    return floorAt(px, pz) ? [px, pz] : null;
+  }
+
+  // Does walking from (ax, az) to (bx, bz) with feet at y run into a railing too tall to step over?
+  hitsRail(ax, az, bx, bz, y, step) {
+    for (const r of this.rails) {
+      if (r.max.y <= y + step + 0.001 || r.min.y >= y + 1.75) continue;
+      if (this._crosses(r, ax, az, bx, bz)) return true;
+    }
+    return false;
+  }
+  // Does the step cross the rail's centre line within its length (plus a body radius at each end cap)?
+  _crosses(r, ax, az, bx, bz) {
+    const alongX = r.max.x - r.min.x >= r.max.z - r.min.z;
+    if (alongX) {
+      const mid = (r.min.z + r.max.z) / 2;
+      if (Math.sign(az - mid) === Math.sign(bz - mid)) return false;
+      const x = ax + ((bx - ax) * (mid - az)) / (bz - az);
+      return x > r.min.x - 0.3 && x < r.max.x + 0.3;
+    }
+    const mid = (r.min.x + r.max.x) / 2;
+    if (Math.sign(ax - mid) === Math.sign(bx - mid)) return false;
+    const z = az + ((bz - az) * (mid - ax)) / (bx - ax);
+    return z > r.min.z - 0.3 && z < r.max.z + 0.3;
+  }
+
   inZone(name, p) {
     for (const z of this.zones) {
       if (z.name === name && p.x > z.min[0] && p.x < z.max[0] && p.y > z.min[1] - 0.2 && p.y < z.max[1] && p.z > z.min[2] && p.z < z.max[2]) return true;
@@ -609,11 +785,17 @@ export class World {
   // ---------- collision queries
   // A ramp answers as a box whose top is the slope's height under the middle of the query, so anything standing
   // on it (players, grenades, ragdolls) rises and falls smoothly with the slope.
-  query(minx, miny, minz, maxx, maxy, maxz) {
+  // bodies: also railings (players, bots, ragdolls and nav; shots and thrown things pass them).
+  query(minx, miny, minz, maxx, maxy, maxz, bodies = false) {
     const out = this._q; out.length = 0;
     for (const b of this.boxes) {
       if (b.ramp) continue;
       if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+    }
+    if (bodies) {
+      for (const b of this.rails) {
+        if (b.max.x > minx && b.min.x < maxx && b.max.y > miny && b.min.y < maxy && b.max.z > minz && b.min.z < maxz) out.push(b);
+      }
     }
     let used = 0;
     for (const r of this.ramps) {
@@ -651,7 +833,14 @@ export class World {
   }
 
   // ---------- navigation
-  occupied(x, h, z, r) { return this.query(x - r, h + 0.56, z - r, x + r, h + 1.75, z + r).length > 0; }
+  // Railings count with a smaller radius: a node or step right beside a railing on a narrow catwalk is fine (walkable()
+  // stops paths that cross one), it just must not stand inside it.
+  occupied(x, h, z, r) {
+    if (this.query(x - r, h + 0.56, z - r, x + r, h + 1.75, z + r).length) return true;
+    const q = Math.min(r, 0.12);
+    for (const b of this.rails) if (b.max.x > x - q && b.min.x < x + q && b.max.y > h + 0.56 && b.min.y < h + 1.75 && b.max.z > z - q && b.min.z < z + q) return true;
+    return false;
+  }
 
   groundAt(x, z, ymax, r) {
     let best = -Infinity;
@@ -666,14 +855,38 @@ export class World {
   walkable(a, b, maxStep) {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.ceil(dist / 0.35);
-    let y = a.y;
+    // railings: at the start height (dropping off a railed edge), the end height (climbing onto one) and on the way
+    if (this.rails.length && (this.hitsRail(a.x, a.z, b.x, b.z, a.y, maxStep) || this.hitsRail(a.x, a.z, b.x, b.z, b.y, maxStep))) return false;
+    let y = a.y, px = a.x, pz = a.z;
     for (let i = 1; i <= n; i++) {
-      const t = i / n;
+      const t = i / n, qx = a.x + (b.x - a.x) * t, qz = a.z + (b.z - a.z) * t;
+      if (this.rails.length && this.hitsRail(px, pz, qx, qz, y, maxStep)) return false;   // no walking (or dropping) through a railing
+      px = qx; pz = qz;
       const g = this.groundAt(a.x + (b.x - a.x) * t + 0.013, a.z + (b.z - a.z) * t + 0.017, y + maxStep, 0.33); // off-edge, as in buildNav
       if (g === -Infinity) return false;
       y = g;
     }
     return Math.abs(y - b.y) < 0.25;
+  }
+
+  // Can you hop from node a up onto node b (rise 0.5 to 1.5 m), or step off a ledge from a down to b (up to 4.5 m)?
+  // The walk test can't answer these: right at the foot of a ledge the body already overlaps it, so it reads as
+  // blocked. Instead check that the ground between the two never drops into a hole, that nothing taller than the
+  // higher node stands in the way, and (going up) that there is room overhead to jump.
+  hoppable(a, b) {
+    const rise = b.y - a.y, dist = Math.hypot(b.x - a.x, b.z - a.z), hi = Math.max(a.y, b.y), lo = Math.min(a.y, b.y);
+    if (rise > 1.5 || rise < -4.5 || Math.abs(rise) < 0.5 || dist > 3) return false;
+    if (rise > 0 && this.query(a.x - 0.3, a.y + 1.8, a.z - 0.3, a.x + 0.3, b.y + 1.9, a.z + 0.3).length) return false; // low ceiling
+    if (this.rails.length && this.hitsRail(a.x, a.z, b.x, b.z, hi, 0.05)) return false;   // over a railing: no hop or drop
+    const n = Math.ceil(dist / 0.25);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, x = a.x + (b.x - a.x) * t + 0.013, z = a.z + (b.z - a.z) * t + 0.017;
+      let g = -Infinity;
+      for (const box of this.boxes) if (x > box.min.x && x < box.max.x && z > box.min.z && z < box.max.z && box.max.y <= hi + 0.05 && box.max.y > g) g = box.max.y;
+      if (g < lo - 0.3) return false;                                                       // a gap: not a simple hop
+      if (this.query(x - 0.05, hi + 0.05, z - 0.05, x + 0.05, hi + 1.75, z + 0.05, true).length) return false; // a wall or railing
+    }
+    return true;
   }
 
   buildNav() {
@@ -688,25 +901,96 @@ export class World {
         const sx = x + 0.013, sz = z + 0.017;
         for (const b of this.boxes) if (sx > b.min.x && sx < b.max.x && sz > b.min.z && sz < b.max.z) tops.add(b.max.y);
         for (const h of tops) {
-          if (h > 6.6 || this.occupied(x, h, z, 0.42)) continue;
-          const node = { id: nodes.length, x, y: h, z, i, j, links: [] };
+          if (h > 6.6) continue;
+          // a grid point on or right beside a railing (catwalk edges often sit on even metres) moves onto the walkway
+          const at = this.offRail(x, h, z);
+          if (!at || this.occupied(at[0], h, at[1], 0.42)) continue;
+          const node = { id: nodes.length, x: at[0], y: h, z: at[1], i, j, links: [] };
+          node.water = this.inWater(node); // slow going: routes avoid wading when there's a dry way round
           nodes.push(node);
           const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(node);
         }
       }
     }
+    const wade = 1 / Math.max(0.3, this.waterSpeed);
     for (const a of nodes) {
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue;
         const list = grid.get(key(a.i + di, a.j + dj)); if (!list) continue;
         for (const b of list) {
-          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+          const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * (a.water || b.water ? wade : 1);
           if (this.walkable(a, b, 0.6)) a.links.push({ to: b.id, cost: d });
-          else if (b.y - a.y > 0.6 && b.y - a.y < 1.5 && this.walkable(a, b, 1.5)) a.links.push({ to: b.id, cost: d + 2, jump: true });
+          else if (this.hoppable(a, b)) a.links.push(b.y > a.y ? { to: b.id, cost: d + 1.5, jump: true } : { to: b.id, cost: d + 0.5, drop: true });
         }
       }
     }
     this.nodes = nodes;
+    this.addPadLinks();
+  }
+
+  // Lifts and jump pads: give each one its own node right on the pad, then fly a test body off it (steering a few
+  // ways, as a bot would) and link the pad to wherever it lands. Bots then route over pads like over any step.
+  addPadLinks() {
+    const nodes = this.nodes;
+    for (const pad of this.pads) {
+      const pn = { id: nodes.length, x: pad.pos.x, y: pad.pos.y, z: pad.pos.z, links: [], pad };
+      // walk on from the ground around it (both ways, so the pad is also somewhere you can step off)
+      for (const n of nodes) {
+        if (Math.hypot(n.x - pn.x, n.z - pn.z) > 2.9 || Math.abs(n.y - pn.y) > 0.7) continue;
+        if (this.walkable(n, pn, 0.6)) n.links.push({ to: pn.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+        if (this.walkable(pn, n, 0.6)) pn.links.push({ to: n.id, cost: Math.hypot(n.x - pn.x, n.z - pn.z) });
+      }
+      if (!nodes.some((n) => n.links.some((l) => l.to === pn.id))) continue; // nobody can walk onto it
+      nodes.push(pn);
+      const seen = new Set();
+      for (let k = -1; k < 16; k++) {
+        const steer = k < 0 ? null : [Math.sin((k / 16) * Math.PI * 2), Math.cos((k / 16) * Math.PI * 2)];
+        const land = this.flyFrom(pad, steer);
+        if (!land) continue;
+        const n = this.nearestNode(land.pos);
+        if (!n || n === pn || n.pad || seen.has(n.id) || Math.hypot(n.x - land.pos.x, n.z - land.pos.z) > 1.5 || Math.abs(n.y - land.pos.y) > 0.3) continue;
+        if (n.y < pad.pos.y + 0.6 && Math.hypot(n.x - pn.x, n.z - pn.z) < 4) continue; // fell back down next to it: no use
+        seen.add(n.id);
+        pn.links.push({ to: n.id, cost: land.t * T.walkSpeed + 1, pad: true, steer });
+      }
+    }
+  }
+
+  // A rough copy of the game's movement for a body launched off a pad, steering (or not) with air control.
+  // Returns where and when it lands, or null if it never does.
+  flyFrom(pad, steer) {
+    // launch speeds as in game.js padStep
+    const up = pad.rise ? Math.sqrt(2 * T.gravity * (pad.rise + 1.2)) : pad.kind === 'Lift' ? 12.2 : 11.2;
+    const R = T.radius, H = T.height, dt = 1 / 60, p = pad.pos.clone(), v = new THREE.Vector3(0, up, 0);
+    let push = pad.push ? pad.pos.y + (pad.rise ?? 3.0) : null;
+    for (let i = 0; i < 360; i++) {
+      if (push !== null && p.y > push) { v.x = pad.push[0] * 3.6; v.z = pad.push[1] * 3.6; push = null; }
+      if (steer && i > 3) {
+        const tx = steer[0] * T.walkSpeed, tz = steer[1] * T.walkSpeed, dx = tx - v.x, dz = tz - v.z, dl = Math.hypot(dx, dz), step = T.airAccel * dt;
+        if (dl > step) { v.x += (dx / dl) * step; v.z += (dz / dl) * step; } else { v.x = tx; v.z = tz; }
+      }
+      for (const axis of ['x', 'z']) {
+        const old = p[axis]; p[axis] += v[axis] * dt;
+        const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R, true);
+        if (!hits.length) continue;
+        let top = -Infinity, rail = false; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = !!b.rail; }
+        if (v.y <= 0 && top - p.y <= 0.3 && !rail) { p.y = top; continue; }
+        p[axis] = old; v[axis] = 0;
+      }
+      v.y -= T.gravity * this.gravityScale(p) * dt;
+      p.y += v.y * dt;
+      const hits = this.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + H, p.z + R, true);
+      if (hits.length) {
+        if (v.y <= 0) {
+          let top = -Infinity, rail = null; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = b.rail ? b : null; }
+          if (rail && this.slideOffRail(p, H, rail, R)) continue;   // as in game.js: nobody lands on a top bar
+          p.y = top; return i > 5 ? { pos: p, t: i * dt } : null;
+        }
+        let bot = Infinity; for (const b of hits) bot = Math.min(bot, b.min.y); p.y = bot - H - 0.002; v.y = 0;
+      }
+      if (p.y < pad.pos.y - 20) return null;
+    }
+    return null;
   }
 
   nearestNode(p) {
@@ -739,7 +1023,7 @@ export class World {
       const gc = g.get(cur.id);
       for (const l of N[cur.id].links) {
         if (closed.has(l.to)) continue;
-        const ng = gc + l.cost;
+        const ng = gc + l.cost + (this.look.goo && this.gooDanger() && this.inVat(N[l.to]) ? 60 : 0);
         if (ng < (g.get(l.to) ?? Infinity)) {
           g.set(l.to, ng); came.set(l.to, cur.id);
           open.push({ id: l.to, f: ng + h(N[l.to]) });

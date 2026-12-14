@@ -1,12 +1,13 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
+import { startExplode, startMelt, stepDeathFx, endDeathFx } from './deathfx.js';
 import { LEVELS } from './assets_data.js';
 import { Sfx } from './audio.js';
 import { bladePose, makeTrail, updateTrail, swooshMesh, BLADE_COCK, BLADE_HIT, BLADE_END } from './blade.js';
@@ -309,20 +310,20 @@ function moveEntity(e, dt) {
   for (const axis of ['x', 'z']) {
     const d = e.vel[axis] * dt; if (!d) continue;
     const old = p[axis]; p[axis] += d;
-    let hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R);
+    let hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true);
     if (!hits.length) continue;
-    let top = -Infinity, face = d > 0 ? Infinity : -Infinity;
+    let top = -Infinity, face = d > 0 ? Infinity : -Infinity, rail = false;
     for (const b of hits) {
-      top = Math.max(top, b.max.y);
+      if (b.max.y > top) { top = b.max.y; rail = !!b.rail; }
       face = d > 0 ? Math.min(face, b.min[axis]) : Math.max(face, b.max[axis]);
     }
     // Step up onto anything low. A falling player can also land on a low edge or a ramp mid-move instead of
     // losing all forward speed against it.
-    if ((wasGround ? top - p.y <= T.stepHeight : e.vel.y <= 0 && top - p.y <= 0.3) && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R).length) {
+    if (!rail && (wasGround ? top - p.y <= T.stepHeight : e.vel.y <= 0 && top - p.y <= 0.3) && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R, true).length) {
       e.viewOffset -= top - p.y; p.y = top; continue;
     }
     p[axis] = d > 0 ? face - R - 0.001 : face + R + 0.001;
-    if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R).length) p[axis] = old;
+    if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true).length) p[axis] = old;
     e.vel[axis] = 0;
   }
   e.vel.y -= T.gravity * gravAt(p) * dt;
@@ -330,10 +331,12 @@ function moveEntity(e, dt) {
   const dy = e.vel.y * dt;
   p.y += dy;
   e.onGround = false;
-  const hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R);
+  const hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true);
   if (hits.length) {
     if (dy <= 0) {
-      let top = -Infinity; for (const b of hits) top = Math.max(top, b.max.y);
+      let top = -Infinity, rail = null; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = b.rail ? b : null; }
+      // Nobody stands on a railing's top bar: slide off to the side your middle is on, and keep falling.
+      if (rail && world.slideOffRail(p, h, rail, R)) return finishMove(e, p, dt);
       if (!wasGround && e.vel.y < -6 && e === G.player && !G.replaying) sfx.play('land', 0.6);
       p.y = top; e.vel.y = 0; e.onGround = true;
     } else {
@@ -341,14 +344,38 @@ function moveEntity(e, dt) {
       p.y = bot - h - 0.002; e.vel.y = 0;
     }
   } else if (wasGround && e.vel.y <= 0) {
-    const below = world.query(p.x - R, p.y - T.stepHeight, p.z - R, p.x + R, p.y + 0.001, p.z + R);
+    const below = world.query(p.x - R, p.y - T.stepHeight, p.z - R, p.x + R, p.y + 0.001, p.z + R, true);
     if (below.length) {
       let top = -Infinity; for (const b of below) top = Math.max(top, b.max.y);
       e.viewOffset += p.y - top; p.y = top; e.vel.y = 0; e.onGround = true;
     }
   }
+  finishMove(e, p, dt);
+}
+function finishMove(e, p, dt = 1 / 60) {
+  bodyBlock(e);
   e.viewOffset = clamp(e.viewOffset * Math.exp(-14 * dt), -1, 1);
   if (p.y < -20 && !G.cosmetic) killEntity(e, null, 'fell');
+}
+
+// Players are solid to each other, like the console shooters: you can't run through someone, you bump them.
+// Each body only moves itself out, so whoever walks into a standing player is the one that stops. Clients predict
+// this against where they see everyone else, and the host corrects any small difference.
+const BODY = T.radius * 1.8;
+function bodyBlock(e) {
+  const p = e.pos;
+  for (const o of G.entities) {
+    if (o === e || !o.alive) continue;
+    if (o.pos.y >= p.y + e.height - 0.1 || p.y >= o.pos.y + o.height - 0.1) continue; // above or below them
+    const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz);
+    if (d >= BODY) continue;
+    // at most 8 cm a step, so a shove can never carry a body through a thin wall
+    const nx = d > 1e-4 ? dx / d : Math.cos(e.id || 0), nz = d > 1e-4 ? dz / d : Math.sin(e.id || 0), k = Math.min(0.08, BODY - d);
+    const ox = p.x, oz = p.z; p.x += nx * k; p.z += nz * k;
+    if (world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + e.height, p.z + R, true).length) { p.x = ox; p.z = oz; continue; } // pinned against a wall: let it be
+    const vn = e.vel.x * nx + e.vel.z * nz;
+    if (vn < 0) { e.vel.x -= vn * nx; e.vel.z -= vn * nz; } // stop pushing into them
+  }
 }
 
 function moveTowards(cur, target, maxDelta) {
@@ -479,8 +506,9 @@ function killEntity(victim, attacker, weaponLabel, head) {
   } else { victim.kills = Math.max(0, victim.kills - 1); }
   const killer = attacker && attacker !== victim ? attacker.name : null;
   addFeed(killer, victim.name, weaponLabel, head);
-  noteKill(victim, attacker !== victim ? attacker : null, weaponLabel);
-  emit({ e: 'feed', k: killer, v: victim.name, w: weaponLabel, h: head ? 1 : 0, p: v3a(victim.pos), id: victim.id });
+  const fx = rollDeathFx(weaponLabel);
+  noteKill(victim, attacker !== victim ? attacker : null, weaponLabel, fx);
+  emit({ e: 'feed', k: killer, v: victim.name, w: weaponLabel, h: head ? 1 : 0, p: v3a(victim.pos), id: victim.id, x: fx || undefined });
   sfx.play('death', victim === G.player ? 0.8 : volAt(victim.pos) * 0.6);
   // drop the weapon in hand with its ammo
   const w = victim.weapon;
@@ -492,9 +520,15 @@ function killEntity(victim, attacker, weaponLabel, head) {
 }
 // Remember who killed whom from where, so the ragdoll can fall away from the shot. Runs on the host and on clients.
 const KICK = { 'Ion Cleaver': 5, 'Comet Launcher': 6, 'Swarm Pod': 3, 'Saucer Launcher': 2.5, 'Scatter Cannon': 5, 'Longshot Rail': 4.5, 'Coil Marksman': 2.5, Melee: 4, 'Melee (from behind)': 4 };
-function noteKill(victim, attacker, label) {
+function noteKill(victim, attacker, label, fx) {
   if (!victim) return;
-  victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6 };
+  victim.killKick = { time: G.time, from: attacker ? attacker.pos.clone() : null, strength: KICK[label] ?? 1.6, fx: fx || null };
+}
+// Host only: does this kill blow the body apart ('x'), melt it ('m') or just ragdoll (null)?
+function rollDeathFx(label) {
+  if (Math.random() < (DEATH_FX.melt[label] || 0)) return 'm';
+  if (Math.random() < (DEATH_FX.explode[label] || 0)) return 'x';
+  return null;
 }
 function killConfirm(victimName) {
   sfx.play('kill', 0.8);
@@ -624,6 +658,10 @@ function updateWeapon(e, dt) {
   const def = w.def;
   e.fireCooldown -= dt; e.meleeCooldown -= dt; e.grenadeCooldown -= dt;
   const firePressed = inp.fire && !e.prevFire; e.prevFire = inp.fire;
+  // Semi-auto click buffer: a click up to 0.15 s before the gun is ready still fires the moment it is,
+  // so fast clicking on the pistol isn't eaten by the cooldown.
+  if (firePressed) e.fireQueuedAt = G.time;
+  const sinceClick = G.time - (e.fireQueuedAt ?? -9), fireQueued = firePressed || (sinceClick >= 0 && sinceClick < 0.15);
   if (def.projectile === 'swarm') updateLock(e, def, dt); else if (e.lockTarget) { e.lockT = 0; e.lockTarget = null; }
   if (carrying(e)) { // Live Wire carrier: no guns or grenades, fire swings the core
     e.reloading = false; e.burstLeft = 0; e.spin = 0;
@@ -654,7 +692,8 @@ function updateWeapon(e, dt) {
     if (inp.grenade && e.grenades > 0 && e.grenadeCooldown <= 0) throwGrenade(e);
     return;
   }
-  if (inp.fire && e.fireCooldown <= 0 && !e.reloading && e.burstLeft === 0 && (def.auto || firePressed)) {
+  if ((def.auto ? inp.fire : fireQueued) && e.fireCooldown <= 0 && !e.reloading && e.burstLeft === 0) {
+    e.fireQueuedAt = -9;
     if (w.mag <= 0) {
       if (w.reserve > 0) startReload(e);
       else if (firePressed && e === G.player) sfx.play('empty', 0.6);
@@ -1036,7 +1075,7 @@ function updateDiscs(dt) {
     k.mesh.position.copy(k.pos); k.mesh.rotation.y += dt * 25;
     if (hitEnt) {
       sparks(k.pos, hitEnt.shield > 0 ? 0x8ff8ff : 0xff5050, 6);
-      applyDamage(hitEnt, d.discDamage, { attacker: k.owner, weapon: d.name });
+      applyDamage(hitEnt, d.discDamage * (hitEnt === k.owner ? d.selfMult ?? 1 : 1), { attacker: k.owner, bleed: true, weapon: d.name });
       const push = tA.copy(k.vel).setY(0).normalize().multiplyScalar(2.5); hitEnt.vel.x += push.x; hitEnt.vel.z += push.z;
       emit({ e: 'snd', s: 'discHit', p: v3a(k.pos), id: -1 }); sfx.play('discHit', volAt(k.pos));
       done = true;
@@ -1352,6 +1391,9 @@ function updateEntity(e, dt) {
   } else moveStep(e, inp, dt);
   if (!e.alive) { if (e === G.player) showSwapPrompt(null); return; }
   updateWeapon(e, dt);
+  // Whirligig: the goo burns shield, then health (host / solo only; clients get the result in snapshots)
+  if (world.inGoo?.(e.pos)) applyDamage(e, world.look.goo.dps * dt, { attacker: null, bleed: true, weapon: 'Goo' });
+  if (!e.alive) return;
   // shields
   if (G.time - e.lastDamage > T.shieldDelay && e.shield < T.maxShield) {
     if (!e.charging) { e.charging = true; if (e === G.player) sfx.play('shieldCharge', 0.8); }
@@ -1366,17 +1408,21 @@ function updateEntity(e, dt) {
 // their own movement, so it must not depend on anything only the host knows.
 function crouchStep(e, inp) {
   if (inp.crouch) { e.crouch = true; e.height = T.crouchHeight; }
-  else if (e.crouch && !world.query(e.pos.x - R, e.pos.y + 0.001, e.pos.z - R, e.pos.x + R, e.pos.y + T.height, e.pos.z + R).length) { e.crouch = false; e.height = T.height; }
+  else if (e.crouch && !world.query(e.pos.x - R, e.pos.y + 0.001, e.pos.z - R, e.pos.x + R, e.pos.y + T.height, e.pos.z + R, true).length) { e.crouch = false; e.height = T.height; }
 }
 function moveStep(e, inp, dt) {
   crouchStep(e, inp);
   let fx = inp.fx, fz = inp.fz; const m = Math.hypot(fx, fz); if (m > 1) { fx /= m; fz /= m; }
   const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
   const speed = T.walkSpeed * (e.crouch ? T.crouchSpeedMult : 1) * (inp.zoom ? 0.85 : 1) * (world.inWater(e.pos) ? world.waterSpeed : 1)
+    * (world.inGoo?.(e.pos) ? world.look.goo.slow : 1)   // Whirligig's goo
     * (1 - WEAPONS.chill.chillSlow * (e.chill || 0));
   const target = tA.set((cy * fx - sy * fz) * speed, 0, (-sy * fx - cy * fz) * speed);
   const lane = e.onGround ? world.laneAt(e.pos) : null;   // Gunmetal speed lane: a strong push along the lane
-  if (lane) { target.x += lane.dir[0] * T.walkSpeed * 0.95; target.z += lane.dir[1] * T.walkSpeed * 0.95; }
+  if (lane) {   // Gunmetal speed lane or Whirligig conveyor (look.lanes.speed, default 0.95 x walk pace)
+    const k = T.walkSpeed * (world.look.lanes.speed ?? 0.95);
+    target.x += lane.dir[0] * k; target.z += lane.dir[1] * k;
+  }
   if (e.onGround) moveTowards(e.vel, target, T.groundAccel * dt);
   else if (m > 0.05) moveTowards(e.vel, target, T.airAccel * dt);
   if (inp.jump && e.onGround) { e.vel.y = T.jumpVel * (G.lowOrbit ? LOW_ORBIT.jump : 1); e.onGround = false; }
@@ -1583,7 +1629,7 @@ function updateFx(dt) {
     }
     else if (f.kind === 'ball') { f.obj.scale.setScalar(0.5 + (1 - k) * T.grenadeRadius * 0.7); f.obj.material.opacity = k * 0.9; }
     if (f.life <= 0 && f.kind === 'swoosh') { scene.remove(f.obj); f.mesh.geometry.dispose(); f.mesh.material.dispose(); G.fx.splice(i, 1); continue; }
-    if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
+    if (f.life <= 0) { scene.remove(f.obj); if (f.kind !== 'spark') { if (!f.obj.isSprite && !f.keepGeo) f.obj.geometry.dispose(); f.obj.material.dispose(); } G.fx.splice(i, 1); }
   }
   boomLight.intensity *= Math.exp(-10 * dt);
 }
@@ -1797,12 +1843,19 @@ function updateMeshes(dt) {
     const m = e.mesh, u = m.userData;
     if (!e.weapon) continue;
     if (!e.alive) {
+      // on a client the kill feed (with the killer and the kind of death) can land a moment after the snapshot that
+      // says they died: start over with it if it does
+      const kk = e.killKick;
+      if (e.rag && e.rag.kk !== kk && kk && kk.time >= e.deathTime - 0.1 && G.time - e.deathTime < 0.5) { endDeath(e); }
       if (!e.rag) e.rag = beginRagdoll(e);
-      else stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
-      m.visible = G.time - e.deathTime < T.respawnTime - 0.3;
+      else if (e.rag.kind === 'rag') stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
+      else stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      const show = G.time - e.deathTime < T.respawnTime - 0.3;
+      m.visible = show && e.rag.kind !== 'explode';
+      if (e.rag.kind === 'explode') for (const p of e.rag.pieces) p.obj.visible = show;
       continue;
     }
-    if (e.rag) { restorePose(m); e.rag = null; }
+    if (e.rag) endDeath(e);
     m.visible = e !== G.focus;
     m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
     m.scale.y = e.crouch ? 0.7 : 1;
@@ -1829,19 +1882,65 @@ function updateMeshes(dt) {
 
 // The body goes limp where it died, carrying its momentum, thrown by any blast from the last moment and
 // knocked away from the killer. Cosmetic only: each screen runs its own.
+// Power weapons sometimes blow the body apart instead, and the Ion Cleaver melts it (DEATH_FX in config.js).
 function beginRagdoll(e) {
   const m = e.mesh;
   m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0); m.scale.set(1, 1, 1);
   G.blasts = G.blasts.filter((b) => G.time - b.time < 0.6);
-  const pushes = G.blasts.slice();
-  const kk = e.killKick;
-  if (kk && G.time - kk.time < 0.6 && kk.from) {
+  const blasts = G.blasts.slice(), pushes = blasts.slice();
+  const kk = e.killKick, fresh = kk && G.time - kk.time < 0.6 ? kk : null;
+  let kick = null;
+  if (fresh && kk.from) {
     const dir = new V3().subVectors(e.pos, kk.from).setY(0);
-    if (dir.lengthSq() > 1e-4) pushes.push({ dir: dir.normalize().setY(0.25), strength: kk.strength });
+    if (dir.lengthSq() > 1e-4) { kick = { dir: dir.normalize().setY(0.25), strength: kk.strength }; pushes.push(kick); }
   }
   const vel = e.vel.clone();
   if (vel.lengthSq() > 900) vel.setLength(30);
-  return startRagdoll(m, vel, pushes);
+  let rd;
+  if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
+  else if (fresh?.fx === 'm') rd = meltDeath(e, m);
+  else { rd = startRagdoll(m, vel, pushes); rd.kind = 'rag'; }
+  rd.kk = kk;
+  return rd;
+}
+function endDeath(e) {
+  if (e.rag.kind !== 'rag') endDeathFx(e.rag, e.mesh);
+  restorePose(e.mesh);
+  e.rag = null;
+}
+const dripMat = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+const smokeMat = new THREE.MeshBasicMaterial({ color: 0x2a2624, transparent: true, opacity: 0.45, depthWrite: false });
+const smokeGeo = new THREE.SphereGeometry(0.12, 6, 4);
+const DEATH_HOOKS = {
+  // a smoky, sparking trail behind each flying piece
+  trail(pos, t) {
+    if (Math.random() < 0.5) {
+      const s = new THREE.Mesh(smokeGeo, smokeMat.clone()); s.position.copy(pos); scene.add(s);
+      G.fx.push({ obj: s, life: 0.7, max: 0.7, kind: 'puff', keepGeo: true });
+    }
+    if (t < 0.4 && Math.random() < 0.5) {
+      const s = new THREE.Mesh(sparkGeo, dripMat); s.position.copy(pos); scene.add(s);
+      G.fx.push({ obj: s, life: 0.3, max: 0.3, kind: 'spark', vel: new V3(rand(-1, 1), rand(0, 1), rand(-1, 1)) });
+    }
+  },
+  // molten drops sliding off a melting body
+  drip(pos) {
+    const s = new THREE.Mesh(sparkGeo, dripMat); s.position.copy(pos); scene.add(s);
+    G.fx.push({ obj: s, life: 0.45, max: 0.45, kind: 'spark', vel: new V3(rand(-0.4, 0.4), rand(-0.5, 0.3), rand(-0.4, 0.4)) });
+  },
+};
+function gibDeath(e, m, vel, kick, blasts) {
+  const c = tA.copy(e.pos).setY(e.pos.y + 1);
+  const near = volAt(e.pos);
+  sfx.play('gib', e === G.focus ? 1 : near);
+  boomLight.position.copy(c); boomLight.color.setHex(0xffa040); boomLight.intensity = Math.max(boomLight.intensity, 30);
+  burst(c.x, c.y, c.z, 0xffa040, 18, 7);
+  burst(c.x, c.y, c.z, 0x8ff8ff, 10, 5); // the shield cell pops with it
+  return startExplode(m, scene, vel, kick, blasts, DEATH_HOOKS);
+}
+function meltDeath(e, m) {
+  sfx.play('melt', e === G.focus ? 1 : volAt(e.pos));
+  return startMelt(m, scene, world, DEATH_HOOKS);
 }
 
 function updateCamera(dt) {
@@ -1870,7 +1969,7 @@ function updateCamera(dt) {
 
 // ---------------------------------------------------------------- match flow
 function clearMatch() {
-  for (const e of G.entities) scene.remove(e.mesh);
+  for (const e of G.entities) { if (e.rag) endDeath(e); scene.remove(e.mesh); }
   for (const p of G.pickups) { scene.remove(p.mesh); if (p.ring) scene.remove(p.ring); }
   for (const g of G.grenades) scene.remove(g.mesh);
   for (const o of G.orbs) scene.remove(o.mesh);
@@ -2069,6 +2168,7 @@ function hostOnLeave(link) {
   if (G.state === 'lobby') renderLobby();
 }
 function removeEntity(e) {
+  if (e.rag) endDeath(e);
   scene.remove(e.mesh);
   G.entities = G.entities.filter((x) => x !== e);
   for (const o of G.entities) { if (o.target === e) o.target = null; if (o.lungeTarget === e) o.lungeT = 0; if (o.bladeStrikeTarget === e) o.bladeStrikeAt = 0; if (o.lastAttacker === e) o.lastAttacker = null; }
@@ -2363,7 +2463,7 @@ function clientEvent(ev) {
     case 'dmg': flash(ev.sh ? 'shield-flash' : 'vignette', ev.sh ? 0.5 : 0.7); G.zoomed = false; G.shake = Math.max(G.shake, 0.06); break;
     case 'pop': { const c = at(ev.p); burst(c.x, c.y + 1.2, c.z, 0x8ff8ff, 22, 5); sfx.play('shieldPop', ev.id === me ? 1 : volAt(c) * 0.8); break; }
     case 'kill': killConfirm(ev.v); break;
-    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
+    case 'feed': addFeed(ev.k, ev.v, ev.w, ev.h); noteKill(G.entities.find((x) => x.id === ev.id), ev.k ? G.entities.find((x) => x.name === ev.k) : null, ev.w, ev.x); sfx.play('death', ev.id === me ? 0.8 : volAt(at(ev.p)) * 0.6); if (ev.id === me) G.zoomed = false; break;
     case 'melee': meleeFx(ev.a === me, ev.v === me, !!ev.b, at(ev.p), !!ev.s, !!ev.bl); break;
     case 'lunge': sfx.play('lunge', 0.8); G.fovPunch += 6;
       if (ev.bl) { sfx.play('bladeCharge', 0.8); if (G.bladeT < BLADE_COCK + 0.02) G.bladeHold = WEAPONS.blade.lungeTime + 0.15; } // hold the cocked blade through the lunge
@@ -2480,6 +2580,17 @@ function laneCues() {
   laneCue = on;
 }
 
+// Whirligig: a klaxon before the vat floods, then a glugging rush as the goo pours in.
+let gooCue = 0;
+function gooCues() {
+  if (!world.look.goo || (G.state !== 'playing' && G.state !== 'paused')) { gooCue = 0; return; }
+  const cue = world.klaxonAt(G.time) ? 1 : world.gooLevel(G.time) !== null ? 2 : 0;
+  if (cue === gooCue) return;
+  gooCue = cue;
+  if (cue === 1) { sfx.play('klaxon'); centerMsg('Goo fill: get out of the vat'); }
+  if (cue === 2) sfx.play('gooFill');
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 function update(dt) {
@@ -2515,7 +2626,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
-  if (world) { world.clock = G.time; engineTestCues(); laneCues(); }
+  if (world) { world.clock = G.time; engineTestCues(); laneCues(); gooCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);
@@ -2532,4 +2643,4 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
 if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
-window.__dbg = { hitscan: (...a) => hitscan(...a), get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
+window.__dbg = { hitscan: (...a) => hitscan(...a), kill: (...a) => killEntity(...a), DEATH_FX, get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers

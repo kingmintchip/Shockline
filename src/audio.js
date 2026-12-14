@@ -14,6 +14,7 @@ const SPACES = {
   halcyon: { seconds: 3.2, decay: 2.0, bright: 0.8, echo: 0.16, echoGain: 0.18, wet: 0.5, amb: 0.3 },   // glossy expo hall: bright tail, soft slap off the dome
   kosmograd: { seconds: 2.8, decay: 2.0, bright: 0.45, echo: 0.14, echoGain: 0.32, wet: 0.5, amb: 0.3 },  // poured-concrete campus: long hard tail, strong slap
   gunmetal: { seconds: 1.2, decay: 2.6, bright: 0.9, echo: 0.05, echoGain: 0.3, wet: 0.45, amb: 0.3 },  // tight chrome shaft: short, bright, ringing flutter
+  whirligig: { seconds: 1.6, decay: 2.2, bright: 0.65, echo: 0.08, echoGain: 0.25, wet: 0.45, amb: 0.3 },  // big bright factory hall
   lumen: { seconds: 2.2, decay: 2.2, bright: 0.6, echo: 0.12, echoGain: 0.22, wet: 0.5, amb: 0.3 },     // stone rotunda under a dome: long, airy, a soft slap
   coralline: { seconds: 2.4, decay: 2.4, bright: 0.3, echo: 0.0, echoGain: 0, wet: 0.6, amb: 0.3 },     // tiled grotto under the sea: dark, wet, rolled-off highs
   starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
@@ -68,7 +69,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal, lumen).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal, whirligig, lumen).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;
@@ -232,6 +233,16 @@ export class Sfx {
         this.noise(6, 'bandpass', 2400, 0.18 * v, { to: 800, attack: 0.3, q: 0.6 });
         this.tone('sine', 55, 38, 7, 0.6 * v, { attack: 0.5 });
         break;
+      case 'klaxon': // Whirligig fill cycle warning: three goofy two-tone honks
+        for (let i = 0; i < 3; i++) {
+          this.tone('square', 330, 330, 0.32, 0.08 * v, { delay: i * 0.9, verb: 0.6 });
+          this.tone('square', 262, 262, 0.32, 0.08 * v, { delay: i * 0.9 + 0.36, verb: 0.6 });
+        }
+        break;
+      case 'gooFill': // the vat floods: a low glugging rush with bubbly blips
+        this.noise(2.2, 'lowpass', 700, 0.5 * v, { to: 250, attack: 0.2, verb: 0.6 });
+        for (let i = 0; i < 8; i++) this.tone('sine', 180 + i * 37 % 120, 420 + i * 53 % 200, 0.12, 0.07 * v, { delay: 0.15 + i * 0.22 });
+        break;
       case 'lanesOn': // Gunmetal speed lanes power up
         this.tone('sawtooth', 110, 880, 0.9, 0.08 * v, { attack: 0.3, verb: 0.5 });
         this.tone('sine', 220, 1760, 0.9, 0.06 * v, { attack: 0.3 });
@@ -387,6 +398,17 @@ export class Sfx {
       case 'pickup': this.tone('sine', 600, 1250, 0.12, 0.18 * v); break;
       case 'swap': this.noise(0.06, 'bandpass', 2200, 0.2 * v, { q: 3 }); this.noise(0.05, 'bandpass', 1300, 0.2 * v, { q: 3, delay: 0.2 }); break;
       case 'land': this.noise(0.08, 'lowpass', 300, 0.25 * v); break;
+      case 'gib': // the suit bursts: a sharp crack, a wet thump and scrap clattering down
+        this.noise(0.05, 'highpass', 2000, 0.8 * v, { dist: true });
+        this.tone('sine', 120, 35, 0.4, 1.0 * v, { verb: 0.5 });
+        this.noise(0.5, 'lowpass', 900, 0.6 * v, { to: 120, verb: 0.6 });
+        for (let i = 0; i < 4; i++) this.tone('triangle', 900 + i * 430, 600 + i * 300, 0.05, 0.08 * v, { delay: 0.25 + i * 0.11 + Math.random() * 0.05 });
+        break;
+      case 'melt': // a searing hiss that sinks into a bubbling sizzle
+        this.noise(1.6, 'bandpass', 5000, 0.35 * v, { to: 1200, q: 0.7, verb: 0.3 });
+        this.tone('sawtooth', 220, 55, 1.2, 0.12 * v, { dist: true, attack: 0.1 });
+        for (let i = 0; i < 5; i++) this.tone('sine', 300 + Math.random() * 300, 120, 0.06, 0.1 * v, { delay: 0.3 + i * 0.22 + Math.random() * 0.1 });
+        break;
       case 'death': this.tone('sawtooth', 300, 55, 0.5, 0.18 * v, { verb: 0.3 }); break;
       case 'kill': this.tone('sine', 880, 880, 0.08, 0.15 * v); this.tone('sine', 1320, 1320, 0.1, 0.15 * v, { delay: 0.08 }); break;
     }
