@@ -228,3 +228,7 @@ export const DEFAULT_PROFILE = { aggression: 0.5, strafe: 1, react: 1, aim: 1, o
 export const BOT_NAMES = ['Bishop', 'Kestrel', 'Nomad', 'Rook', 'Talon', 'Vesper', 'Cinder'];
 export const BOT_COLORS = [0xd94f3d, 0xe0a030, 0x8fbf3a, 0xb05cd6, 0xe86fa8, 0xd8d8d0, 0x5a8fd9];
 export const PLAYER_COLOR = 0x2fc6c0;
+
+// Railings (standing rule for every map): a railing you can see must stop you, or it must not be there. Map parts whose
+// name matches this get body-only collision in world.js and are checked by tools/qa/rails.mjs.
+export const RAILING = /Rail|Balustrade|Banister|Fence|Guard/i;

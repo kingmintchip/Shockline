@@ -307,20 +307,20 @@ function moveEntity(e, dt) {
   for (const axis of ['x', 'z']) {
     const d = e.vel[axis] * dt; if (!d) continue;
     const old = p[axis]; p[axis] += d;
-    let hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R);
+    let hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true);
     if (!hits.length) continue;
-    let top = -Infinity, face = d > 0 ? Infinity : -Infinity;
+    let top = -Infinity, face = d > 0 ? Infinity : -Infinity, rail = false;
     for (const b of hits) {
-      top = Math.max(top, b.max.y);
+      if (b.max.y > top) { top = b.max.y; rail = !!b.rail; }
       face = d > 0 ? Math.min(face, b.min[axis]) : Math.max(face, b.max[axis]);
     }
     // Step up onto anything low. A falling player can also land on a low edge or a ramp mid-move instead of
     // losing all forward speed against it.
-    if ((wasGround ? top - p.y <= T.stepHeight : e.vel.y <= 0 && top - p.y <= 0.3) && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R).length) {
+    if (!rail && (wasGround ? top - p.y <= T.stepHeight : e.vel.y <= 0 && top - p.y <= 0.3) && !world.query(p.x - R, top + 0.001, p.z - R, p.x + R, top + h, p.z + R, true).length) {
       e.viewOffset -= top - p.y; p.y = top; continue;
     }
     p[axis] = d > 0 ? face - R - 0.001 : face + R + 0.001;
-    if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R).length) p[axis] = old;
+    if ((d > 0 && p[axis] < old) || (d < 0 && p[axis] > old) || world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true).length) p[axis] = old;
     e.vel[axis] = 0;
   }
   e.vel.y -= T.gravity * gravAt(p) * dt;
@@ -328,10 +328,12 @@ function moveEntity(e, dt) {
   const dy = e.vel.y * dt;
   p.y += dy;
   e.onGround = false;
-  const hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R);
+  const hits = world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + h, p.z + R, true);
   if (hits.length) {
     if (dy <= 0) {
-      let top = -Infinity; for (const b of hits) top = Math.max(top, b.max.y);
+      let top = -Infinity, rail = null; for (const b of hits) if (b.max.y > top) { top = b.max.y; rail = b.rail ? b : null; }
+      // Nobody stands on a railing's top bar: slide off to the side your middle is on, and keep falling.
+      if (rail && world.slideOffRail(p, h, rail, R)) return finishMove(e, p, dt);
       if (!wasGround && e.vel.y < -6 && e === G.player && !G.replaying) sfx.play('land', 0.6);
       p.y = top; e.vel.y = 0; e.onGround = true;
     } else {
@@ -339,12 +341,15 @@ function moveEntity(e, dt) {
       p.y = bot - h - 0.002; e.vel.y = 0;
     }
   } else if (wasGround && e.vel.y <= 0) {
-    const below = world.query(p.x - R, p.y - T.stepHeight, p.z - R, p.x + R, p.y + 0.001, p.z + R);
+    const below = world.query(p.x - R, p.y - T.stepHeight, p.z - R, p.x + R, p.y + 0.001, p.z + R, true);
     if (below.length) {
       let top = -Infinity; for (const b of below) top = Math.max(top, b.max.y);
       e.viewOffset += p.y - top; p.y = top; e.vel.y = 0; e.onGround = true;
     }
   }
+  finishMove(e, p, dt);
+}
+function finishMove(e, p, dt = 1 / 60) {
   bodyBlock(e);
   e.viewOffset = clamp(e.viewOffset * Math.exp(-14 * dt), -1, 1);
   if (p.y < -20 && !G.cosmetic) killEntity(e, null, 'fell');
@@ -364,7 +369,7 @@ function bodyBlock(e) {
     // at most 8 cm a step, so a shove can never carry a body through a thin wall
     const nx = d > 1e-4 ? dx / d : Math.cos(e.id || 0), nz = d > 1e-4 ? dz / d : Math.sin(e.id || 0), k = Math.min(0.08, BODY - d);
     const ox = p.x, oz = p.z; p.x += nx * k; p.z += nz * k;
-    if (world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + e.height, p.z + R).length) { p.x = ox; p.z = oz; continue; } // pinned against a wall: let it be
+    if (world.query(p.x - R, p.y + 0.001, p.z - R, p.x + R, p.y + e.height, p.z + R, true).length) { p.x = ox; p.z = oz; continue; } // pinned against a wall: let it be
     const vn = e.vel.x * nx + e.vel.z * nz;
     if (vn < 0) { e.vel.x -= vn * nx; e.vel.z -= vn * nz; } // stop pushing into them
   }
@@ -1356,7 +1361,7 @@ function updateEntity(e, dt) {
 // their own movement, so it must not depend on anything only the host knows.
 function crouchStep(e, inp) {
   if (inp.crouch) { e.crouch = true; e.height = T.crouchHeight; }
-  else if (e.crouch && !world.query(e.pos.x - R, e.pos.y + 0.001, e.pos.z - R, e.pos.x + R, e.pos.y + T.height, e.pos.z + R).length) { e.crouch = false; e.height = T.height; }
+  else if (e.crouch && !world.query(e.pos.x - R, e.pos.y + 0.001, e.pos.z - R, e.pos.x + R, e.pos.y + T.height, e.pos.z + R, true).length) { e.crouch = false; e.height = T.height; }
 }
 function moveStep(e, inp, dt) {
   crouchStep(e, inp);
