@@ -67,6 +67,13 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.18: Whirligig Works dressed (step 3, synthesis)
+- **Textures** (`wacky` theme in `make_textures.py`, render just this set with `python3 make_textures.py wacky`): putty factory floor with a blueprint grid, corrugated walls in loud red, yellow and blue panels under a navy blueprint band of cogs, spirals and dimension lines, a cream cornice with red dentils, polka checker-plate catwalks, yellow ramps with navy treads, mint riveted vat walls with lime goo stains, roller-door docks ("DOCK 1" orange, "DOCK 2" blue), yellow gizmo crates with violet spirals, signal-red steel.
+- **Props** (`dress_wacky` in `build_map.py`): striped postmodern stack columns (red with a violet cone, blue with a red ball), two giant smokestacks outside the walls, a yellow truss gantry carrying the hypno wheel, team-colour pediment gables with porthole windows on the docks, fat wiggly pink and yellow pipes along the long walls, hazard-striped vat lip, pink goo spouts, red spring rings on the jump pads, rubber belts on the conveyor, crates and lime goo barrels, and sawtooth-roof sheds with skylights beyond the walls. About 20k triangles.
+- **Cartoon ink:** every prop gets a navy outline (an inverted hull, `World.addOutline`, `look.outline` in `src/world.js`). The cogs are now painted in the board's primaries with cream hubs and spokes, and the hypno wheel hangs from the gantry.
+- **Ambience** `amb_whirligig`: a stamping press on a swung beat, conveyor rollers and motor hum, spring boings, goo burps from the vat and a two-tone PA chime.
+- Map menu labels no longer say "(greybox)" for maps that have been dressed.
+
 ## v0.17: Whirligig Works (Factory Pomo / Wacky Pomo map, greybox)
 The tenth map, at step 2: a cartoon gadget factory from 1991. Pick **Whirligig Works** in the map menu, or open `?map=whirligig`. 4v4, 50 x 46 m.
 - The Goo Room is the multi-floor centre room: the mixing vat floor (-2.5 m), the factory floor, and two rim catwalks (3 m) along the vat. A ramp climbs out of each side of the vat, and spring pads on the vat floor throw you up onto the rims.

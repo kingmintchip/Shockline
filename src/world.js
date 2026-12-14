@@ -218,7 +218,8 @@ const LOOK = {
     lanes: { on: 1, off: 0, speed: 0.55, list: [
       { min: [-16, -0.3, -13.5], max: [14, 1.2, -11.5], dir: [1, 0] }, { min: [14, -0.3, -13.5], max: [16, 1.2, 11.5], dir: [0, 1] },
       { min: [-14, -0.3, 11.5], max: [16, 1.2, 13.5], dir: [-1, 0] }, { min: [-16, -0.3, -11.5], max: [-14, 1.2, 13.5], dir: [0, -1] }] },
-    hypno: [0, 10, 0, 3.2],   // x, y, z, radius: the spiral wheel hung over the vat
+    hypno: [0, 10, 0, 3.2],   // x, y, z, radius: the spiral wheel hung over the vat, on an axle up to the gantry
+    outline: { width: 0.03, color: 0x1b2a5c, skip: /Floor|Walls|Pit|Rails|Ceiling|Conveyor|-col/ },   // navy cartoon ink
     cogs: [[-24.9, 5.5, -17, 2.2, 1], [-24.9, 6.5, 16, 1.6, -1], [24.9, 5.5, 17, 2.2, 1], [24.9, 6.5, -16, 1.6, -1],
       [-10, 6, -22.9, 2.0, 1], [10, 6, 22.9, 2.0, 1], [-6, 5, -22.9, 1.2, -1], [6, 5, 22.9, 1.2, -1]] },   // x, y, z, radius, spin
 };
@@ -240,6 +241,10 @@ export class World {
     this.root = new THREE.Group(); scene.add(this.root);
     this.dressVisual(visual);
     this.root.add(visual);
+    if (this.look.outline) {
+      const inked = []; visual.traverse((o) => { if (o.isMesh && !this.look.outline.skip.test(`${o.parent?.name} ${o.name}`)) inked.push(o); });
+      for (const o of inked) this.addOutline(o);
+    }
     this.rails = [];   // railings: block bodies (players, bots, ragdolls) but not shots, sight or thrown things
     for (const c of level.cols) if (RAILING.test(c.part)) this.addRail(c); else this.addSlab(c);
     this.addBounds(level);
@@ -482,13 +487,21 @@ export class World {
       const hole = new THREE.Path(); hole.absarc(0, 0, R * 0.25, 0, Math.PI * 2, true); sh.holes.push(hole);
       return new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: false }).translate(0, 0, -0.15);
     };
-    const grey = new THREE.MeshStandardMaterial({ color: 0x9a96a8, roughness: 0.6, metalness: 0.3 });
-    for (const [x, y, z, R, spin] of this.look.cogs || []) {
-      const m = new THREE.Mesh(cogShape(R, Math.round(R * 6)), grey);
+    const grey = new THREE.MeshStandardMaterial({ color: 0x1b2a5c, roughness: 0.6, metalness: 0.3 });
+    // loud primaries, one per cog in turn, each with a cream hub and navy ink
+    const paint = [0xffc51a, 0xe8332a, 0x2f6fe0, 0xff7ab8, 0x4ad08a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55 }));
+    const hub = new THREE.MeshStandardMaterial({ color: 0xfff1d0, roughness: 0.6 });
+    (this.look.cogs || []).forEach(([x, y, z, R, spin], i) => {
+      const m = new THREE.Mesh(cogShape(R, Math.round(R * 6)), paint[i % paint.length]);
       m.position.set(x, y, z); if (Math.abs(x) > Math.abs(z)) m.rotation.y = Math.PI / 2;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.32, R * 0.32, 0.5, 20).rotateX(Math.PI / 2), hub); m.add(cap);
+      for (let k = 0; k < 3; k++) {   // three spokes so you can see it turn
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(R * 1.3, R * 0.12, 0.42), grey); sp.rotation.z = (k * Math.PI) / 3; m.add(sp);
+      }
       this.root.add(m);
+      if (this.look.outline) { this.addOutline(m); this.addOutline(cap); }
       this.fx.push((t) => { m.rotation.z = t * 0.4 * spin / R; });
-    }
+    });
     if (this.look.hypno) {
       const [x, y, z, R] = this.look.hypno, c = document.createElement('canvas'); c.width = c.height = 256;
       const g = c.getContext('2d'); g.fillStyle = '#fff6dc'; g.fillRect(0, 0, 256, 256);
@@ -499,7 +512,8 @@ export class World {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.3, 48).rotateX(Math.PI / 2),
         [new THREE.MeshStandardMaterial({ color: 0x7a4ad0 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 })]);
       wheel.position.set(x, y, z); wheel.rotation.y = Math.PI / 2; this.root.add(wheel);
-      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 9, 8), grey); axle.position.set(x, y + 4.5, z); this.root.add(axle);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4.5, 8), grey); axle.position.set(x, y + 2.25, z); this.root.add(axle);
+      if (this.look.outline) this.addOutline(wheel);
       let ang = 0, last = 0;
       this.fx.push((t) => {
         const dt = Math.min(0.1, Math.max(0, t - last)); last = t;
@@ -507,6 +521,52 @@ export class World {
       });
     }
   }
+  // Whirligig's cartoon ink: an inverted hull, the mesh drawn again back faces only and pushed out along smoothed
+  // normals, so a navy line shows round every prop's silhouette. Smoothing (normals averaged over vertices that share
+  // a position) keeps box corners closed. The push grows a little with distance so far lines don't vanish.
+  addOutline(mesh) {
+    const O = this.look.outline, mat = mesh.material;
+    if (!O || (Array.isArray(mat) ? mat : [mat]).some((m) => m.transparent)) return;
+    const g = mesh.geometry;
+    if (!g.userData.inkN) {
+      const P = g.attributes.position.array, N = g.attributes.normal?.array; if (!N) return;
+      const sum = new Map(), key = (i) => `${Math.round(P[i] * 500)},${Math.round(P[i + 1] * 500)},${Math.round(P[i + 2] * 500)}`;
+      for (let i = 0; i < P.length; i += 3) {
+        const k = key(i), v = sum.get(k) || [0, 0, 0]; v[0] += N[i]; v[1] += N[i + 1]; v[2] += N[i + 2]; sum.set(k, v);
+      }
+      const out = new Float32Array(P.length);
+      for (let i = 0; i < P.length; i += 3) {
+        const v = sum.get(key(i)), l = Math.hypot(...v) || 1; out[i] = v[0] / l; out[i + 1] = v[1] / l; out[i + 2] = v[2] / l;
+      }
+      g.setAttribute('inkN', new THREE.BufferAttribute(out, 3)); g.userData.inkN = true;
+    }
+    if (!this._ink) {
+      this._ink = new THREE.ShaderMaterial({
+        side: THREE.BackSide, fog: true,
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { col: { value: new THREE.Color(O.color) }, w: { value: O.width } }]),
+        vertexShader: `attribute vec3 inkN; uniform float w;
+          #include <common>
+          #include <fog_pars_vertex>
+          void main() {
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            float k = w * clamp(-mvPosition.z * 0.05, 1.0, 4.0);
+            mvPosition = modelViewMatrix * vec4(position + inkN * k, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            #include <fog_vertex>
+          }`,
+        fragmentShader: `uniform vec3 col;
+          #include <common>
+          #include <fog_pars_fragment>
+          void main() { gl_FragColor = vec4(col, 1.0);
+            #include <colorspace_fragment>
+            #include <fog_fragment>
+          }`,
+      });
+    }
+    const ink = new THREE.Mesh(g, this._ink); ink.castShadow = false; ink.receiveShadow = false; ink.name = 'ink';
+    mesh.add(ink);
+  }
+
   // One chevron (pointing +u) on a transparent tile, shared by every lane belt.
   chevronTex() {
     if (this._chev) return this._chev;

@@ -22,7 +22,8 @@ N = 512
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "textures")
 SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit", "metal", "ceiling"]
 THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k",
-                "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart"}
+                "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart",
+                "whirligig": "wacky"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
@@ -35,6 +36,8 @@ TILE["nouveau"].update({"wall": (7.5, 7.5), "floor": (4, 4), "pit": (3, 3), "ram
                         "glass": (3.5, 3.5), "cover": (1.5, 1.5)})
 TILE["cosmo"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3), "catwalk": (4, 4),
                       "ramp": (2.5, 2.5), "cover": (2, 2)})
+TILE["wacky"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 2.5), "deck": (6, 3), "deckb": (6, 3), "catwalk": (2, 2),
+                      "ramp": (2.5, 2.5), "cover": (1.5, 1.5), "bunker": (1.5, 1.5), "metal": (1, 1)})
 TILE["metalheart"].update({"wall": (9, 9), "floor": (2, 2), "pit": (6, 6), "catwalk": (2, 2), "ramp": (2, 2), "cover": (1.5, 1.5)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
@@ -793,6 +796,117 @@ def metalheart():
     ceiling_plain(T, M_GUN, M_GLINT)
 
 
+# ================================================================== wacky (Whirligig Works)
+# Factory Pomo pushed into Wacky Pomo, invented: a 1991 cartoon gadget factory. Full-strength primaries on putty and
+# blueprint navy, like a CAD printout coloured in with markers. Every edge gets a thick navy line, so it reads as a
+# cartoon. Clean and brand new: goofy, not grimy (only the vat has goo stains).
+W_ORANGE, W_BLUE, W_LIME, W_VIOLET, W_YEL, W_RED, W_PINK, W_PUTTY, W_NAVY, W_CREAM = (
+    0xF26B21, 0x2E6BE6, 0x9EE04A, 0x9B5DE5, 0xFFD23F, 0xE8452C, 0xFF7FB0, 0xECE4D2, 0x1B2340, 0xFFF6DC)
+
+
+def hypno(cx, cy, r, turns=4, w=0.35, rot=0.0, coordx=None, coordy=None):
+    """Archimedean spiral mask round (cx, cy), radius r (in the units of coordx/coordy). w: stroke as a share of the gap."""
+    X = xx if coordx is None else coordx; Y = yy if coordy is None else coordy
+    dx, dy = X - cx, Y - cy; rr = np.hypot(dx, dy); a = (np.arctan2(dy, dx) + rot) / (2 * np.pi) % 1.0
+    gap = r / turns
+    ph = (rr / gap - a) % 1.0
+    return ((ph < w) & (rr < r)).astype(np.float32)
+
+
+def gear_mask(cx, cy, R, teeth, coordx=None, coordy=None):
+    X = xx if coordx is None else coordx; Y = yy if coordy is None else coordy
+    dx, dy = X - cx, Y - cy; rr = np.hypot(dx, dy); a = np.arctan2(dy, dx)
+    edge = R * (0.84 + 0.16 * (np.cos(a * teeth) > 0))
+    return ((rr < edge) & (rr > R * 0.3)).astype(np.float32)
+
+
+def outline(mask, px=2.5):
+    """A navy cartoon line round a shape: the blurred mask minus the shape."""
+    return np.clip(soft(mask, px) * 3 - mask * 3, 0, 1)
+
+
+def wacky():
+    T = "wacky"
+    # floor (4 m tiles): putty epoxy with a faint blueprint grid every 0.5 m, a firmer line on the 2 m seams and little
+    # registration crosses where they meet, like the floor was laid out on a CAD sheet
+    fine = (band(0, 0.006, (xx * 8) % 1.0) + band(0, 0.006, (yy * 8) % 1.0)).clip(0, 1)
+    h0, sm = seams(2, 2, 0.003, 0.006)
+    cx_ = np.minimum((xx * 2) % 1.0, 1 - (xx * 2) % 1.0); cy_ = np.minimum((yy * 2) % 1.0, 1 - (yy * 2) % 1.0)
+    cross = (((cx_ < 0.004) & (cy_ < 0.05)) | ((cy_ < 0.004) & (cx_ < 0.05))).astype(np.float32)
+    alb = paint(W_PUTTY, (0.95 + 0.05 * noise(30, 3)), (fine * 0.22, W_NAVY), (sm * 0.6, W_NAVY), (cross, W_BLUE))
+    save(T, "floor", alb, h0 + 0.05 * noise(60, 2), 2)
+    # wall (9 m): hazard chevrons at the base, candy corrugated sheet in three primary panels, a blueprint band with our
+    # own gadget schematics (gear, spiral, dimension arrows), and a cream pomo cornice with red dentils. Navy lines between
+    Hh = (1 - yy) * 9.0; Wd = xx * 9.0
+    rib = 0.5 + 0.5 * np.cos(((Wd / 0.2) % 1.0) * 2 * np.pi)
+    panel = (Wd / 3).astype(int) % 3
+    corr = np.zeros((N, N, 3), np.float32)
+    for k, col in enumerate((W_RED, W_YEL, W_BLUE)):
+        corr += (panel == k)[..., None] * C(col)[None, None, :]
+    corr *= (0.82 + 0.18 * rib)[..., None]
+    haz = band(0, 0.8, Hh) * band(0, 0.5, ((Wd + Hh) / 0.6) % 1.0)
+    bp = band(5.6, 8.3, Hh)
+    bx, by = Wd, Hh
+    grid = bp * np.clip(band(0, 0.015, (bx / 0.3) % 1.0) + band(0, 0.015, (by / 0.3) % 1.0), 0, 1)
+    g1 = gear_mask(1.5, 6.95, 0.95, 10, bx, by) * bp
+    sp = hypno(4.5, 6.95, 1.0, 3, 0.3, 0, bx, by) * bp
+    g2 = gear_mask(7.4, 7.25, 0.6, 8, bx, by) * bp
+    dim = bp * (band(6.0, 6.03, by) * band(6.6, 8.6, bx) + band(6.6, 6.64, bx) * band(5.9, 6.1, by) + band(8.56, 8.6, bx) * band(5.9, 6.1, by))
+    cornice = band(8.3, 9.0, Hh); dent = band(8.3, 8.55, Hh) * band(0, 0.5, (Wd / 0.4) % 1.0)
+    lines = band(0.78, 0.86, Hh) + band(5.56, 5.64, Hh) + band(8.26, 8.34, Hh) + (1 - band(0, 0.8, Hh)) * (1 - bp) * (1 - cornice) * band(0, 0.03, (Wd / 3) % 1.0)
+    alb = paint(corr, 1.0 + 0 * xx, (band(0, 0.8, Hh), W_NAVY), (haz, W_YEL), (bp, 0x1F4FB8), (grid * 0.45, W_CREAM),
+                (outline(g1, 1.2) * bp * 0 + g1 * 0.9, W_CREAM), (sp * 0.95, W_CREAM), (g2 * 0.9, W_CREAM), (dim, W_CREAM),
+                (cornice, W_CREAM), (dent, W_RED), (np.clip(lines, 0, 1), W_NAVY))
+    save(T, "wall", alb, 0.45 + 0.15 * rib * (1 - bp) * (1 - cornice) + 0.25 * cornice - 0.2 * np.clip(lines, 0, 1), 5)
+    # ramp: yellow rubber with navy treads across the slope and hazard edges
+    tread = band(0, 0.22, ((1 - yy) * 6) % 1.0)
+    edge = ((xx < 0.08) | (xx > 0.92)).astype(np.float32)
+    ehaz = edge * band(0, 0.5, ((xx + yy) * 8) % 1.0)
+    save(T, "ramp", paint(W_YEL, 0.95 + 0.05 * noise(30, 2), (tread * 0.85, W_NAVY), (edge, W_NAVY), (ehaz, W_YEL)), 0.5 + 0.4 * tread, 4)
+    # catwalk: polka checker plate (tread plate with big round bumps), a yellow line along each edge
+    du = (xx * 6) % 1.0 - 0.5; dv = (yy * 6) % 1.0 - 0.5
+    du2 = ((xx * 6 + 0.5) % 1.0) - 0.5; dv2 = ((yy * 6 + 0.5) % 1.0) - 0.5
+    dot = ((du ** 2 + dv ** 2 < 0.06) | (du2 ** 2 + dv2 ** 2 < 0.06)).astype(np.float32)
+    ring = outline(dot, 1.5)
+    alb = paint(0x8A8E9E, 0.92 + 0.08 * noise(30, 2), (dot, W_CREAM), (ring, W_NAVY), (((yy < 0.04) | (yy > 0.96)).astype(np.float32), W_YEL))
+    save(T, "catwalk", alb, 0.4 + 0.5 * dot, 4)
+    # deck (dock fronts, 6 m x 3 m): corrugated team colour (Ember safety orange, Tide drafting blue) with a cream
+    # roller-shutter door, a stencilled dock number, a hazard kerb and a navy outline round everything
+    Hh = (1 - yy) * 3.0; Wd = xx * 6.0
+    rib = 0.5 + 0.5 * np.cos(((Wd / 0.2) % 1.0) * 2 * np.pi)
+    door = band(0.6, 3.0, Wd) * band(0.25, 2.55, Hh)
+    slat = door * band(0, 0.12, (Hh / 0.22) % 1.0)
+    kerb = band(0, 0.25, Hh); kh = kerb * band(0, 0.5, ((Wd + Hh) / 0.5) % 1.0)
+    cap = band(2.75, 3.0, Hh)
+    dl = outline(door, 2.0)
+    for key, col, num in (("deck", W_ORANGE, "1"), ("deckb", W_BLUE, "2")):
+        txt = text_mask(f"DOCK {num}", 54, 0.75, 0.42)
+        alb = paint(col, 0.84 + 0.16 * rib, (door, W_CREAM), (slat, 0xC9C0AE), (dl, W_NAVY), (kerb, W_NAVY), (kh, W_YEL),
+                    (cap, W_NAVY), (txt, W_CREAM))
+        save(T, key, alb, 0.5 + 0.2 * rib * (1 - door) - 0.2 * slat + 0.2 * cap, 4)
+    # pit (the mixing vat, 4 m x 2.5 m): riveted mint steel plates, lime goo stains running down from the fill line
+    Hh = (1 - yy) * 2.5
+    h0, sm = seams(2, 2, 0.003, 0.012)
+    rv = ((((xx * 16) % 1.0 - 0.5) ** 2 + (((yy * 2) % 1.0) - 0.07) ** 2) < 0.003).astype(np.float32)
+    drip = np.clip(noise(40, 1)[0:1, :].repeat(N, 0) - 0.5, 0, 1) * 3 * np.clip((Hh - 0.2) / 2.0, 0, 1)
+    stain = np.clip(drip + band(0, 0.55, Hh) * (0.6 + 0.4 * noise(20, 2)), 0, 1)
+    alb = paint(0xB9D8CC, (0.9 + 0.1 * h0), (stain * 0.75, W_LIME), (sm, W_NAVY), (rv, W_CREAM), (band(1.78, 1.86, Hh), W_YEL))
+    save(T, "pit", alb, h0 + 0.5 * rv, 4)
+    # cover (gizmo crates, 1.5 m): marker-yellow boards in a navy frame with a cross brace and a violet hypno spiral
+    frame = ((xx < 0.08) | (xx > 0.92) | (yy < 0.08) | (yy > 0.92)).astype(np.float32)
+    brace = ((np.abs(xx - yy) < 0.035) | (np.abs(xx + yy - 1) < 0.035)).astype(np.float32) * (1 - frame)
+    board = band(0, 0.02, (yy * 5) % 1.0)
+    sp = hypno(0.5, 0.5, 0.26, 3, 0.4)
+    disc_ = (np.hypot(xx - 0.5, yy - 0.5) < 0.29).astype(np.float32)
+    alb = paint(W_YEL, 0.92 + 0.08 * noise(30, 2), (board * 0.5, 0xC9A21A), (brace, 0xE0B21E), (outline(brace, 1.2) * (1 - frame), W_NAVY),
+                (disc_, W_CREAM), (sp, W_VIOLET), (outline(disc_, 1.5), W_NAVY), (frame, W_NAVY))
+    for key in ("cover", "bunker"):
+        save(T, key, alb, 0.5 + 0.3 * frame + 0.2 * brace, 3)
+    # metal (rails, catwalk sides, pickup pads): glossy signal-red paint with a navy pinstripe
+    save(T, "metal", paint(W_RED, 0.9 + 0.1 * noise(40, 2), (band(0.46, 0.54, yy), W_NAVY)), 0.5 * band(0.46, 0.54, yy), 2)
+    ceiling_plain(T, W_CREAM, W_YEL)
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -806,11 +920,19 @@ def ceiling_plain(T, col, strip_col):
 
 
 def main():
+    only = [a for a in __import__("sys").argv[1:] if a in THEME_OF_MAP.values()]
+    if only:                     # python make_textures.py wacky: just that theme, the others stay as they are
+        for t in only:
+            globals()[t]()
+        import json
+        with open(os.path.join(OUT, "tiles.json"), "w") as fh:
+            json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)
+        return
     if os.path.isdir(OUT):
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart()
+    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart(); wacky()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)
