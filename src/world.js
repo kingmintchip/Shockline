@@ -157,6 +157,14 @@ const PADS = {
     [-10, -8, ['chill', 'arc']], [10, 8, ['chill', 'arc']],                // galleries
     // grenades on the upper decks, health on the ground ring
   ],
+  whirligig: [
+    [0, 0, ['scatter', 'blade']],   // vat floor: low, exposed, and flooded with goo every 50 s
+    [4, -6.75, ['rail', 'swarm']],  // north rim, over the vat
+    [-4, 6.75, ['orb', 'rocket']],  // south rim
+    [-12, -18, ['saucer', 'marksman']], [12, 18, ['saucer', 'marksman']], // pipe galleries
+    [-9, 9, ['chill', 'arc']], [9, -9, ['chill', 'arc']],                  // factory floor between the docks
+    [-23, 0, 'grenade'], [23, 0, 'grenade'],       // dock decks
+  ],
 };
 
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
@@ -198,6 +206,20 @@ const LOOK = {
     lanes: { on: 20, off: 20, list: [
       { min: [-11.6, -0.3, -9.4], max: [-9.6, 1.2, 2], dir: [0, 1] }, { min: [9.6, -0.3, -2], max: [11.6, 1.2, 9.4], dir: [0, -1] },
       { min: [-14, 2.7, -9], max: [6, 4.2, -7], dir: [1, 0] }, { min: [-6, 2.7, 7], max: [14, 4.2, 9], dir: [-1, 0] }] } },
+  // Whirligig Works (Factory Pomo / Wacky Pomo): bright first-shift morning, warm sun, lime glow from the vat.
+  // goo (see gooLevel): every `every` s a klaxon warns for `warn` s, then goo floods the vat box for `lasts` s, rising to
+  // max[1]; it slows you to `slow` and burns `dps` (shield, then health). The conveyor ring is a set of always-on lanes,
+  // clockwise from above, at `speed` x walk pace. Cogs and the hypno wheel only turn (no collision).
+  // GUESS: greybox values, the dressing pass tunes them.
+  whirligig: { hemi: 1.3, sun: 2.5, sky: 0xfff0c8, ground: 0x6a6050, sunColor: 0xffe8b0, fog: [0xe8dcc0, 60, 170],
+    skyGrad: [0x5a8ad8, 0xb8d0f0, 0xffe08a], sunDisc: 1, lamps: [[-22, 0, 0xff7a2a], [22, 0, 0x3a7aff], [0, 0, 0x9eff4a]],
+    goo: { every: 50, lasts: 12, warn: 3, rise: 1.6, fall: 1.4, slow: 0.55, dps: 32, min: [-7, -2.5, -5], max: [7, -0.7, 5] },
+    lanes: { on: 1, off: 0, speed: 0.55, list: [
+      { min: [-16, -0.3, -13.5], max: [14, 1.2, -11.5], dir: [1, 0] }, { min: [14, -0.3, -13.5], max: [16, 1.2, 11.5], dir: [0, 1] },
+      { min: [-14, -0.3, 11.5], max: [16, 1.2, 13.5], dir: [-1, 0] }, { min: [-16, -0.3, -11.5], max: [-14, 1.2, 13.5], dir: [0, -1] }] },
+    hypno: [0, 10, 0, 3.2],   // x, y, z, radius: the spiral wheel hung over the vat
+    cogs: [[-24.9, 5.5, -17, 2.2, 1], [-24.9, 6.5, 16, 1.6, -1], [24.9, 5.5, 17, 2.2, 1], [24.9, 6.5, -16, 1.6, -1],
+      [-10, 6, -22.9, 2.0, 1], [10, 6, 22.9, 2.0, 1], [-6, 5, -22.9, 1.2, -1], [6, 5, 22.9, 1.2, -1]] },   // x, y, z, radius, spin
 };
 
 export class World {
@@ -233,6 +255,8 @@ export class World {
     this.clock = 0;   // match time (G.time), set by the game every tick so the smoke runs the same for everyone
     if (this.look.smoke) this.addSmoke(this.look.smoke);
     if (this.look.lanes) this.addLanes(this.look.lanes);
+    if (this.look.goo) this.addGoo(this.look.goo);
+    if (this.look.hypno || this.look.cogs) this.addCogs();
     this.buildNav();
   }
 
@@ -384,6 +408,79 @@ export class World {
       if (p.x > l.min[0] && p.x < l.max[0] && p.y > l.min[1] && p.y < l.max[1] && p.z > l.min[2] && p.z < l.max[2]) return l;
     }
     return null;
+  }
+  // Whirligig's fill cycle: the top of the goo at match time t, or null while the vat is dry. klaxonAt: the warning.
+  gooLevel(t) {
+    const G = this.look.goo; if (!G) return null;
+    const ph = t % G.every, start = G.every - G.lasts;
+    if (ph < start) return null;
+    const k = ph - start, f = Math.min(1, k / G.rise, (G.lasts - k) / G.fall);
+    return f <= 0 ? null : G.min[1] + (G.max[1] - G.min[1]) * f;
+  }
+  klaxonAt(t) { const G = this.look.goo; if (!G) return false; const ph = t % G.every; return ph > G.every - G.lasts - G.warn && ph < G.every - G.lasts; }
+  inVat(p) { const G = this.look.goo; return !!G && p.x > G.min[0] && p.x < G.max[0] && p.z > G.min[2] && p.z < G.max[2] && p.y < G.max[1] + 0.5; }
+  // Are p's feet under the goo right now?
+  inGoo(p) { const h = this.gooLevel(this.clock); return h !== null && this.inVat(p) && p.y < h - 0.05; }
+  // Bots: the vat is a bad place from the klaxon until the goo drains.
+  gooDanger() { return !!this.look.goo && (this.klaxonAt(this.clock) || this.gooLevel(this.clock) !== null); }
+  addGoo(G) {
+    const [x0, y0, z0] = G.min, [x1, , z1] = G.max, w = x1 - x0, d = z1 - z0;
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9ee04a, emissive: 0x6fbf1a, emissiveIntensity: 0.9, roughness: 0.25, transparent: true, opacity: 0.88 });
+    const goo = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 1, d - 0.02), mat); goo.visible = false; this.root.add(goo);
+    const glow = new THREE.PointLight(0x9eff4a, 0, 18, 1.4); glow.position.set((x0 + x1) / 2, y0 + 1, (z0 + z1) / 2); this.root.add(glow);
+    // bubbles that pop up through the surface while it is flooded
+    const n = 60, P = new Float32Array(n * 3), seed = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random()]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    const bub = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8ffc0, size: 0.35, transparent: true, opacity: 0.9 }));
+    bub.frustumCulled = false; this.root.add(bub);
+    this.fx.push((t) => {
+      const h = this.gooLevel(this.clock);
+      goo.visible = bub.visible = h !== null; glow.intensity = h === null ? 0 : 40;
+      if (h === null) return;
+      const th = Math.max(0.05, h - y0); goo.scale.y = th; goo.position.set((x0 + x1) / 2, y0 + th / 2, (z0 + z1) / 2);
+      for (let i = 0; i < n; i++) {
+        const [u, v, r] = seed[i], f = (r + t * (0.5 + r)) % 1;
+        P[i * 3] = x0 + 0.3 + u * (w - 0.6); P[i * 3 + 1] = y0 + f * (th + 0.15); P[i * 3 + 2] = z0 + 0.3 + v * (d - 0.6);
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+  }
+  // Greybox stand-ins for the factory's moving parts: flat cogs turning on the outer walls and the hypno wheel over the
+  // vat, which spins up while the goo is in.
+  addCogs() {
+    const cogShape = (R, teeth) => {
+      const sh = new THREE.Shape(), n = teeth * 4;
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2, r = (i % 4 < 2) ? R : R * 0.82;
+        if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      const hole = new THREE.Path(); hole.absarc(0, 0, R * 0.25, 0, Math.PI * 2, true); sh.holes.push(hole);
+      return new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: false }).translate(0, 0, -0.15);
+    };
+    const grey = new THREE.MeshStandardMaterial({ color: 0x9a96a8, roughness: 0.6, metalness: 0.3 });
+    for (const [x, y, z, R, spin] of this.look.cogs || []) {
+      const m = new THREE.Mesh(cogShape(R, Math.round(R * 6)), grey);
+      m.position.set(x, y, z); if (Math.abs(x) > Math.abs(z)) m.rotation.y = Math.PI / 2;
+      this.root.add(m);
+      this.fx.push((t) => { m.rotation.z = t * 0.4 * spin / R; });
+    }
+    if (this.look.hypno) {
+      const [x, y, z, R] = this.look.hypno, c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d'); g.fillStyle = '#fff6dc'; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = '#7a4ad0'; g.lineWidth = 16; g.beginPath();
+      for (let a = 0; a < Math.PI * 12; a += 0.05) { const r = a * 3.3; g.lineTo(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); }
+      g.stroke();
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.3, 48).rotateX(Math.PI / 2),
+        [new THREE.MeshStandardMaterial({ color: 0x7a4ad0 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 })]);
+      wheel.position.set(x, y, z); wheel.rotation.y = Math.PI / 2; this.root.add(wheel);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 9, 8), grey); axle.position.set(x, y + 4.5, z); this.root.add(axle);
+      let ang = 0, last = 0;
+      this.fx.push((t) => {
+        const dt = Math.min(0.1, Math.max(0, t - last)); last = t;
+        ang += dt * (this.gooDanger() ? 6 : 0.6); wheel.rotation.x = ang;
+      });
+    }
   }
   addLanes(L) {
     const mats = [];
@@ -629,7 +726,7 @@ export class World {
       const gc = g.get(cur.id);
       for (const l of N[cur.id].links) {
         if (closed.has(l.to)) continue;
-        const ng = gc + l.cost;
+        const ng = gc + l.cost + (this.look.goo && this.gooDanger() && this.inVat(N[l.to]) ? 60 : 0);
         if (ng < (g.get(l.to) ?? Infinity)) {
           g.set(l.to, ng); came.set(l.to, cur.id);
           open.push({ id: l.to, f: ng + h(N[l.to]) });

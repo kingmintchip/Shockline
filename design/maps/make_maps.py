@@ -579,3 +579,58 @@ s.legend(['pit', 'floor', 'low', 'mid', 'upper', 'wall'], ['scatter', 'rail', 'o
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-gunmetal.svg')
 print('gunmetal ok')
+
+# ------------------------------------------------------------------ WHIRLIGIG WORKS (Factory Pomo / Wacky Pomo, added after the mood board)
+# Point-symmetric (turn it 180 degrees and the Orange dock becomes the Blue dock) for 4v4. Quake / Skulltag ideas: the
+# Goo Room is the multi-floor centre room (vat floor -2.5 m, factory floor, the two rim catwalks at 3 m); the conveyor
+# belt loops all the way round it, clockwise; each dock has three ways in (two front ramps and the pipe gallery); the
+# Scatter waits on the vat floor and the vat floods with goo every 50 s (rapture1's Quad in slime); spring pads on the
+# vat floor are the fast way out, onto the rims, in full view.
+s = Sheet(50, 46, 13, 'Map 10: Whirligig Works (4v4, Slayer, King of the Hill)', 'A 1991 cartoon gadget factory. Goo vat that floods every 50 s, clockwise conveyor loop, two docks. 50 x 46 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+s.rect(-25, -23, 25, 23, 'floor')
+# the mixing vat (2.5 m down): a ramp out on each side, spring pads up onto the rims
+s.rect(-7, -5, 7, 5, 'pit')
+rramp(-12, 1, -7, 4.5, 'x-')
+# rim catwalks (3 m) along the vat's north and south edges, a ramp up to each from the factory floor
+rrect(-9, -8, 9, -5.5, 'mid', op=.9)
+rramp(-13, -8, -9, -5.5, 'x+')
+s.pick(-3, -5.8, 'lift'); s.pick(3, 5.8, 'lift')      # on the rim's vat edge: a spring pad in the vat below it
+# Orange dock (Ember, west) and Blue dock (Tide, east): 3 m decks with two front ramps each
+rrect(-25, -12, -19, 12, 'high')
+s.rect(-19.4, -12, -19, 12, fill=EMBER, stroke='none'); s.rect(19, -12, 19.4, 12, fill=TIDE, stroke='none')
+rramp(-19, -11, -16.5, -8, 'x-'); rramp(-19, 8, -16.5, 11, 'x-')
+# pipe galleries (3 m): from each dock along the outer wall, a bridge onto the near rim, a ramp down at the far end
+rrect(-25, -19, 4, -17, 'mid', op=.9)
+rrect(-25, -17, -23, -12, 'mid', op=.9)
+rrect(-2, -17, 0, -8, 'mid', op=.9)
+rramp(4, -19, 8, -17, 'x-')
+# the conveyor ring (drawn as outlines; World moves you along it, clockwise from above)
+for x0, z0, x1, z1 in ((-16, -13.5, 14, -11.5), (14, -13.5, 16, 11.5)):
+    s.rect(x0, z0, x1, z1, fill='none', stroke='#ffc21a', sw=2, dash='6 3')
+    s.rect(-x0, -z0, -x1, -z1, fill='none', stroke='#ffc21a', sw=2, dash='6 3')
+# stack columns (full height) break the dock-to-dock line over the vat; crates and goo barrels break the ring's diagonals
+rrect(-13, -2.5, -12, -1.5, 'wall'); rrect(-4, -21.5, -3, -20.5, 'wall')
+rrect(-9, -16, -7, -14.5, 'low'); rrect(5, -10.5, 7, -9, 'low'); rrect(-20, -16, -18.5, -14.5, 'low'); rrect(-6, 15, -4, 16.5, 'low')
+# pickups: Scatter on the vat floor, Rail / Orb on the rims, Marksman on the galleries, Arc on the factory floor
+s.pick(0, 0, 'scatter'); s.pick(4, -6.75, 'rail'); s.pick(-4, 6.75, 'orb')
+rpick(-12, -18, 'marks'); rpick(-9, 9, 'arc'); rpick(-21, 17, 'hp'); rpick(-23, 0, 'gren')
+for x, z in ((-23, -6), (-23, 6), (-21, 0), (-22, 17), (-22, 21), (-14, 21), (-21, -21), (-10, -21)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 3.6, 'Goo vat', 10); s.callout(-6, -8.6, 'North rim', 9, '#160c24'); s.callout(6, 9.4, 'South rim', 9, '#160c24')
+s.callout(-22, -12.8, 'Orange dock', 10, EMBER); s.callout(22, 13.6, 'Blue dock', 10, TIDE)
+s.callout(-12, -19.6, 'Pipe gallery', 9); s.callout(12, 20.2, 'Pipe gallery', 9)
+s.callout(0, -14.2, 'Conveyor', 9, '#ffc21a'); s.callout(0, 15, 'Conveyor', 9, '#ffc21a')
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'orb', 'marks', 'arc', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and the Orange dock (Ember) becomes the Blue dock (Tide).',
+    'Quake idea: the Goo Room is one multi-floor room (vat floor -2.5 m, factory floor, rims 3 m) with the conveyor looping round it.',
+    'The Scatter sits on the vat floor. Every 50 s a klaxon honks and goo floods the vat for 12 s: it slows you and burns shield, then health.',
+    'Spring pads on the vat floor throw you up onto the rims (Rail north, Orb south). You fly in full view of both docks.',
+    'The conveyor (yellow outlines) carries you clockwise: fast with it, slow against it.',
+    'Each dock has three ways in: two front ramps and the pipe gallery. The stack columns break the dock-to-dock line.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-whirligig.svg')
+print('whirligig ok')

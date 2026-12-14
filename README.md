@@ -67,6 +67,15 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.16: Whirligig Works (Factory Pomo / Wacky Pomo map, greybox)
+The tenth map, at step 2: a cartoon gadget factory from 1991. Pick **Whirligig Works** in the map menu, or open `?map=whirligig`. 4v4, 50 x 46 m.
+- The Goo Room is the multi-floor centre room: the mixing vat floor (-2.5 m), the factory floor, and two rim catwalks (3 m) along the vat. A ramp climbs out of each side of the vat, and spring pads on the vat floor throw you up onto the rims.
+- Point-symmetric: turn it 180 degrees and the Orange dock (Ember) becomes the Blue dock (Tide). Each dock has three ways in: two front ramps and its pipe gallery, which bridges onto the near rim.
+- **Fill cycle:** every 50 s of match time a klaxon honks for 3 s, then lime goo floods the vat for 12 s. Goo slows you to about half pace and burns 32 per second, shield first, then health (`look.goo` in `src/world.js`). The Scatter (taking turns with the Cleaver) waits on the vat floor. Bots climb out when the klaxon goes and avoid the vat until it drains.
+- **Conveyor loop:** a belt runs all the way round the Goo Room, clockwise from above. It always runs: with it you move about half again faster, against it you crawl. Lanes can now carry a `speed` (`look.lanes.speed`).
+- Moving parts: greybox cogs turn on the outer walls and the hypno wheel over the vat spins up when the goo comes in. They have no collision; the dressing pass replaces them.
+- Rail (or Swarm) on the north rim, Orb (or Comet) on the south rim, Marksman/Saucer on the pipe galleries, Arc/Chill on the factory floor, grenades on the docks.
+
 ## v0.15: Gunmetal (Metalheart map, greybox)
 The ninth map, at step 2: the inside of a broadcast server, 2001. Pick **Gunmetal** in the map menu, or open `?map=gunmetal`. Small and vertical on purpose: it plays at any player count.
 - Four floors round the core shaft: the shaft floor (-3 m), the ground ring, galleries and bridges (3 m), upper decks and high bridges (6 m). The spiral climbs ground to gallery to the far upper deck, and a high bridge brings you back across.
