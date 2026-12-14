@@ -55,7 +55,8 @@ export const WEAPONS = {
   },
   pistol: {
     feel: { kick: 2.5, kickYaw: 0.4, recover: 11, vmKick: 0.07, vmRot: 0.32, fov: 1, shake: 0.01, flash: [0xfff0b0, 0.36], rumble: [0.5, 0.6, 80], muzzle: -0.23 },
-    id: 'pistol', name: 'Mag Pistol', mode: 'semi', cooldown: 0.3, damage: 15, headMult: 3.3,
+    // v0.14: cooldown 0.3 -> 0.2 so it keeps up with a quick trigger finger (a perfect 6-shot kill is 1.0 s, was 1.5 s).
+    id: 'pistol', name: 'Mag Pistol', mode: 'semi', cooldown: 0.2, damage: 15, headMult: 3.3,
     spread: 0.008, mag: 12, reserve: 48, reload: 1.4, zoom: 2, auto: false, priority: 2,
     botRange: [3, 32], sound: 'pistol', tracer: 0xffe9b0,
   },
@@ -114,11 +115,14 @@ export const WEAPONS = {
   },
   // v0.13: three more. GUESS: all numbers, tune by feel.
   // Saucer Launcher (field): little flying-saucer discs that ricochet off walls, so you can bank shots round corners.
-  // A disc that has bounced can hit you too. Three hits drop a full-shield player.
+  // v0.14 rework: the discs are spinning blades, so they bleed through shields. Two hits kill a full-shield player
+  // (58 takes the shield to 12, the next pops it and the 46 left over takes all 45 health). Before, 40 damage with no
+  // bleed wasted the overflow and took FOUR hits. Discs fly faster with a wider hit, so they're easier to land; a disc
+  // that bounces back into you does half damage. Slower cycle (0.5 s) keeps the 2-hit kill fair.
   saucer: {
-    feel: { kick: 2.2, kickYaw: 0.5, recover: 9, vmKick: 0.07, vmRot: 0.15, fov: 1, shake: 0.01, flash: [0xffa040, 0.35], rumble: [0.4, 0.5, 90], muzzle: -0.43 },
-    id: 'saucer', name: 'Saucer Launcher', mode: 'semi', projectile: 'saucer', cooldown: 0.36, damage: 0,
-    discSpeed: 26, discLife: 2.4, discBounces: 2, discDamage: 40, discRadius: 0.22,
+    feel: { kick: 2.6, kickYaw: 0.5, recover: 9, vmKick: 0.08, vmRot: 0.15, fov: 1.5, shake: 0.015, flash: [0xffa040, 0.4], rumble: [0.5, 0.5, 100], muzzle: -0.43 },
+    id: 'saucer', name: 'Saucer Launcher', mode: 'semi', projectile: 'saucer', cooldown: 0.5, damage: 0,
+    discSpeed: 34, discLife: 2.0, discBounces: 2, discDamage: 58, discRadius: 0.3, selfMult: 0.5,
     spread: 0, mag: 6, reserve: 18, reload: 2.0, zoom: 0, auto: true, priority: 3,
     botRange: [4, 26], sound: 'saucer', tracer: 0xffa040,
   },
