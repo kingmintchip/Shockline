@@ -622,6 +622,10 @@ function updateWeapon(e, dt) {
   const def = w.def;
   e.fireCooldown -= dt; e.meleeCooldown -= dt; e.grenadeCooldown -= dt;
   const firePressed = inp.fire && !e.prevFire; e.prevFire = inp.fire;
+  // Semi-auto click buffer: a click up to 0.15 s before the gun is ready still fires the moment it is,
+  // so fast clicking on the pistol isn't eaten by the cooldown.
+  if (firePressed) e.fireQueuedAt = G.time;
+  const sinceClick = G.time - (e.fireQueuedAt ?? -9), fireQueued = firePressed || (sinceClick >= 0 && sinceClick < 0.15);
   if (def.projectile === 'swarm') updateLock(e, def, dt); else if (e.lockTarget) { e.lockT = 0; e.lockTarget = null; }
   if (carrying(e)) { // Live Wire carrier: no guns or grenades, fire swings the core
     e.reloading = false; e.burstLeft = 0; e.spin = 0;
@@ -651,7 +655,8 @@ function updateWeapon(e, dt) {
     if (inp.grenade && e.grenades > 0 && e.grenadeCooldown <= 0) throwGrenade(e);
     return;
   }
-  if (inp.fire && e.fireCooldown <= 0 && !e.reloading && e.burstLeft === 0 && (def.auto || firePressed)) {
+  if ((def.auto ? inp.fire : fireQueued) && e.fireCooldown <= 0 && !e.reloading && e.burstLeft === 0) {
+    e.fireQueuedAt = -9;
     if (w.mag <= 0) {
       if (w.reserve > 0) startReload(e);
       else if (firePressed && e === G.player) sfx.play('empty', 0.6);
@@ -1005,7 +1010,7 @@ function updateDiscs(dt) {
     k.mesh.position.copy(k.pos); k.mesh.rotation.y += dt * 25;
     if (hitEnt) {
       sparks(k.pos, hitEnt.shield > 0 ? 0x8ff8ff : 0xff5050, 6);
-      applyDamage(hitEnt, d.discDamage, { attacker: k.owner, weapon: d.name });
+      applyDamage(hitEnt, d.discDamage * (hitEnt === k.owner ? d.selfMult ?? 1 : 1), { attacker: k.owner, bleed: true, weapon: d.name });
       const push = tA.copy(k.vel).setY(0).normalize().multiplyScalar(2.5); hitEnt.vel.x += push.x; hitEnt.vel.z += push.z;
       emit({ e: 'snd', s: 'discHit', p: v3a(k.pos), id: -1 }); sfx.play('discHit', volAt(k.pos));
       done = true;

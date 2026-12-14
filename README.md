@@ -195,8 +195,14 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 - A pad that takes turns waits as long as its slowest weapon (60 s for the Scatter/Cleaver pads, up from 45 s). GUESS: tune with play and the QA bots' pickup counts.
 
 ## v0.13: Saucer Launcher, Chill Ray and Swarm Pod
-- **Saucer Launcher** (field weapon). A ceramic launcher with a clear drum of stacked saucers on top and a flat slot muzzle. It fires little flying-saucer discs that ricochet off walls twice, so you can bank shots round corners. Three hits drop a full-shield player. A disc that has bounced can hit you too.
+- **Saucer Launcher** (field weapon). A ceramic launcher with a clear drum of stacked saucers on top and a flat slot muzzle. It fires little flying-saucer discs that ricochet off walls twice, so you can bank shots round corners. A disc that has bounced can hit you too. (Reworked in v0.14.)
 - **Chill Ray** (field weapon). A 1950s bulb-and-fins ray gun with a coolant canister. A short (15 m) icy beam with light damage, but every hit chills: the target slows by up to 55% while you hold it on them and thaws a moment after. Frost creeps in round the edges of a chilled player's screen. Party clients get their chill from the host.
 - **Swarm Pod** (power weapon). A boxy 4-tube pod with a radar dish. Hold the crosshair on an enemy and the ring closes in, then turns red with a lock tone (0.7 s). The next volley of four mini-rockets curves after them at a fixed turn rate, so hard strafing or ducking into cover beats it. Without a lock the rockets fly straight. Bots wait for their lock.
 - **Pickups:** field pads now take turns too: the Chill Ray alternates with the Arc and the Saucer Launcher with the Marksman, starting with the new gun. The Swarm Pod joins the Rail pads (Relay: the Solar pit with the Scatter; Spindle: the atrium with the Orb and Comet). All three are in the Grab Bag pool. Layouts are `PADS` in `src/world.js`.
 - Testing shortcut: `?give=saucer,swarm` or `?give=chill,pistol`. Models are in `art/blender/scripts/build_weapons.py`.
+
+## v0.14: Saucer Launcher rework, faster Mag Pistol
+- **Saucer Launcher** now hits like it looks. The discs are spinning blades, so they cut through shields (bleed): **two hits kill** a full-shield player. Before, 40 damage with no bleed wasted the overflow when a shield popped, so it really took four hits, not the three the notes claimed. Discs also fly faster (34 m/s, was 26) with a wider hit, so they're easier to land. A disc that bounces back into you does half damage. It cycles a little slower (0.5 s, was 0.36) to keep the two-hit kill fair.
+- **Mag Pistol** fires faster: 0.2 s between shots, was 0.3 (a perfect six-shot kill now takes 1.0 s, was 1.5 s).
+- **Click buffer** for every semi-auto gun: a click up to 0.15 s before the gun is ready fires the moment it is, so fast clicking isn't eaten by the cooldown.
+- In 2-minute bot matches on Relay with everyone holding the gun, the Saucer Launcher went from 19 shots per kill to 11 (41 kills to 59), and bots fire the pistol about 30% more often.
