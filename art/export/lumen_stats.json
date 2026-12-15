@@ -1,0 +1,47 @@
+{
+  "size_m": [
+    64.0,
+    40.0
+  ],
+  "tris": {
+    "Floor-col": 100,
+    "Pit-col": 12,
+    "Ramps-col": 108,
+    "Walls-col": 284,
+    "Decks-col": 24,
+    "Catwalks-col": 144,
+    "CatwalkPosts-col": 912,
+    "Rails": 384,
+    "TeamTrim": 24,
+    "PickupPads": 144,
+    "Lifts": 80,
+    "DomePosts-col": 48,
+    "DomePosts": 128,
+    "Dome": 1470,
+    "PitRim": 48,
+    "Cornice": 432,
+    "Pods": 240,
+    "Reading": 424,
+    "Globes": 1328,
+    "Cases": 308,
+    "Planters": 768,
+    "Volcano": 262,
+    "DeckIcons": 1572,
+    "Banners": 144,
+    "Greenhouse": 480,
+    "Dino": 1040,
+    "BookTower": 240
+  },
+  "markers": {
+    "Pickup_Scatter": 1,
+    "Pickup_Rail": 1,
+    "JumpPad": 1,
+    "Pickup_Marksman": 2,
+    "Pickup_Arc": 2,
+    "Pickup_Health": 4,
+    "Pickup_Grenades": 2,
+    "Spawn_Ember": 8,
+    "Spawn_Tide": 8
+  },
+  "notes": []
+}

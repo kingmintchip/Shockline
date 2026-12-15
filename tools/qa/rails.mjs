@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { RAILING } = await import(pathToFileURL(path.join(root, 'src/config.js')).href);
 const TOL = 0.04;
-const MAPS = ['relay', 'spindle', 'cistern', 'confetti', 'halcyon', 'starlite', 'coralline', 'kosmograd', 'gunmetal', 'whirligig'];
+const MAPS = ['relay', 'spindle', 'cistern', 'confetti', 'halcyon', 'starlite', 'coralline', 'kosmograd', 'gunmetal', 'whirligig', 'lumen'];
 const maps = process.argv.slice(2).length ? process.argv.slice(2) : MAPS;
 
 // ---- minimal GLB reader: node names, TRS/matrix transforms, POSITION accessors
