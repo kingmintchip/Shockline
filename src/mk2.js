@@ -120,8 +120,11 @@ export function spacemanModel(opts = {}) {
     const L1 = E.distanceTo(S), L2 = Wr.distanceTo(E);
     const fore = new THREE.Group(); fore.position.set(0, -L1, 0); arm.add(fore);
     const q1 = new THREE.Quaternion().setFromUnitVectors(Wr.clone().sub(E).normalize(), _down);
-    addParts(fore, [...(parts[`forearm.${s}`] || []), ...(parts[`hand.${s}`] || [])], E, mats, q1);
-    arm.userData = { fore, L1, L2, side };
+    addParts(fore, parts[`forearm.${s}`] || [], E, mats, q1);
+    // the glove gets its own group at the wrist, so Big Hands can scale it from there
+    const hand = new THREE.Group(); hand.position.set(0, -L2, 0); fore.add(hand);
+    addParts(hand, parts[`hand.${s}`] || [], Wr, mats, q1);
+    arm.userData = { fore, hand, L1, L2, side };
   }
 
   const gunHold = new THREE.Group(); gunHold.position.copy(P('weapon_hold')).sub(P('hips')); gunHold.scale.setScalar(0.93); torso.add(gunHold);
@@ -149,7 +152,22 @@ export function spacemanModel(opts = {}) {
     if (mats.M_Visor) mats.M_Visor.emissive.setHex(broken ? BROKEN : SHIELD);
     packs.forEach((m, i) => { m.emissive.setHex(col); m.emissiveIntensity = broken ? I : (frac > i / 3 + 0.01 ? I : 0); });
   };
-  g.userData = { legL: legs[0], legR: legs[1], torso, head, gunHold, shell, arms, setShield };
+  g.userData = { legL: legs[0], legR: legs[1], torso, head, gunHold, shell, arms, hands: arms.map((a) => a.userData.hand), setShield };
+  return g;
+}
+
+// One glove on its own, centred on the wrist with the fingers pointing down -y (side 'L' or 'R'). Big Hands puts a
+// pair of these in first person.
+export function gloveModel(side = 'R', team = 0x2f7fd6) {
+  const { parts, pos } = body();
+  const mats = {}, g = new THREE.Group();
+  const E = pos[`forearm.${side}`], Wr = pos[`hand.${side}`];
+  const q = new THREE.Quaternion().setFromUnitVectors(Wr.clone().sub(E).normalize(), _down);
+  addParts(g, parts[`hand.${side}`] || [], Wr, mats, q);
+  // a team-coloured cuff band, so a giant fist in first person reads as a glove and not a dark blob
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.016, 8, 20), new THREE.MeshStandardMaterial({ color: team, roughness: 0.5 }));
+  cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.012; g.add(cuff);
+  g.traverse((o) => { o.castShadow = false; });
   return g;
 }
 

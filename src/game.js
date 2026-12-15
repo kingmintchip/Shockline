@@ -1,10 +1,11 @@
 // SHOCKLINE (working title) - web feel-test.
 import * as THREE from '../vendor/three.module.js';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX } from './config.js';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX, FUNHOUSE, FUN_KEYS } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
-import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from './mk2.js';
+import { spacemanModel, gunModel as gunModelMk2, grenadeModel, gloveModel, HELMETS, TEAMS } from './mk2.js';
+import { FUN, setFun, parseFun, funString, funNames, headHit, reach, poseFun, resetFun, popHead, stepHead, removeHead, initConfetti, confettiBurst, updateConfetti, clearConfetti } from './funhouse.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
 import { startExplode, startMelt, stepDeathFx, endDeathFx } from './deathfx.js';
@@ -28,6 +29,7 @@ if (params.has('seed')) {
   Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const WEAPONS_RULE = params.get('weapons'), GAME_RULE = params.get('game'), GRAVITY_RULE = params.get('gravity'); // ?game=hill|wire&gravity=low
+const FUN_RULE = params.get('fun'); // ?fun=bighead,bighands,bobble,confetti turns on Funhouse toggles (any mix)
  // ?weapons=grabbag forces Grab Bag (QA and testing)
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
@@ -39,7 +41,7 @@ const INTERP = 0.1;        // clients draw other players this many seconds in th
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fill: true, map: 'relay' };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fun: '', fill: true, map: 'relay' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -388,9 +390,10 @@ function moveTowards(cur, target, maxDelta) {
 function rayEntity(origin, dir, e, out) {
   ray.origin.copy(origin); ray.direction.copy(dir);
   let best = Infinity, head = false;
-  const hc = tE.set(e.pos.x, e.pos.y + e.height - 0.2, e.pos.z);
+  const [hy, hr] = headHit(e.height); // Big Head and Bobblehead grow it
+  const hc = tE.set(e.pos.x, e.pos.y + hy, e.pos.z);
   const sph = rayEntity.sph || (rayEntity.sph = new THREE.Sphere());
-  sph.center.copy(hc); sph.radius = 0.24;
+  sph.center.copy(hc); sph.radius = hr;
   if (ray.intersectSphere(sph, out)) { best = out.distanceTo(origin); head = true; }
   const box = rayEntity.box || (rayEntity.box = new THREE.Box3());
   box.min.set(e.pos.x - 0.38, e.pos.y, e.pos.z - 0.38); box.max.set(e.pos.x + 0.38, e.pos.y + e.height - 0.38, e.pos.z + 0.38);
@@ -725,7 +728,8 @@ function melee(e) {
 }
 function meleeStrike(e) {
   const eye = e.eyePos(tA), aim = e.aimDir(tB);
-  let best = null, bd = T.lungeRange;
+  const R = reach(); // Big Hands
+  let best = null, bd = T.lungeRange * R.lunge;
   for (const o of G.entities) {
     if (!foes(e, o) || !o.alive) continue;
     const c = tC.set(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z);
@@ -737,7 +741,7 @@ function meleeStrike(e) {
     best = o; bd = d;
   }
   if (!best) return;
-  if (bd > T.meleeRange) { e.lungeT = 0.22; e.lungeTarget = best; if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 6; } if (e.remote) emit({ e: 'lunge', to: e.id }); }
+  if (bd > T.meleeRange * R.reach) { e.lungeT = 0.22; e.lungeTarget = best; if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 6; } if (e.remote) emit({ e: 'lunge', to: e.id }); }
   else meleeHit(e, best);
 }
 
@@ -751,8 +755,8 @@ function meleeHit(e, o) {
   const swing = carrying(e);
   if (swing) { const a = e.eyePos(new V3()).addScaledVector(e.aimDir(new V3()), 0.6).setY(e.eyeY() - 0.25), b = new V3(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z); zapFx(a, b, e === G.player, o === G.player); emit({ e: 'zap', a: v3a(a), b: v3a(b), id: e.id, v: o.id }); }
   applyDamage(o, swing ? MODES.wire.swingDamage : T.meleeDamage, { attacker: e, bleed: true, instakill: behind, weapon: swing ? 'Live Wire' : behind ? 'Melee (from behind)' : 'Melee' });
-  const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5);
-  o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2);
+  const shove = reach().push, push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5 * shove);
+  o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2 * shove);
 }
 // Ion Cleaver. The lock: the nearest foe inside lungeRange, close to the crosshair and in sight.
 // The same test turns the crosshair red, so what you see is what the slash will do.
@@ -1343,10 +1347,13 @@ function applyRules(r) {
   G.game = MODES[r.game] ? r.game : 'slayer';
   G.grabBag = r.weapons === 'grabbag';
   G.lowOrbit = r.gravity === 'low';
+  G.fun = funString(parseFun(r.fun)); setFun(G.fun);
 }
-const rulesMsg = () => ({ mode: G.mode, gm: G.game, gb: G.grabBag ? 1 : 0, lo: G.lowOrbit ? 1 : 0 });
-const modeName = (mode, game, gb, lo) => [gb && GRAB_BAG.name, lo && LOW_ORBIT.name].filter(Boolean).join(' ') + (gb || lo ? ' ' : '') + modeTitle(game || 'slayer', mode === 'team');
-const curModeName = () => modeName(G.mode, G.game, G.grabBag, G.lowOrbit);
+const rulesMsg = () => ({ mode: G.mode, gm: G.game, gb: G.grabBag ? 1 : 0, lo: G.lowOrbit ? 1 : 0, fn: G.fun || undefined });
+// Funhouse toggles go on the end: "Grab Bag Free-for-all + Big Head + Confetti Kills"
+const modeName = (mode, game, gb, lo, fun) => [gb && GRAB_BAG.name, lo && LOW_ORBIT.name].filter(Boolean).join(' ') + (gb || lo ? ' ' : '') + modeTitle(game || 'slayer', mode === 'team')
+  + funNames(fun).map((n) => ` + ${n}`).join('');
+const curModeName = () => modeName(G.mode, G.game, G.grabBag, G.lowOrbit, G.fun);
 const pointsOf = (e) => (G.game === 'slayer' ? e.kills : Math.floor(e.score));
 function spawnEntity(e) {
   const s = pickSpawn(e);
@@ -1383,7 +1390,7 @@ function updateEntity(e, dt) {
         if (d3 < B.hitRange * 0.75) bladeHit(e, t);
         else { e.vel.set((d.x / d3) * B.lungeSpeed, (d.y / d3) * B.lungeSpeed + 1.5, (d.z / d3) * B.lungeSpeed); }
         if (e.lungeT <= 0) e.lungeBlade = false;
-      } else if (dist < T.meleeRange * 0.8) meleeHit(e, t);
+      } else if (dist < T.meleeRange * reach().reach * 0.8) meleeHit(e, t);
       else { e.vel.x = (d.x / dist) * 13; e.vel.z = (d.z / dist) * 13; }
     }
     crouchStep(e, inp);
@@ -1451,6 +1458,7 @@ function padStep(e) {
 // ---------------------------------------------------------------- bots
 // The bot brain lives in bots.js.
 initBots({ G, settings, world: () => world, foes, blankInput, scene });
+initConfetti(scene);
 initModes({ G, scene, world: () => world, foes, dropPos, teamColors: TEAM_COLORS, announce: (text) => { emit({ e: 'ann', t: text }); if (!G.cosmetic) centerMsg(text); } });
 
 // ---------------------------------------------------------------- input
@@ -1800,6 +1808,27 @@ function updateViewModel(dt) {
     -0.48 + G.vmKick + M[2] + pump * 0.05);
   vmRoot.rotation.set(G.vmRot + reloadDip * 0.6 + M[3] + pump * 0.15, M[4] + pump * 0.1, reloadDip * 0.3 + M[5] + pump * 0.35);
   vmRoot.visible = p.alive && !G.zoomed;
+  updateGloves(M);
+}
+// Big Hands in first person: a giant glove on the grip and one under the barrel. On a melee the off hand throws a punch.
+let vmGloves = null;
+const GLOVE_AT = { // [right x, y, z, left x, y, z] in gun space; the default fits the rifles
+  _: [0.1, -0.09, 0.06, -0.12, -0.08, -0.24],
+  pistol: [0.1, -0.1, 0.08, -0.1, -0.12, 0.02], blade: [0.1, -0.09, 0.04, null], core: [0.1, -0.1, 0.06, null],
+};
+function updateGloves(M) {
+  if (!FUN.bighands) { if (vmGloves) vmGloves.forEach((g) => (g.visible = false)); return; }
+  if (!vmGloves || vmGloves.color !== G.player.color) { // in your own colours
+    if (vmGloves) vmGloves.forEach((g) => vmRoot.remove(g));
+    vmGloves = ['R', 'L'].map((side) => { const g = new THREE.Group(); g.add(gloveModel(side, G.player.color)); vmRoot.add(g); return g; });
+    vmGloves.color = G.player.color;
+  }
+  const at = GLOVE_AT[vmGunId] || GLOVE_AT._, k = FUNHOUSE.bighands.scale * 0.6;
+  const punch = Math.sin(Math.PI * clamp(G.meleeT / 0.3, 0, 1));
+  const [R, L] = vmGloves;
+  R.visible = true; R.scale.setScalar(k); R.position.set(at[0], at[1], at[2]); R.rotation.set(-1.1, 0.4, 0.5);
+  L.visible = at[3] !== null;
+  if (L.visible) { L.scale.setScalar(k); L.position.set(at[3] - punch * 0.08, at[4] + punch * 0.06, at[5] - punch * 0.35); L.rotation.set(-1.4 - punch * 0.3, 0, -0.5 + punch * 0.5); }
 }
 
 // Ion Cleaver swing, first person. Slashes alternate forehand and backhand. Every slash cocks the blade
@@ -1847,10 +1876,12 @@ function updateMeshes(dt) {
       if (e.rag && e.rag.kk !== kk && kk && kk.time >= e.deathTime - 0.1 && G.time - e.deathTime < 0.5) { endDeath(e); }
       if (!e.rag) e.rag = beginRagdoll(e);
       else if (e.rag.kind === 'rag') stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
-      else stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      else if (e.rag.kind !== 'confetti') stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      if (e.rag.head && stepHead(e.rag.head, world, T.gravity * orbit(), dt)) sfx.play('boing', e === G.focus ? 0.7 : volAt(e.rag.head.obj.position) * 0.8);
       const show = G.time - e.deathTime < T.respawnTime - 0.3;
-      m.visible = show && e.rag.kind !== 'explode';
+      m.visible = show && e.rag.kind !== 'explode' && e.rag.kind !== 'confetti';
       if (e.rag.kind === 'explode') for (const p of e.rag.pieces) p.obj.visible = show;
+      if (e.rag.head) e.rag.head.obj.visible = show;
       continue;
     }
     if (e.rag) endDeath(e);
@@ -1875,6 +1906,7 @@ function updateMeshes(dt) {
     const sw = holdId === 'blade' ? G.time - (e.swingAt || -9) : 9;
     if (sw < BLADE_END) { bladePose(sw, e.swingSide || 1, tPose); u.torso.rotation.y = tPose[4] * 0.55; u.torso.rotation.z = tPose[5] * 0.12; u.gunHold.rotation.x = tPose[3] * 0.8; }
     else if (u.torso.rotation.y !== 0) { u.torso.rotation.y = 0; u.torso.rotation.z = 0; u.gunHold.rotation.x = 0; }
+    poseFun(e, u, dt); // Funhouse: head and glove sizes, the bobblehead spring
   }
 }
 
@@ -1895,16 +1927,34 @@ function beginRagdoll(e) {
   const vel = e.vel.clone();
   if (vel.lengthSq() > 900) vel.setLength(30);
   let rd;
-  if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
+  if (FUN.confetti) rd = confettiDeath(e, m, vel, kick); // Funhouse: confetti beats the ragdoll and the special deaths
+  else if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
   else if (fresh?.fx === 'm') rd = meltDeath(e, m);
   else { rd = startRagdoll(m, vel, pushes); rd.kind = 'rag'; }
+  // Bobblehead: the head springs off. An explosion already throws it, so give that one an extra hop instead.
+  if (FUN.bobble) {
+    if (rd.kind === 'explode') rd.pieces[1].vel.y += FUNHOUSE.bobble.pop * 0.6;
+    else rd.head = popHead(m, scene, vel, kick?.dir);
+    sfx.play('boing', e === G.focus ? 1 : volAt(e.pos));
+  }
   rd.kk = kk;
   return rd;
 }
 function endDeath(e) {
-  if (e.rag.kind !== 'rag') endDeathFx(e.rag, e.mesh);
-  restorePose(e.mesh);
+  if (e.rag.kind !== 'rag' && e.rag.kind !== 'confetti') endDeathFx(e.rag, e.mesh);
+  if (e.rag.head) removeHead(e.rag.head);
+  restorePose(e.mesh); resetFun(e, e.mesh.userData);
   e.rag = null;
+}
+// Confetti Kills: the suit pops like a pinata. The body is hidden until the respawn; the death cam watches the spot.
+function confettiDeath(e, m, vel, kick) {
+  const c = new V3(e.pos.x, e.pos.y + 0.95, e.pos.z);
+  confettiBurst(c, kick?.dir, vel);
+  sfx.play('partyHorn', e === G.focus ? 1 : volAt(e.pos));
+  boomLight.position.copy(c); boomLight.color.setHex(0xffe14a); boomLight.intensity = Math.max(boomLight.intensity, 14);
+  burst(c.x, c.y, c.z, 0xffffff, 10, 4);
+  m.visible = false;
+  return { kind: 'confetti', center: c };
 }
 const dripMat = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 const smokeMat = new THREE.MeshBasicMaterial({ color: 0x2a2624, transparent: true, opacity: 0.45, depthWrite: false });
@@ -1978,7 +2028,7 @@ function clearMatch() {
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.discs = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0; G.bladeT = 9; G.bladeHold = 0; G.bladeFreeze = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
-  clearObjective();
+  clearObjective(); clearConfetti();
 }
 function makeEntity(spec) {
   const e = new Entity(spec.n, spec.c, !!spec.b, spec.h || 'slot');
@@ -1995,8 +2045,8 @@ function beginPlay() {
 
 function startMatch() { // solo against bots
   loadMap(settings.map);
-  clearMatch(); // URL rules (?mode=team&game=hill&weapons=grabbag&gravity=low) win over the menu, for QA and testing
-  applyRules({ mode: params.get('mode') || settings.mode, game: GAME_RULE || settings.game, weapons: WEAPONS_RULE || settings.weapons, gravity: GRAVITY_RULE || settings.gravity });
+  clearMatch(); // URL rules (?mode=team&game=hill&weapons=grabbag&gravity=low&fun=bighead) win over the menu, for QA and testing
+  applyRules({ mode: params.get('mode') || settings.mode, game: GAME_RULE || settings.game, weapons: WEAPONS_RULE || settings.weapons, gravity: GRAVITY_RULE || settings.gravity, fun: FUN_RULE ?? settings.fun });
   const team = G.mode === 'team';
   const player = new Entity('You', team ? TEAM_COLORS[0] : PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
@@ -2044,7 +2094,7 @@ function showResults(r) {
   else title = r.rows[0].id === meId ? 'You win' : `${esc(r.rows[0].n)} wins`;
   const sw = (c) => `<span class="swatch" style="background:#${c.toString(16).padStart(6, '0')}"></span>`;
   const obj = r.gm && r.gm !== 'slayer';
-  const score = `<div class="subtitle">${modeName(r.mode, r.gm, r.gb, r.lo)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
+  const score = `<div class="subtitle">${modeName(r.mode, r.gm, r.gb, r.lo, r.fn)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
   let actions = '<button id="again">Play again</button>';
   if (isHost()) actions = '<button id="again">Back to lobby</button>';
   else if (isClient()) actions = '<div class="subtitle">Waiting for the host to start the next match</div><button id="leave2" class="secondary">Leave party</button>';
@@ -2096,7 +2146,7 @@ function renderLobby() {
       ${team ? `<span class="swatch" style="background:#${TEAM_COLORS[p.team].toString(16)}"></span>` : ''}${esc(p.name)}${p.id === 0 ? ' <i>host</i>' : ''}
       <span class="ping">${p.id === 0 ? '' : p.ping ? `${p.ping} ms` : ''}</span></div>`;
   const mapName = LEVELS[host ? settings.map : L.map]?.title || 'Relay';
-  $('lb-players').innerHTML = `<h3>${(() => { const r = host ? settings : L; return modeName(r.mode, r.game, r.weapons === 'grabbag', r.gravity === 'low'); })()} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
+  $('lb-players').innerHTML = `<h3>${(() => { const r = host ? settings : L; return modeName(r.mode, r.game, r.weapons === 'grabbag', r.gravity === 'low', r.fun); })()} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
     + (bots ? `<div class="lb-row bots">+ ${bots} bot${bots > 1 ? 's' : ''} to fill</div>` : '')
     + (host && team ? '<div class="lb-hint">Click a player to switch teams</div>' : '');
   if (host && team) for (const el of $('lb-players').querySelectorAll('.lb-row[data-id]')) {
@@ -2106,7 +2156,7 @@ function renderLobby() {
 const myId = () => (isHost() ? 0 : G.net?.myId);
 function broadcastLobby() {
   if (!isHost()) return;
-  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, game: settings.game, gravity: settings.gravity, weapons: settings.weapons, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
+  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, game: settings.game, gravity: settings.gravity, weapons: settings.weapons, fun: settings.fun, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
 }
 function smallerTeam(list) { const n = [0, 0]; for (const p of list) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
 function uniqueName(name) {
@@ -2283,7 +2333,7 @@ function joinParty(code) {
 }
 function clientOnMessage(msg) {
   switch (msg.ty) {
-    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, game: msg.game, gravity: msg.gravity, weapons: msg.weapons, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
+    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, game: msg.game, gravity: msg.gravity, weapons: msg.weapons, fun: msg.fun || '', fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
     case 'full': leaveParty('That party is full (8 players).'); break;
     case 'start': clientStart(msg); break;
     case 'roster': syncRoster(msg.roster); break;
@@ -2295,7 +2345,7 @@ function clientOnMessage(msg) {
 }
 function clientStart(msg) {
   loadMap(msg.map || 'relay'); // the host's arena, so pickups and spawns line up
-  clearMatch(); applyRules({ mode: msg.mode, game: msg.gm, weapons: msg.gb ? 'grabbag' : 'standard', gravity: msg.lo ? 'low' : 'normal' });
+  clearMatch(); applyRules({ mode: msg.mode, game: msg.gm, weapons: msg.gb ? 'grabbag' : 'standard', gravity: msg.lo ? 'low' : 'normal', fun: msg.fn });
   const n = G.net; n.myId = msg.you; n.pending = []; n.snaps = []; n.off = null; n.latest = -1;
   syncRoster(msg.roster);
   spawnMapPickups();
@@ -2525,6 +2575,21 @@ for (const [key, name] of [['mode', 'mode'], ['game', 'game'], ['weapons', 'weap
   $(`opt-${name}`).addEventListener('input', () => { $(`lb-${name}`).value = settings[key]; });
   $(`lb-${name}`).addEventListener('input', () => { $(`opt-${name}`).value = settings[key]; });
 }
+// Funhouse toggles: a checkbox each, in the menu (solo) and the lobby (party host), both writing settings.fun.
+function buildFunRow(id) {
+  const row = $(id);
+  row.innerHTML = FUN_KEYS.map((k) => `<label><input type="checkbox" data-fun="${k}">${FUNHOUSE[k].name}</label>`).join('');
+  row.addEventListener('input', () => {
+    settings.fun = funString(new Set([...row.querySelectorAll('input:checked')].map((el) => el.dataset.fun)));
+    saveSettings(); showFun();
+    if (id === 'lb-fun') { broadcastLobby(); renderLobby(); }
+  });
+}
+function showFun() {
+  const on = parseFun(settings.fun);
+  for (const el of document.querySelectorAll('.fun-row input')) el.checked = on.has(el.dataset.fun);
+}
+buildFunRow('opt-fun'); buildFunRow('lb-fun'); showFun();
 bindSetting('lb-diff', 'difficulty', (v) => v);
 bindSetting('opt-map', 'map', (v) => v);
 bindSetting('lb-map', 'map', (v) => v);
@@ -2615,7 +2680,7 @@ function frame(now) {
   if (G.hitStop > 0 && !G.net) { /* solo freeze-frame */ }
   else if (live && isClient()) clientUpdate(dt);
   else if (live) update(dt);
-  updateFx(dt);
+  updateFx(dt); updateConfetti(dt, world, T.gravity * orbit());
   if (G.focus && G.state !== 'lobby') {
     updateMeshes(dt); updateObjectiveVisuals(dt, G.focus); updateCamera(dt); updateViewModel(dt); updateHud();
   } else { // menu backdrop: slow orbit
@@ -2638,5 +2703,5 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   renderer.clear(); renderer.render(scene, camera);
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
-if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
+if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) { updateFx(1 / 60); updateConfetti(1 / 60, world, T.gravity * orbit()); } } }; }
 window.__dbg = { hitscan: (...a) => hitscan(...a), kill: (...a) => killEntity(...a), DEATH_FX, get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers

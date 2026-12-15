@@ -12,6 +12,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_PROFILES, DEFAULT_PROFILE, MODES } from './config.js';
 import { objectiveGoal, atObjective, carrying, O as OBJ } from './modes.js';
+import { headHit, reach } from './funhouse.js';
 
 // Holding the Live Wire, a bot fights like it has a club: close in and swing (game.js turns fire into a swing).
 const CORE_DEF = { id: 'core', name: 'Live Wire', botRange: [0, 2.5], mode: 'semi', auto: true, zoom: 0, cooldown: MODES.wire.swingCooldown, priority: 0, mag: 1 };
@@ -250,7 +251,7 @@ function fight(b, t, D, m, P, eye, dt) {
     const lead = D.lead * D.perceive; // better players partly make up for their own reaction lag
     _aim.set(_p.x + _v.x * lead, _p.y, _p.z + _v.z * lead);
   }
-  _aim.y += b.aimHead && t.shield <= 0 ? h - 0.2 : h * 0.62;
+  _aim.y += b.aimHead && t.shield <= 0 ? headHit(h)[0] : h * 0.62; // headHit: Big Head moves the head up
   m.aimPoint.copy(_aim);
 
   const dx = _aim.x - eye.x, dy = _aim.y - eye.y, dz = _aim.z - eye.z, hd = Math.hypot(dx, dz), dist = Math.hypot(hd, dy);
@@ -316,7 +317,7 @@ function fight(b, t, D, m, P, eye, dt) {
     } else if (def.auto) inp.fire = true;
     else if (g.time >= b.nextSemi) { inp.fire = true; b.nextSemi = g.time + def.cooldown + rand(0, D.semiDelay); }
   }
-  if (dist < T.meleeRange + 0.5) inp.melee = true;
+  if (dist < T.meleeRange * reach().reach + 0.5) inp.melee = true; // Big Hands reach further
   if (b.grenades > 0 && dist > 8 && dist < 24 && g.time > b.nextGrenade) {
     if (Math.random() < D.grenadeChance * (0.6 + P.aggression * 0.8)) inp.grenade = true;
     b.nextGrenade = g.time + rand(4, 8);
