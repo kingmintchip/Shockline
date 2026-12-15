@@ -4,8 +4,9 @@
 //   node tools/qa/run.mjs --seeds 4 --seconds 600 the nightly run
 //   node tools/qa/run.mjs --only spindle:ffa:3    replay one match exactly (same seed, same result)
 //
-// Modes: ffa or team, plus any rules joined with +: hill, wire (objective modes), grabbag (random guns), low (Low Orbit).
-//   e.g. --modes ffa,team,ffa+hill,team+wire,ffa+grabbag+low
+// Modes: ffa or team, plus any rules joined with +: hill, wire (objective modes), grabbag (random guns), low (Low Orbit),
+// and Funhouse toggles bighead, bighands, bobble, confetti.
+//   e.g. --modes ffa,team,ffa+hill,team+wire,ffa+grabbag+low,ffa+bighead+confetti
 // Options: --maps relay,spindle  --modes ffa,team  --seeds N  --seed-start N  --seconds S  --out dir  --fail-on-crash
 // Writes <out>/report.json, <out>/report.md and <out>/shots/*.jpg. Needs Playwright (`npm i playwright`).
 import http from 'node:http';
@@ -63,6 +64,8 @@ const modeQuery = (m) => {
     else if (x === 'grabbag') q.push('weapons=grabbag');
     else if (x === 'low') q.push('gravity=low');
   }
+  const fun = parts.filter((x) => ['bighead', 'bighands', 'bobble', 'confetti'].includes(x)); // Funhouse toggles
+  if (fun.length) q.push(`fun=${fun.join(',')}`);
   return q.join('&');
 };
 for (const r of runs) {

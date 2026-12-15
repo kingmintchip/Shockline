@@ -44,7 +44,7 @@ export function startExplode(mesh, scene, vel, push, blasts, hooks) {
   };
   // each body group becomes its own chunk (only its own meshes: the head, arms and gun are separate groups)
   const groups = [[u.torso, 0.3], [u.head, 0.22], [u.legL, 0.18], [u.legR, 0.18]];
-  for (const arm of u.arms) groups.push([arm, 0.12], [arm.userData.fore, 0.12]);
+  for (const arm of u.arms) { groups.push([arm, 0.12], [arm.userData.fore, 0.12]); if (arm.userData.hand) groups.push([arm.userData.hand, 0.1]); }
   for (const [g, r] of groups) {
     const piece = new THREE.Group();
     for (const c of g.children) if (c.isMesh) piece.add(c.clone());
