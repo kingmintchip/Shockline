@@ -73,6 +73,7 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Cartoon ink:** every prop gets a navy outline (an inverted hull, `World.addOutline`, `look.outline` in `src/world.js`). The cogs are now painted in the board's primaries with cream hubs and spokes, and the hypno wheel hangs from the gantry.
 - **Ambience** `amb_whirligig`: a stamping press on a swung beat, conveyor rollers and motor hum, spring boings, goo burps from the vat and a two-tone PA chime.
 - Map menu labels no longer say "(greybox)" for maps that have been dressed.
+- **Psychedelic goo** (player feedback): the vat's goo is now opaque, dense wavy stripes in red, yellow, sky blue, cream and black that swirl as you watch, with a rainbow sheen at grazing angles and twinkling glitter (`World.gooMaterial`). Pink glow instead of lime.
 
 ## v0.18: Lumen Academy (Utopian Scholastic map)
 Map 12, greybox plus dressing (step 3): a 1997 edutainment magnet school. Pick **Lumen Academy** in the map menu, or open `?map=lumen`. 4v4, 64 x 40 m.

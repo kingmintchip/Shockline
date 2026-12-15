@@ -527,16 +527,17 @@ export class World {
   gooDanger() { return !!this.look.goo && (this.klaxonAt(this.clock) || this.gooLevel(this.clock) !== null); }
   addGoo(G) {
     const [x0, y0, z0] = G.min, [x1, , z1] = G.max, w = x1 - x0, d = z1 - z0;
-    const mat = new THREE.MeshStandardMaterial({ color: 0x9ee04a, emissive: 0x6fbf1a, emissiveIntensity: 0.9, roughness: 0.25, transparent: true, opacity: 0.88 });
+    const mat = this.gooMaterial();
     const goo = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 1, d - 0.02), mat); goo.visible = false; this.root.add(goo);
-    const glow = new THREE.PointLight(0x9eff4a, 0, 18, 1.4); glow.position.set((x0 + x1) / 2, y0 + 1, (z0 + z1) / 2); this.root.add(glow);
+    const glow = new THREE.PointLight(0xff7ac8, 0, 18, 1.4); glow.position.set((x0 + x1) / 2, y0 + 1, (z0 + z1) / 2); this.root.add(glow);
     // bubbles that pop up through the surface while it is flooded
     const n = 60, P = new Float32Array(n * 3), seed = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random()]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-    const bub = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8ffc0, size: 0.35, transparent: true, opacity: 0.9 }));
+    const bub = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, transparent: true, opacity: 0.9 }));
     bub.frustumCulled = false; this.root.add(bub);
     this.fx.push((t) => {
       const h = this.gooLevel(this.clock);
+      mat.uniforms.t.value = t;
       goo.visible = bub.visible = h !== null; glow.intensity = h === null ? 0 : 40;
       if (h === null) return;
       const th = Math.max(0.05, h - y0); goo.scale.y = th; goo.position.set((x0 + x1) / 2, y0 + th / 2, (z0 + z1) / 2);
@@ -547,6 +548,62 @@ export class World {
       g.attributes.position.needsUpdate = true;
     });
   }
+  // The goo: opaque and loud on purpose, so nobody mistakes it for water. Dense wavy bands in red, yellow, sky blue,
+  // cream and black (90s magic-picture-poster style), warped so they swirl and slide over time, with a rainbow sheen
+  // that shifts with the view angle and a field of twinkling glitter on top. World-space coords, so the box's scale
+  // as it fills doesn't stretch the pattern. Unlit (it glows), with fog.
+  gooMaterial() {
+    return new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, fog: true,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 } }]),
+      vertexShader: `varying vec3 vW; varying vec3 vN;
+        #include <common>
+        #include <fog_pars_vertex>
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+          vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `uniform float t; varying vec3 vW; varying vec3 vN;
+        #include <common>
+        #include <fog_pars_fragment>
+        float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec3 band(float x) {   // red, yellow, sky, cream, black, red, navy, yellow: hard-edged stripes
+          float i = floor(fract(x) * 8.0);
+          if (i < 1.0) return vec3(0.92, 0.12, 0.10); if (i < 2.0) return vec3(1.0, 0.82, 0.10);
+          if (i < 3.0) return vec3(0.45, 0.80, 0.98); if (i < 4.0) return vec3(1.0, 0.95, 0.85);
+          if (i < 5.0) return vec3(0.04, 0.03, 0.06); if (i < 6.0) return vec3(0.95, 0.30, 0.15);
+          if (i < 7.0) return vec3(0.10, 0.20, 0.55); return vec3(1.0, 0.70, 0.05);
+        }
+        void main() {
+          // top uses x/z, the walls use their own along-wall axis and height
+          vec2 p = abs(vN.y) > 0.5 ? vW.xz : vec2(abs(vN.x) > 0.5 ? vW.z : vW.x, vW.y * 2.0);
+          p *= 0.55;
+          // domain warp: tall chevron lobes that bulge and drift, like the bands are being stirred
+          float s = sin(p.y * 1.3 + t * 0.6) * 1.1 + sin(p.y * 2.9 - t * 0.9 + p.x * 0.7) * 0.45;
+          float lobe = abs(fract(p.x * 0.35 + 0.5 * sin(t * 0.15)) - 0.5) * 4.0;   // mirrored columns
+          float v = lobe + s * 0.6 + sin(length(p - vec2(sin(t * 0.3) * 3.0, 0.0)) * 1.7 - t * 1.4) * 0.35;
+          vec3 c = band(v * 1.4 - t * 0.25);
+          // stripes look printed: a fine dither of neighbouring band colour at the edges
+          float n = h21(floor(vW.xz * 40.0) + floor(t * 8.0));
+          c = mix(c, band(v * 1.4 - t * 0.25 + 0.06), step(0.82, n) * 0.6);
+          // iridescent sheen: hue rotates with the viewing angle
+          vec3 V = normalize(cameraPosition - vW);
+          float f = pow(1.0 - abs(dot(V, normalize(vN))), 2.0);
+          vec3 iri = 0.5 + 0.5 * cos(6.2832 * (f * 1.5 + t * 0.1 + vec3(0.0, 0.33, 0.67)));
+          c = mix(c, iri, 0.1 + 0.3 * f);
+          // glitter: one sparkle per cell, each twinkling at its own pace
+          vec2 g = vW.xz * 9.0 + vW.y * 3.0; vec2 cell = floor(g); float r = h21(cell);
+          float tw = pow(max(0.0, sin(t * (2.0 + r * 5.0) + r * 40.0)), 12.0);
+          float d = length(fract(g) - 0.5 - (vec2(h21(cell + 7.1), h21(cell + 3.3)) - 0.5) * 0.6);
+          c += vec3(1.0, 0.95, 1.0) * tw * smoothstep(0.12, 0.0, d) * step(0.55, r) * 1.6;
+          gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);   // the palette is sRGB; the renderer converts back
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`,
+    });
+  }
+
   // Greybox stand-ins for the factory's moving parts: flat cogs turning on the outer walls and the hypno wheel over the
   // vat, which spins up while the goo is in.
   addCogs() {
