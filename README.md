@@ -67,6 +67,13 @@ Both new maps now wear their mood boards. Same layouts and collision as the grey
 - **Current tubes** are sea-glass tubes with bubbles streaming up them, and rippling caustic light moves over every surface.
 - New `googie` and `nouveau` texture sets in `make_textures.py`, `dress_googie` / `dress_nouveau` in `build_map.py`, `World.animate()` for per-frame map effects, a per-map `env` reflection strength, and `amb_starlite` / `amb_coralline` ambience loops.
 
+## v0.18: Whirligig Works dressed (step 3, synthesis)
+- **Textures** (`wacky` theme in `make_textures.py`, render just this set with `python3 make_textures.py wacky`): putty factory floor with a blueprint grid, corrugated walls in loud red, yellow and blue panels under a navy blueprint band of cogs, spirals and dimension lines, a cream cornice with red dentils, polka checker-plate catwalks, yellow ramps with navy treads, mint riveted vat walls with lime goo stains, roller-door docks ("DOCK 1" orange, "DOCK 2" blue), yellow gizmo crates with violet spirals, signal-red steel.
+- **Props** (`dress_wacky` in `build_map.py`): striped postmodern stack columns (red with a violet cone, blue with a red ball), two giant smokestacks outside the walls, a yellow truss gantry carrying the hypno wheel, team-colour pediment gables with porthole windows on the docks, fat wiggly pink and yellow pipes along the long walls, hazard-striped vat lip, pink goo spouts, red spring rings on the jump pads, rubber belts on the conveyor, crates and lime goo barrels, and sawtooth-roof sheds with skylights beyond the walls. About 20k triangles.
+- **Cartoon ink:** every prop gets a navy outline (an inverted hull, `World.addOutline`, `look.outline` in `src/world.js`). The cogs are now painted in the board's primaries with cream hubs and spokes, and the hypno wheel hangs from the gantry.
+- **Ambience** `amb_whirligig`: a stamping press on a swung beat, conveyor rollers and motor hum, spring boings, goo burps from the vat and a two-tone PA chime.
+- Map menu labels no longer say "(greybox)" for maps that have been dressed.
+
 ## v0.18: Lumen Academy (Utopian Scholastic map)
 Map 12, greybox plus dressing (step 3): a 1997 edutainment magnet school. Pick **Lumen Academy** in the map menu, or open `?map=lumen`. 4v4, 64 x 40 m.
 - **Mirror symmetric**, our first map laid out for CTF: flip it left to right and the Science wing (Ember) becomes the Library wing (Tide). Each flag deck (3 m) has three ways in: two front ramps and a catwalk from the Hall of Maps. There is no CTF mode yet, so for now it plays Slayer, Hill Hop and Live Wire.

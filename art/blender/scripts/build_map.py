@@ -71,7 +71,7 @@ MAPS = {
     # galleries. Stack columns (pillars) run full height. pad_rise: the vat-floor spring pads throw you up onto the rims.
     "whirligig": {"title": "Whirligig Works", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "wall": 9.0, "pillar": 9.0},
                   "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
-                  "pad_rise": True},
+                  "pad_rise": True, "dress": "wacky"},
     # Utopian Scholastic school: the Time Capsule pit (2.5 m) under a floating 6 m observatory, a 3 m balcony ring, the
     # Hall of Maps (3 m) and two 3 m flag decks. The orrery planets that orbit the rotunda are moving boxes in world.js.
     # pit_first: a pickup drawn in the pit sits in the pit even though the observatory hangs over it.
@@ -223,10 +223,10 @@ def box_uvs(ob):
                 me.materials.append(metal)
             p.material_index = list(me.materials).index(metal)
     floor = bpy.data.materials.get("M_Grey_Floor")
-    if THEME in ("googie", "cosmo", "scholastic") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
+    if THEME in ("googie", "cosmo", "scholastic", "wacky") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
         for p in me.polygons:
             mat = me.materials[p.material_index] if me.materials else None
-            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide", "M_Schol_DeckTide") and p.normal.z > 0.5:
+            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide", "M_Schol_DeckTide", "M_Wacky_DeckTide") and p.normal.z > 0.5:
                 if floor.name not in me.materials:
                     me.materials.append(floor)
                 p.material_index = list(me.materials).index(floor)
@@ -985,6 +985,7 @@ KIT = CFG.get("kit")
 # Synthesis on the greybox: the collision stays boxes; props are concrete, bronze and mustard steel, with snow on top.
 COSMO = CFG.get("dress") == "cosmo"
 METAL = CFG.get("dress") == "metalheart"
+WACKY = CFG.get("dress") == "wacky"
 SCHOL = CFG.get("dress") == "scholastic"
 
 
@@ -1393,6 +1394,143 @@ def dress_metal(lv, mat, covers, pillars, catwalks, uppers, pits, pads):
                 chain(lv, "Fans", chrome, [bl(x + 0.05 * fx, y, 7.2), bl(x + 0.05 * fx, y + dx, 7.2 + dz)], 0.06)
 
 
+# ------------------------------------------------------------------ Wacky Pomo dressing (Whirligig Works)
+# Factory Pomo pushed cartoonish: industrial parts dressed as postmodern architecture (smokestacks as giant striped
+# columns with cone and ball capitals, pediment gables on the docks), fat friendly pipes, sawtooth sheds in flat
+# primaries beyond the walls. Collision stays the greybox boxes. The game adds the moving parts (goo, conveyor belts,
+# cogs, the hypno wheel) and the navy cartoon outlines.
+def wmat(name, color, rough=0.45, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Wacky_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def stack_column(lv, x, y, r, h, band_m, cap_m, cream, navy, yel, cone):
+    """A smokestack dressed as a pomo column: navy plinth, cream shaft with coloured bands, yellow ring capital, a
+    cone or a ball on top."""
+    lv.lathe("StackColumns", navy, [(0, 0), (r * 1.3, 0), (r * 1.3, 0.45), (r * 1.05, 0.55), (0, 0.55)], bl(x, y, 0), n=20)
+    lv.lathe("StackColumns", cream, [(0, 0.5), (r, 0.5), (r, h), (0, h)], bl(x, y, 0), n=20)
+    k = 0
+    z = 1.4
+    while z + 0.6 < h - 0.6:
+        lv.lathe("StackColumns", band_m, [(0, z), (r * 1.03, z), (r * 1.03, z + 0.6), (0, z + 0.6)], bl(x, y, 0), n=20)
+        z += 1.5; k += 1
+    hring(lv, "StackColumns", yel, x, y, h, r * 1.15, r * 0.22, 24, sides=6)
+    lv.lathe("StackColumns", navy, [(0, h), (r * 1.25, h), (r * 1.25, h + 0.18), (0, h + 0.18)], bl(x, y, 0), n=20)
+    if cone:
+        lv.lathe("StackColumns", cap_m, [(0, 0), (r * 1.25, 0), (0, r * 3.2)], bl(x, y, h + 0.18), n=20)
+    else:
+        lv.lathe("StackColumns", cap_m, sphere_prof(r * 1.1, 0, 8), bl(x, y, h + 0.18), n=20)
+
+
+def dress_wacky(lv, mat, covers, pillars, catwalks, decks, pits, pads):
+    navy, cream = wmat("Navy", 0x1B2340, 0.5), wmat("Cream", 0xFFF6DC, 0.5)
+    red, yel, blue = wmat("Red", 0xE8452C, 0.35), wmat("Yellow", 0xFFD23F, 0.35), wmat("Blue", 0x2E6BE6, 0.35)
+    orange, violet, pink = wmat("Orange", 0xF26B21, 0.35), wmat("Violet", 0x9B5DE5, 0.35), wmat("Pink", 0xFF7FB0, 0.35)
+    lime = wmat("Goo", 0x9EE04A, 0.2, emissive=0.6)
+    rubber, glass = wmat("Belt", 0x3A3F55, 0.8), wmat("Skylight", 0xE6F4FF, 0.15, emissive=0.35)
+    cx, cy = W / 2, D / 2
+    # ---- stack columns (the full-height pillars): red bands and cones on the Ember half, blue bands and balls on Tide's
+    for r in pillars:
+        west = r.cx < cx
+        stack_column(lv, r.cx, r.cy, min(r.w, r.h) / 2, H["pillar"], red if west else blue, violet if west else red,
+                     cream, navy, yel, cone=west)
+    # ---- the two giant smokestacks behind the docks: the map's skyline landmarks, seen from everywhere
+    for x, y, west in ((-7.0, cy - 7, True), (W + 7.0, cy + 7, False)):
+        stack_column(lv, x, y, 1.8, 24.0, red if west else blue, violet if west else red, cream, navy, yel, cone=west)
+    # ---- covers: gizmo crates (the textured cover boxes) and pairs of goo barrels, alternating
+    for i, (r, on) in enumerate(covers):
+        h = H["cover"]
+        if i % 2 == 0:
+            rbox1(lv, "Crates", mat["cover"], r.cx, r.cy, on, r.w, r.h, h, 0.05)
+            # a small crate on top, turned, for the toy-box silhouette (off the collision, so purely visual)
+            lv.slab("Crates", mat["cover"], r.cx - 0.35, r.cy - 0.35, r.cx + 0.35, r.cy + 0.35, on + h, on + h + 0.7)
+        else:
+            along_x = r.w >= r.h
+            rr = min(r.w, r.h) / 2 * 0.92
+            for k in (-1, 1):
+                x = r.cx + (k * r.w / 4 if along_x else 0); y = r.cy + (0 if along_x else k * r.h / 4)
+                lv.lathe("Barrels", lime, [(0, 0), (rr, 0), (rr * 1.05, h * 0.5), (rr, h), (0, h)], bl(x, y, on), n=16)
+                for z in (0.15, h * 0.5, h - 0.15):
+                    hring(lv, "Barrels", navy, x, y, on + z, rr * 1.04, 0.04, 16, sides=4)
+                lv.lathe("Barrels", lime, sphere_prof(0.16, 0, 4), bl(x + rr * 0.7, y, on + h - 0.05), n=8)   # a goo blob
+    # ---- the vat: a hazard lip round the edge, fat pink feed pipes, a spout on the walls that have no ramp
+    for p in pits:
+        seg = 0.6
+        for (x0, y0, x1, y1, along) in ((p.x0, p.y0 - 0.3, p.x1, p.y0, True), (p.x0, p.y1, p.x1, p.y1 + 0.3, True),
+                                       (p.x0 - 0.3, p.y0, p.x0, p.y1, False), (p.x1, p.y0, p.x1 + 0.3, p.y1, False)):
+            L_ = (x1 - x0) if along else (y1 - y0)
+            for k in range(int(L_ / seg)):
+                a = k * seg
+                m = yel if k % 2 == 0 else navy
+                if along:
+                    lv.slab("VatLip", m, x0 + a, y0, min(x1, x0 + a + seg), y1, -0.03, 0.012)
+                else:
+                    lv.slab("VatLip", m, x0, y0 + a, x1, min(y1, y0 + a + seg), -0.03, 0.012)
+        for sx in (-1, 1):   # spouts: a pipe mouth in each side wall of the vat, just under the floor
+            x = p.x0 + 0.02 if sx < 0 else p.x1 - 0.02
+            y = p.cy - 2.5 * sx
+            disc(lv, "Spouts", navy, x, y, -1.1, 0.55, -sx, 0, n=16, th=0.05)
+            vring(lv, "Spouts", pink, x - 0.04 * sx, y, -1.1, 0.5, 0.1, -sx, 0, n=16, sides=6)
+    # ---- the hypno wheel's gantry: a yellow truss over the vat on two navy posts outside the walls (the game hangs
+    # and spins the wheel from it)
+    top = 14.5
+    for y in (-1.2, D + 1.2):
+        chain(lv, "WheelGantry", navy, [bl(cx, y, 0), bl(cx, y, top)], 0.35)
+    chain(lv, "WheelGantry", yel, [bl(cx, -1.2, top), bl(cx, D + 1.2, top)], 0.32)
+    for k in range(12):
+        y0_ = -1.2 + (D + 2.4) * k / 12; y1_ = -1.2 + (D + 2.4) * (k + 1) / 12
+        chain(lv, "WheelGantry", yel, [bl(cx, y0_, top - (0 if k % 2 else 1.0)), bl(cx, y1_, top - (1.0 if k % 2 else 0))], 0.1)
+    chain(lv, "WheelGantry", yel, [bl(cx, -1.2, top - 1.0), bl(cx, D + 1.2, top - 1.0)], 0.12)
+    # ---- docks: a pediment gable on the back of each, team colour with a navy coping and a cream porthole
+    for d in decks:
+        west = d.cx < cx
+        m = orange if west else blue
+        bx0, bx1 = (d.x0, d.x0 + 0.6) if west else (d.x1 - 0.6, d.x1)
+        mid, peak, z0 = d.cy, H["deck"] + 5.0, H["deck"]
+        lv.slab("Pediments", m, bx0, d.y0, bx1, mid, z0, peak, (z0, z0, peak, peak))
+        lv.slab("Pediments", m, bx0, mid, bx1, d.y1, z0, peak, (peak, peak, z0, z0))
+        for (ya, yb, za, zb) in ((d.y0, mid, z0, peak), (mid, d.y1, peak, z0)):
+            chain(lv, "Pediments", navy, [bl((bx0 + bx1) / 2, ya, za + 0.15), bl((bx0 + bx1) / 2, yb, zb + 0.15)], 0.22)
+        fx = 1 if west else -1
+        px = bx1 + 0.02 if west else bx0 - 0.02
+        disc(lv, "Pediments", cream, px, mid, z0 + 2.2, 1.3, fx, 0, n=24, th=0.04)
+        vring(lv, "Pediments", navy, px, mid, z0 + 2.2, 1.35, 0.14, fx, 0, n=24, sides=6)
+        front = d.x1 if west else d.x0
+        lv.slab("DockTrim", navy, front - 0.12, d.y0, front + 0.12, d.y1, H["deck"] - 0.1, H["deck"] + 0.02)
+    # ---- pipes: fat friendly pipes along the outer walls over the pipe galleries, with wiggles and elbows
+    for y, side in ((0.35, 1), (D - 0.35, -1)):
+        for z, m, off in ((5.2, pink, 0.0), (6.3, yel, 0.5)):
+            pts = []
+            for k in range(41):
+                x = 1.0 + (W - 2.0) * k / 40
+                wig = 0.45 * math.sin(k * 0.9 + off * 3) if 12 < k < 28 else 0.0
+                pts.append(bl(x, y + side * 0.05, z + wig))
+            chain(lv, "Pipes", m, pts, 0.26)
+        for x in (6.0, 18.0, 32.0, 44.0):   # navy brackets holding them to the wall
+            lv.slab("Pipes", navy, x - 0.1, min(y, y - side * 0.4), x + 0.1, max(y, y + side * 0.4), 4.7, 6.8)
+    # ---- the conveyor belt: dark rubber laid flush on the lane boxes (the game moves chevrons over it)
+    belts = ((-16, -13.5, 14, -11.5), (14, -13.5, 16, 11.5), (-14, 11.5, 16, 13.5), (-16, -11.5, -14, 13.5))
+    for x0, y0, x1, y1 in belts:
+        lv.slab("Conveyor", rubber, x0 + cx, y0 + cy, x1 + cx, y1 + cy, 0.0, 0.012)
+    # ---- spring pads: a red coil collar round each
+    for (x, y, z) in pads:
+        for k in range(3):
+            hring(lv, "Springs", red, x, y, z + 0.06 + k * 0.08, 1.0, 0.05, 20, sides=4)
+    # ---- the skyline: sawtooth sheds in flat primaries beyond the north and south walls, skylights on the steep faces
+    cols = (red, yel, blue, violet, orange)
+    for side, (ya, yb) in ((1, (-16.0, -1.5)), (-1, (D + 1.5, D + 16.0))):
+        for k in range(12):
+            x0 = -8.0 + k * 5.5; x1 = x0 + 5.5
+            lo, hi = 10.0, 13.5
+            m = cols[(k + (0 if side > 0 else 2)) % len(cols)]
+            if side > 0:
+                lv.slab("Sheds", m, x0, ya, x1, yb, 0, hi, (lo, hi, hi, lo))
+                lv.slab("Sheds", glass, x1 - 0.12, ya, x1, yb, lo, hi)
+            else:
+                lv.slab("Sheds", m, x0, ya, x1, yb, 0, hi, (hi, lo, lo, hi))
+                lv.slab("Sheds", glass, x0, ya, x0 + 0.12, yb, lo, hi)
+            lv.slab("Sheds", navy, x0, ya, x1, yb, 9.2, 9.6)
+
+
 def kmat(name, color, rough=0.5, metal=0.0, emissive=0.0, alpha=1.0):
     return L.material(f"M_Kit_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
 
@@ -1675,6 +1813,9 @@ def main():
     if COSMO:                                   # Tide's Orbit lab gets the teal orbit mural
         mat["deckb"] = m("M_Cosmo_DeckTide", 0xD9CFB8, rough=0.7)
         TEX_OF["M_Cosmo_DeckTide"] = "deckb"
+    if WACKY:                                   # Tide's dock gets the blue corrugated front
+        mat["deckb"] = m("M_Wacky_DeckTide", 0xD9CFB8, rough=0.5)
+        TEX_OF["M_Wacky_DeckTide"] = "deckb"
     if SCHOL:                                   # Tide's Library deck panel and the Library wing's bookcase walls
         mat["deckb"] = m("M_Schol_DeckTide", 0xD9CFB8, rough=0.3)
         TEX_OF["M_Schol_DeckTide"] = "deckb"
@@ -1768,7 +1909,7 @@ def main():
             lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
                     H["deck"] - 0.25, H["deck"] - 0.01)
             continue
-        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO or SCHOL) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO or SCHOL or WACKY) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
             lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -1918,7 +2059,7 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
-        if GOOGIE or NOUVEAU or COSMO or METAL or SCHOL:   # dressed as cars, booths, pumps, shells, dishes, benches, cages, desks
+        if GOOGIE or NOUVEAU or COSMO or METAL or SCHOL or WACKY:   # dressed as cars, booths, pumps, shells, dishes, benches, cages, desks
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
             d_covers.append((r, on))
             continue
@@ -1947,9 +2088,9 @@ def main():
                 lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, 0, H["pillar"], visual=False)
                 y2k_lamps.append(r)
             continue
-        if (GOOGIE or NOUVEAU or COSMO or METAL) and not full:   # pillars: columns, pylons, signs, statues, racks
+        if (GOOGIE or NOUVEAU or COSMO or METAL or WACKY) and not full:   # pillars: columns, pylons, signs, statues, racks
             base = H["pit"] if GOOGIE and r.contains(W / 2, D / 2) else 0
-            if COSMO or METAL:
+            if COSMO or METAL or WACKY:
                 base = surface_height(rects, r.cx, r.cy, ("pit", "ground")) or 0.0
             lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, base, H["pillar"], visual=False)
             d_pillars.append(r)
@@ -2055,6 +2196,8 @@ def main():
         dress_cosmo(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("deck"), by("pit"), d_pads)
     if METAL:
         dress_metal(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("pit"), d_pads)
+    if WACKY:
+        dress_wacky(lv, mat, d_covers, d_pillars, by("catwalk"), by("deck"), by("pit"), d_pads)
     if SCHOL:
         dress_scholastic(lv, mat, d_covers, by("upper"), by("deck"), by("pit"), by("wall"))
     for k, zname in CFG.get("zones", {}).items():

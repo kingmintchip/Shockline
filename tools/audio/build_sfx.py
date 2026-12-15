@@ -502,6 +502,50 @@ def amb_gunmetal(dur=24):
             (events(dur, 0.05, ring), 0.6, 0))
     return finish(loopify(filt(y, 'lowpass', 7000)), peak=0.5)
 
+def amb_whirligig(dur=24):
+    """Whirligig Works: a cartoon gadget factory on first shift. A stamping press keeps a swung beat (period divides the
+    looped length, so the beat survives the crossfade), conveyor rollers rattle under a motor hum, springs boing, goo
+    burps from the vat and a two-tone PA chime sounds once a loop."""
+    n = int(dur * SR); tt = np.arange(n) / SR
+    P = (dur - 2) / 8   # 2.75 s: eight bars in the 22 s loop that loopify leaves
+    hum = mono(np.sin(2 * np.pi * 98 * tt) + 0.4 * np.sin(2 * np.pi * 196 * tt)) * 0.03 * lfo(n, 0.2, 0.2)[:, None]
+    roll = filt(rng.standard_normal((n, 2)), 'bandpass', [500, 3000]) * (0.55 + 0.45 * np.sin(2 * np.pi * 9 * tt))[:, None] ** 2
+    roll *= (0.6 + 0.4 * smooth_noise(n, 0.2))[:, None] * 0.035
+    def stamp(big):
+        d = 0.9; t_ = np.arange(int(d * SR)) / SR
+        f = 55 + 70 * np.exp(-t_ / 0.03)
+        thud = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t_ / 0.12)
+        clank = sum(np.sin(2 * np.pi * fr * t_) * np.exp(-t_ / dk) for fr, dk in ((410, 0.25), (1130, 0.12), (1876, 0.08)))
+        hiss = filt(rng.standard_normal(len(t_)), 'highpass', 3000) * np.exp(-((t_ - 0.12) / 0.08) ** 2) * 0.25
+        return verb(mono(thud * (1.0 if big else 0.55) + clank * (0.12 if big else 0.07) + hiss), ROOM_L, 1.3)
+    beat = np.zeros((n, 2))
+    for k in range(int(dur / P) + 2):
+        for off, big in ((0.0, True), (P * 0.58, False), (P * 0.75, False)):
+            a = int((k * P + off) * SR)
+            if a >= n: continue
+            s_ = stamp(big); b = min(n, a + len(s_)); beat[a:b] += s_[: b - a]
+    def boing():
+        d = 0.7; t_ = np.arange(int(d * SR)) / SR; f0 = rng.uniform(220, 380)
+        f = f0 * (1 + 0.35 * np.sin(2 * np.pi * 11 * t_) * np.exp(-t_ / 0.25))
+        return verb(mono(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t_ / 0.22)), ROOM_L, 1.0) * 0.12
+    def burp():
+        parts = []
+        for j in range(rng.integers(2, 5)):
+            d = 0.12; t_ = np.arange(int(d * SR)) / SR; f = rng.uniform(70, 120) * (1 + 1.5 * t_ / d)
+            parts.append((mono(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * t_ / d) ** 2), 1.0, j * rng.uniform(0.07, 0.15)))
+        return filt(mix(*parts), 'lowpass', 900) * 0.35
+    def chime():
+        out = []
+        for j, fr in enumerate((784, 659.3)):
+            d = 1.6; t_ = np.arange(int(d * SR)) / SR
+            bell = sum(a * np.sin(2 * np.pi * fr * m * t_) * np.exp(-t_ / (0.9 / m)) for m, a in ((1, 1), (2.0, 0.3), (3.0, 0.12)))
+            out.append((verb(mono(bell), ROOM_L, 1.6), 1.0, j * 0.55))
+        return mix(*out) * 0.07
+    pa = np.zeros((n, 2)); c = chime(); a = int(9.5 * SR); pa[a:a + len(c)] += c[: n - a]
+    y = mix((hum, 1.0, 0), (roll, 1.0, 0), (beat, 0.09, 0), (events(dur, 0.25, boing), 0.5, 0),
+            (events(dur, 0.35, burp), 0.5, 0), (pa, 1.0, 0))
+    return finish(loopify(filt(y, 'lowpass', 8000)), peak=0.5)
+
 def amb_lumen(dur=24):
     """Lumen Academy: a sunlit 1997 magnet school rotunda. Airy stone hall, the orrery's gears ticking, a soft synth-pad
     "discovery" chime, a calm PA voice in made-up syllables, distant page turns and the greenhouse fountain."""
@@ -539,7 +583,8 @@ def amb_lumen(dur=24):
 
 AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
             'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline,
-            'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal, 'amb_lumen': amb_lumen}
+            'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal, 'amb_lumen': amb_lumen,
+            'amb_whirligig': amb_whirligig}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):
