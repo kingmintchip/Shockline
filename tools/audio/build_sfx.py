@@ -502,9 +502,44 @@ def amb_gunmetal(dur=24):
             (events(dur, 0.05, ring), 0.6, 0))
     return finish(loopify(filt(y, 'lowpass', 7000)), peak=0.5)
 
+def amb_lumen(dur=24):
+    """Lumen Academy: a sunlit 1997 magnet school rotunda. Airy stone hall, the orrery's gears ticking, a soft synth-pad
+    "discovery" chime, a calm PA voice in made-up syllables, distant page turns and the greenhouse fountain."""
+    n = int(dur * SR)
+    air = filt(rng.standard_normal((n, 2)), 'lowpass', 320) * 0.06 + hum(dur, 120, [(1, 0.15), (2, 0.05)], 0.008)
+    water = filt(rng.standard_normal((n, 2)), 'bandpass', [900, 4200]) * (0.6 + 0.4 * smooth_noise(n, 3.0)[:, None]) * 0.018
+    def tick():   # brass gear escapement: a short metallic tick, sometimes a tock
+        d = 0.06; t = np.arange(int(d * SR)) / SR; f = rng.choice([2400, 1800])
+        s_ = np.sin(2 * np.pi * f * t) * np.exp(-t / 0.008) + 0.4 * np.sin(2 * np.pi * f * 1.51 * t) * np.exp(-t / 0.005)
+        return verb(mono(s_), ROOM_L, 2.2) * 0.05
+    ticks = np.zeros((n, 2))
+    period = int(SR * 0.75)
+    for a in range(int(2.5 * SR), n - int(3 * SR), period):
+        s_ = tick(); ticks[a:a + len(s_)] += s_
+    def chime():  # the "discovery" swell: a warm major-ninth pad blooming and fading, with a glassy bell on top
+        d = 4.0; m = int(d * SR)
+        p_ = pad(d, [261.6, 329.6, 392.0, 587.3], 1800) * (np.sin(np.pi * np.arange(m) / m) ** 2)[:, None]
+        t = np.arange(m) / SR
+        bell = np.sin(2 * np.pi * 1567.98 * t + 1.2 * np.exp(-t / 0.3) * np.sin(2 * np.pi * 3136 * t)) * np.exp(-t / 0.8)
+        return verb(p_ * 0.8 + mono(bell) * 0.08, ROOM_L, 2.0) * 0.35
+    def pa():     # calm narrator over the hall speakers: warm made-up syllables, band-limited, long tail
+        parts = []
+        for j in range(rng.integers(4, 8)):
+            d = rng.uniform(0.14, 0.32); t_ = np.arange(int(d * SR)) / SR; f = rng.uniform(105, 135)
+            v = (np.sin(2 * np.pi * f * t_) + 0.5 * np.sin(2 * np.pi * f * 2 * t_) + 0.3 * np.sin(2 * np.pi * f * 3.02 * t_)) * np.sin(np.pi * t_ / d)
+            parts.append((mono(v), 0.25, j * rng.uniform(0.24, 0.36)))
+        return verb(filt(mix(*parts), 'bandpass', [350, 3000]), ROOM_L, 3.0) * 0.14
+    def page():   # a page turning somewhere in the library
+        d = 0.35; t_ = np.arange(int(d * SR)) / SR
+        s_ = rng.standard_normal(len(t_)) * np.sin(np.pi * t_ / d) ** 3
+        return verb(filt(mono(s_), 'bandpass', [1500, 7000]), ROOM_L, 0.8) * 0.06
+    y = mix((air, 1.0, 0), (water, 1.0, 0), (ticks, 1.0, 0), (events(dur, 0.06, chime), 0.6, 0),
+            (events(dur, 0.05, pa), 0.6, 0), (events(dur, 0.25, page), 0.6, 0))
+    return finish(loopify(filt(y, 'lowpass', 7000)), peak=0.5)
+
 AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
             'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline,
-            'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal}
+            'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal, 'amb_lumen': amb_lumen}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):

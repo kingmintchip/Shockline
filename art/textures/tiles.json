@@ -8,7 +8,8 @@
   "starlite": "googie",
   "coralline": "nouveau",
   "kosmograd": "cosmo",
-  "gunmetal": "metalheart"
+  "gunmetal": "metalheart",
+  "lumen": "scholastic"
  },
  "tile": {
   "ultra": {
@@ -399,6 +400,56 @@
    "ceiling": [
     4,
     4
+   ]
+  },
+  "scholastic": {
+   "floor": [
+    4,
+    4
+   ],
+   "wall": [
+    9,
+    9
+   ],
+   "ramp": [
+    2.5,
+    2.5
+   ],
+   "catwalk": [
+    3,
+    3
+   ],
+   "deck": [
+    6,
+    3
+   ],
+   "bunker": [
+    2,
+    2
+   ],
+   "cover": [
+    1.5,
+    1.5
+   ],
+   "pit": [
+    4,
+    4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ],
+   "wallb": [
+    9,
+    9
+   ],
+   "deckb": [
+    6,
+    3
    ]
   }
  }

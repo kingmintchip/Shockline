@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "whirligig")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "whirligig", "lumen")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -72,6 +72,12 @@ MAPS = {
     "whirligig": {"title": "Whirligig Works", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "wall": 9.0, "pillar": 9.0},
                   "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "pad_side_by_mark": True, "catwalk_pickups": True,
                   "pad_rise": True},
+    # Utopian Scholastic school: the Time Capsule pit (2.5 m) under a floating 6 m observatory, a 3 m balcony ring, the
+    # Hall of Maps (3 m) and two 3 m flag decks. The orrery planets that orbit the rotunda are moving boxes in world.js.
+    # pit_first: a pickup drawn in the pit sits in the pit even though the observatory hangs over it.
+    "lumen": {"title": "Lumen Academy", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0},
+              "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "catwalk_pickups": True,
+              "pad_rise": True, "floating_centre": True, "pit_first": True, "hill_top": 2.0, "dress": "scholastic"},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -217,10 +223,10 @@ def box_uvs(ob):
                 me.materials.append(metal)
             p.material_index = list(me.materials).index(metal)
     floor = bpy.data.materials.get("M_Grey_Floor")
-    if THEME in ("googie", "cosmo") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
+    if THEME in ("googie", "cosmo", "scholastic") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
         for p in me.polygons:
             mat = me.materials[p.material_index] if me.materials else None
-            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide") and p.normal.z > 0.5:
+            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide", "M_Schol_DeckTide") and p.normal.z > 0.5:
                 if floor.name not in me.materials:
                     me.materials.append(floor)
                 p.material_index = list(me.materials).index(floor)
@@ -979,6 +985,7 @@ KIT = CFG.get("kit")
 # Synthesis on the greybox: the collision stays boxes; props are concrete, bronze and mustard steel, with snow on top.
 COSMO = CFG.get("dress") == "cosmo"
 METAL = CFG.get("dress") == "metalheart"
+SCHOL = CFG.get("dress") == "scholastic"
 
 
 def cmat(name, color, rough=0.6, metal=0.0, emissive=0.0, alpha=1.0):
@@ -1112,6 +1119,184 @@ def dress_cosmo(lv, mat, covers, pillars, catwalks, uppers, decks, pits, pads):
     for (x, y) in ((W / 2 - 14, 8.5), (W / 2 + 14, D - 8.5), (W / 2 - 14, D - 8.5), (W / 2 + 14, 8.5)):
         chain(lv, "LampPosts", steel, [bl(x, y, 0), bl(x, y, 5.2)], 0.06)
         lv.lathe("LampPosts", sodium, sphere_prof(0.26, 0, 5), bl(x, y, 5.2), n=10)
+
+
+# ------------------------------------------------------------------ Scholastic dressing (Lumen Academy)
+# Synthesis on the greybox: the collision stays boxes. Science (west, Ember) and Library (east, Tide) are the same
+# shape, dressed differently: learning pods and display cases vs reading tables and bookcases.
+def smat(name, color, rough=0.4, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Schol_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def dress_scholastic(lv, mat, covers, uppers, decks, pits, walls):
+    brass, beige, glass = mat["metal"], mat["cover"], mat["window"]
+    chalk, navy = smat("Chalk", 0xF6F4EC, 0.6), smat("Navy", 0x1C2E6B, 0.5)
+    red, blue, green = smat("AppleRed", 0xD63A2F, 0.25), smat("GlobeBlue", 0x2F7FD8, 0.25), smat("Rainforest", 0x2E9B4F, 0.5)
+    pencil, oak, ivory = smat("Pencil", 0xF6C531, 0.3), smat("Oak", 0xA8743E, 0.55), smat("Bone", 0xEDE3C8, 0.7)
+    screen, lamp = smat("CRT", 0x5FD0FF, emissive=1.6), smat("BankerLamp", 0x3FCF6F, emissive=1.8)
+    lava, star = smat("Lava", 0xFF4A1A, emissive=3.0), smat("StarGold", 0xFFD86A, emissive=2.5)
+    fern, clay = smat("Fern", 0x3E8E3A, 0.7), smat("Terracotta", 0xB8643A, 0.7)
+    cx, cy = W / 2, D / 2
+    # ---- the observatory: four brass posts carrying a navy star-chart dome over the orrery's sun
+    obs = next((r for r in uppers if r.contains(cx, cy)), None)
+    if obs:
+        t, top, R_ = H["upper"], 10.6, 4.3
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x, y = cx + sx * (obs.w / 2 - 0.15), cy + sy * (obs.h / 2 - 0.15)
+                lv.slab("DomePosts-col", brass, x - 0.1, y - 0.1, x + 0.1, y + 0.1, t, top)
+                lv.lathe("DomePosts", brass, sphere_prof(0.16, 0, 3), bl(x, y, top - 0.16), n=8)
+        prof = [(R_ * math.cos(a), top + 0.25 + 2.2 * math.sin(a)) for a in [k * math.pi / 2 / 7 for k in range(8)]]
+        lv.lathe("Dome", navy, prof[:-1] + [(0, prof[-1][1])], bl(cx, cy, 0), n=28)
+        hring(lv, "Dome", brass, cx, cy, top + 0.25, R_, 0.14, 28, sides=4)
+        for k in range(4):   # brass meridians over the top and a scatter of lit stars on the underside
+            a = k * math.pi / 4
+            arc = [(-r_, z_) for r_, z_ in prof] + [(r_, z_) for r_, z_ in prof[::-1]]
+            chain(lv, "Dome", brass, [bl(cx + math.cos(a) * u, cy + math.sin(a) * u, z_ - 0.06) for u, z_ in arc], 0.04)
+        rng = __import__("random").Random(12)
+        for k in range(26):
+            a, ang = rng.uniform(0, 2 * math.pi), rng.uniform(0.15, 1.2)
+            rr, zz = R_ * math.cos(ang) * 0.97, top + 0.25 + 2.2 * math.sin(ang) - 0.1
+            lv.lathe("Dome", star, sphere_prof(0.07, 0, 2), bl(cx + math.cos(a) * rr, cy + math.sin(a) * rr, zz), n=4)
+    # ---- the rotunda floor: a brass rim round the compass pit
+    for p in pits:
+        for (x0, y0, x1, y1) in ((p.x0 - 0.12, p.y0 - 0.12, p.x1 + 0.12, p.y0), (p.x0 - 0.12, p.y1, p.x1 + 0.12, p.y1 + 0.12),
+                                 (p.x0 - 0.12, p.y0, p.x0, p.y1), (p.x1, p.y0, p.x1 + 0.12, p.y1)):
+            lv.slab("PitRim", brass, x0, y0, x1, y1, -0.02, 0.02)
+    # ---- every inside wall gets a chalk cornice with a brass bead on top
+    for r in walls:
+        lv.slab("Cornice", chalk, r.x0 - 0.12, r.y0 - 0.12, r.x1 + 0.12, r.y1 + 0.12, H["wall"] - 0.05, H["wall"] + 0.25)
+        lv.slab("Cornice", brass, r.x0 - 0.15, r.y0 - 0.15, r.x1 + 0.15, r.y1 + 0.15, H["wall"] + 0.25, H["wall"] + 0.32)
+    # ---- covers. Science (west): learning pods with CRTs, display cases, a volcano model. Library (east): reading
+    # tables with banker's lamps, cases of old books. Both: giant globes by the Hall of Maps, fern planters on the walk
+    for r, on in covers:
+        h = H["cover"]
+        sci = r.cx < cx
+        sq = abs(r.w - r.h) < 0.3
+        if not sq:
+            along_x = r.w >= r.h
+            if sci:   # learning pod: beige carrel, a navy divider, two boxy CRTs each side showing clip-art blue
+                lv.slab("Pods", beige, r.x0, r.y0, r.x1, r.y1, on, on + 0.78)
+                if along_x:
+                    lv.slab("Pods", navy, r.x0 + 0.1, r.cy - 0.05, r.x1 - 0.1, r.cy + 0.05, on + 0.78, on + h)
+                else:
+                    lv.slab("Pods", navy, r.cx - 0.05, r.y0 + 0.1, r.cx + 0.05, r.y1 - 0.1, on + 0.78, on + h)
+                for k in (0.27, 0.73):
+                    for sd in (-1, 1):
+                        x = r.x0 + k * r.w if along_x else r.cx + sd * 0.38
+                        y = r.cy + sd * 0.38 if along_x else r.y0 + k * r.h
+                        lv.slab("Pods", beige, x - 0.24, y - 0.22, x + 0.24, y + 0.22, on + 0.78, on + 1.2)
+                        fx, fy = (0, sd) if along_x else (sd, 0)
+                        sx0, sy0 = x + fx * 0.22, y + fy * 0.22
+                        if along_x:
+                            lv.slab("Pods", screen, sx0 - 0.17, min(sy0, sy0 + 0.02 * sd), sx0 + 0.17, max(sy0, sy0 + 0.02 * sd), on + 0.86, on + 1.12)
+                        else:
+                            lv.slab("Pods", screen, min(sx0, sx0 + 0.02 * sd), sy0 - 0.17, max(sx0, sx0 + 0.02 * sd), sy0 + 0.17, on + 0.86, on + 1.12)
+            else:     # reading table: an oak bookcase spine down the middle, banker's lamps on the table top
+                lv.slab("Reading", oak, r.x0, r.y0, r.x1, r.y1, on + 0.72, on + 0.8)
+                lv.slab("Reading", mat["wallb"], r.x0 + 0.15, r.y0 + 0.15, r.x1 - 0.15, r.y1 - 0.15, on, on + 0.72)
+                if along_x:
+                    lv.slab("Reading", mat["wallb"], r.x0 + 0.2, r.cy - 0.18, r.x1 - 0.2, r.cy + 0.18, on + 0.8, on + h)
+                else:
+                    lv.slab("Reading", mat["wallb"], r.cx - 0.18, r.y0 + 0.2, r.cx + 0.18, r.y1 - 0.2, on + 0.8, on + h)
+                for k in (0.25, 0.75):
+                    for sd in (-1, 1):
+                        x = r.x0 + k * r.w if along_x else r.cx + sd * 0.45
+                        y = r.cy + sd * 0.45 if along_x else r.y0 + k * r.h
+                        chain(lv, "Reading", brass, [bl(x, y, on + 0.8), bl(x, y, on + 1.15)], 0.02)
+                        lv.lathe("Reading", lamp, [(0, 0), (0.2, 0), (0.12, 0.12), (0, 0.14)], bl(x, y, on + 1.12), n=8)
+            continue
+        north = r.cy < cy
+        if north and abs(r.cx - cx) < 12:   # giant globe on an oak plinth, tilted in a brass meridian
+            lv.slab("Globes", oak, r.x0 + 0.2, r.y0 + 0.2, r.x1 - 0.2, r.y1 - 0.2, on, on + 0.4)
+            chain(lv, "Globes", brass, [bl(r.cx, r.cy, on + 0.4), bl(r.cx, r.cy, on + 0.55)], 0.06)
+            tilt = Matrix.Rotation(0.41, 4, "Y")
+            lv.lathe("Globes", blue, sphere_prof(0.62, -0.62, 10), bl(r.cx, r.cy, on + 1.2), n=16, rot=tilt)
+            for k, (yy_, rr_) in enumerate(((0.25, 0.42), (-0.1, 0.5), (0.4, 0.3))):    # green continents bulging out
+                lv.lathe("Globes", green, sphere_prof(rr_ * 0.6, -rr_ * 0.6, 5), bl(r.cx + (0.35 if k % 2 else -0.3), r.cy + 0.2 * (k - 1), on + 1.2 + yy_), n=8)
+            vring(lv, "Globes", brass, r.cx, r.cy, on + 1.2, 0.7, 0.04, 1, 0, n=20, sides=4)
+            continue
+        if north:                            # display case: oak plinth, glass box, a fossil skull or an old atlas inside
+            lv.slab("Cases", oak, r.x0, r.y0, r.x1, r.y1, on, on + 0.75)
+            lv.slab("Cases", glass, r.x0 + 0.05, r.y0 + 0.05, r.x1 - 0.05, r.y1 - 0.05, on + 0.75, on + h)
+            for (x, y) in ((r.x0 + 0.05, r.y0 + 0.05), (r.x1 - 0.05, r.y0 + 0.05), (r.x1 - 0.05, r.y1 - 0.05), (r.x0 + 0.05, r.y1 - 0.05)):
+                chain(lv, "Cases", brass, [bl(x, y, on + 0.75), bl(x, y, on + h)], 0.03)
+            if sci:
+                lv.lathe("Cases", ivory, egg_prof(0.22, 0.75), bl(r.cx, r.cy, on + 0.8), n=10, rot=lay("x"))
+            else:
+                lv.slab("Cases", red, r.cx - 0.35, r.cy - 0.25, r.cx + 0.35, r.cy + 0.25, on + 0.75, on + 0.85)
+                lv.slab("Cases", chalk, r.cx - 0.33, r.cy - 0.23, r.cx + 0.33, r.cy + 0.23, on + 0.85, on + 0.88)
+            continue
+        if abs(r.cx - cx) < 3:              # the volcano model: a stepped cone with a lava crater that glows
+            lv.slab("Volcano", oak, r.x0, r.y0, r.x1, r.y1, on, on + 0.25)
+            lv.lathe("Volcano", smat("Basalt", 0x5A4636, 0.8), [(0, on + 0.25), (0.98, on + 0.25), (0.75, 0.6), (0.4, 1.15), (0.28, 1.3), (0.18, 1.2), (0, 1.2)], bl(r.cx, r.cy, 0), n=14)
+            lv.lathe("Volcano", green, [(0.99, on + 0.25), (0.86, 0.45), (0.55, 0.47), (0.0, 0.47)], bl(r.cx, r.cy, 0), n=14)
+            disc(lv, "Volcano", lava, r.cx, r.cy, 1.21, 0.2, 0, 0, n=10)
+            continue
+        # fern planter on the Greenhouse Walk: terracotta box, a fan of fronds
+        lv.slab("Planters", clay, r.x0 + 0.05, r.y0 + 0.05, r.x1 - 0.05, r.y1 - 0.05, on, on + 0.75)
+        lv.slab("Planters", smat("Soil", 0x3A2A1E, 0.95), r.x0 + 0.15, r.y0 + 0.15, r.x1 - 0.15, r.y1 - 0.15, on + 0.75, on + 0.78)
+        for k in range(7):
+            a = k * 2 * math.pi / 7
+            tipx, tipy = r.cx + math.cos(a) * 1.1, r.cy + math.sin(a) * 1.1
+            chain(lv, "Planters", fern, [bl(r.cx, r.cy, on + 0.78), bl((r.cx + tipx) / 2, (r.cy + tipy) / 2, on + 1.75), bl(tipx, tipy, on + 1.35)], 0.07)
+    # ---- over each flag deck, out of reach: a brass atom (Science) and a big hanging globe (Library)
+    for d in decks:
+        x, y = d.cx, d.cy
+        if d.cx < cx:
+            lv.lathe("DeckIcons", red, sphere_prof(0.55, -0.55, 8), bl(x, y, 7.6), n=12)
+            for a in (0.0, math.pi / 3, -math.pi / 3):
+                hring(lv, "DeckIcons", brass, x, y, 7.6, 1.8, 0.07, 28, tilt=Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(1.2, 4, "X"), sides=4)
+            chain(lv, "DeckIcons", brass, [bl(0.0, y, 9.2), bl(x, y, 8.2)], 0.06)
+        else:
+            lv.lathe("DeckIcons", blue, sphere_prof(1.5, -1.5, 10), bl(x, y, 7.6), n=18, rot=Matrix.Rotation(0.41, 4, "Y"))
+            for k, (dy, dz, rr_) in enumerate(((0.5, 0.6, 0.8), (-0.6, -0.3, 0.9), (0.2, -0.9, 0.6))):
+                lv.lathe("DeckIcons", green, sphere_prof(rr_ * 0.8, -rr_ * 0.8, 5), bl(x - 0.75, y + dy, 7.6 + dz), n=8)
+            vring(lv, "DeckIcons", brass, x, y, 7.6, 1.7, 0.07, 1, 0, n=24, sides=4)
+            chain(lv, "DeckIcons", brass, [bl(W, y, 9.2), bl(x + 0.3, y, 9.3)], 0.06)
+    # ---- Hall of Maps: navy compass-rose banners hung on the north wall, brass rods along the top
+    ban = smat("MapBanner", 0xFFFFFF, 0.6)
+    texture(ban, "pit")
+    for k in (-24, -16, -8, 8, 16, 24):
+        x = W / 2 + k
+        lv.slab("Banners", ban, x - 1.4, 0.0, x + 1.4, 0.06, 6.6, 9.4)
+        chain(lv, "Banners", brass, [bl(x - 1.6, 0.1, 9.45), bl(x + 1.6, 0.1, 9.45)], 0.05)
+    # ---- Greenhouse Walk: a white-framed glass lean-to off the south wall, high over the walk
+    gx0, gx1, gy0 = 4.0, W - 4.0, D - 5.0
+    lv.slab("Greenhouse", glass, gx0, gy0, gx1, D, 6.7, 6.8, (6.8, 6.8, 9.1, 9.1))
+    for k in range(int((gx1 - gx0) / 3) + 1):
+        x = gx0 + k * 3.0
+        chain(lv, "Greenhouse", chalk, [bl(x, D, 9.15), bl(x, gy0, 6.85)], 0.06)
+        chain(lv, "Greenhouse", chalk, [bl(x, gy0, 6.85), bl(x, D, 5.4)], 0.04)
+    chain(lv, "Greenhouse", chalk, [bl(gx0, gy0, 6.85), bl(gx1, gy0, 6.85)], 0.07)
+    # ---- the Dino Hall skeleton: a long-neck skeleton of our own design standing behind the west wall, its neck
+    # arching over the wall so the head looks down into the Science wing (out of reach, visual only)
+    bx, by_ = -7.0, cy
+    for (lx, ly) in ((-4.8, -1.3), (-4.8, 1.3), (-9.2, -1.3), (-9.2, 1.3)):
+        chain(lv, "Dino", ivory, [bl(lx, by_ + ly, 0), bl(lx + 0.2, by_ + ly * 0.8, 3.2), bl(lx, by_ + ly * 0.6, 6.0)], 0.22)
+    spine = [bl(bx - 5.5 - 4.0 * k / 4, by_ + 0.6 * math.sin(k), 6.2 - 1.4 * k) for k in range(5)][::-1]
+    spine += [bl(bx + 3 - 6 * f, by_, 6.8 + 0.6 * math.sin(math.pi * f)) for f in (1.0, 0.75, 0.5, 0.25, 0.0)]
+    neck = [bl(bx + 3 + 2.2 * f, by_, 6.8 + 6.4 * f ** 0.8) for f in (0.25, 0.5, 0.75, 1.0)]
+    neck += [bl(bx + 6.6, by_, 13.6), bl(bx + 8.4, by_, 13.2)]
+    chain(lv, "Dino", ivory, spine + neck, 0.2)
+    for k in range(6):                       # ribcage hoops
+        f = k / 5
+        vring(lv, "Dino", ivory, bx - 2.6 + 5.0 * f, by_, 5.6, 1.1 + 0.5 * math.sin(math.pi * f), 0.07, 1, 0, n=12, sides=4)
+    lv.lathe("Dino", ivory, egg_prof(0.42, 1.4), bl(bx + 8.2, by_, 13.15), n=10, rot=lay("x"))
+    lv.lathe("Dino", navy, sphere_prof(0.09, 0, 3), bl(bx + 8.7, by_ - 0.32, 13.35), n=6)
+    lv.lathe("Dino", navy, sphere_prof(0.09, 0, 3), bl(bx + 8.7, by_ + 0.32, 13.35), n=6)
+    # ---- the Library's landmark behind the east wall: a tower of giant books with a brass reading lamp on top
+    rng = __import__("random").Random(5)
+    z = 0.0
+    for k, col in enumerate((navy, red, green, blue, smat("Maroon", 0x6A2A2A, 0.5), pencil, navy)):
+        th = rng.uniform(1.4, 2.1); ox = rng.uniform(-0.6, 0.6); oy = rng.uniform(-0.6, 0.6)
+        x0, y0 = W + 3.0 + ox, cy - 4.0 + oy
+        lv.slab("BookTower", col, x0, y0, x0 + 5.0, y0 + 8.0, z, z + th)
+        lv.slab("BookTower", chalk, x0 + 0.15 if k % 2 else x0 - 0.05, y0 + 0.15, x0 + 0.2 if k % 2 else x0 + 0.1, y0 + 7.85, z + 0.15, z + th - 0.15)
+        z += th
+    lx, ly = W + 5.5, cy
+    chain(lv, "BookTower", brass, [bl(lx, ly, z), bl(lx, ly, z + 2.4), bl(lx - 1.6, ly, z + 3.6)], 0.12)
+    lv.lathe("BookTower", lamp, [(0, 0), (1.1, 0), (0.6, 0.7), (0, 0.8)], bl(lx - 1.9, ly, z + 2.9), n=12)
 
 
 # ------------------------------------------------------------------ Metalheart dressing (Gunmetal)
@@ -1490,6 +1675,11 @@ def main():
     if COSMO:                                   # Tide's Orbit lab gets the teal orbit mural
         mat["deckb"] = m("M_Cosmo_DeckTide", 0xD9CFB8, rough=0.7)
         TEX_OF["M_Cosmo_DeckTide"] = "deckb"
+    if SCHOL:                                   # Tide's Library deck panel and the Library wing's bookcase walls
+        mat["deckb"] = m("M_Schol_DeckTide", 0xD9CFB8, rough=0.3)
+        TEX_OF["M_Schol_DeckTide"] = "deckb"
+        mat["wallb"] = m("M_Schol_Bookcases", 0xA8743E, rough=0.7)
+        TEX_OF["M_Schol_Bookcases"] = "wallb"
     if NOUVEAU:                                 # the stained-glass skylight over the Pool of Pearls
         mat["stained"] = m("M_Nouveau_StainedGlass", 0xFFFFFF, rough=0.1, alpha=0.6)
         TEX_OF["M_Nouveau_StainedGlass"] = "glass"
@@ -1515,6 +1705,8 @@ def main():
             hi_pt = (r.cx, r.y1 + 0.5 if uy > 0 else r.y0 - 0.5)
             lo_pt = (r.cx, r.y0 - 0.5 if uy > 0 else r.y1 + 0.5)
         ends = ("upper", "tower", "deck", "catwalk", "pit", "ground") if CFG.get("ramps_to_catwalks") else ("tower", "deck", "pit", "ground")
+        if CFG.get("pit_first"):   # Lumen: the pit ramp's low end is under the observatory, so it must find the pit first
+            ends = ("pit",) + tuple(k for k in ends if k != "pit")
         hi = surface_height(rects, *hi_pt, ends) or 0.0
         lo = surface_height(rects, *lo_pt, ends) or 0.0
         if hi == lo == 0.0:
@@ -1556,8 +1748,14 @@ def main():
         lv.slab("Ramps-col", mat["ramp"], r.x0, r.y0, r.x1, r.y1, min(lo, hi, 0) - 0.5, 0, tops)
     # perimeter wall just outside the play space
     t = 1.0
-    for x0, y0, x1, y1 in ((-t, -t, W + t, 0), (-t, D, W + t, D + t), (-t, 0, 0, D), (W, 0, W + t, D)):
-        lv.slab("Walls-col", mat["wall"], x0, y0, x1, y1, H["pit"] - 0.5, H["wall"])
+    if SCHOL:      # Lumen: the Library half (east of the rotunda) is lined with bookcases; the Science half stays chalk
+        sx = W / 2 + 11
+        for x0, y0, x1, y1, wm in ((-t, -t, sx, 0, "wall"), (sx, -t, W + t, 0, "wallb"), (-t, D, sx, D + t, "wall"),
+                                   (sx, D, W + t, D + t, "wallb"), (-t, 0, 0, D, "wall"), (W, 0, W + t, D, "wallb")):
+            lv.slab("Walls-col", mat[wm], x0, y0, x1, y1, H["pit"] - 0.5, H["wall"])
+    else:
+        for x0, y0, x1, y1 in ((-t, -t, W + t, 0), (-t, D, W + t, D + t), (-t, 0, 0, D), (W, 0, W + t, D)):
+            lv.slab("Walls-col", mat["wall"], x0, y0, x1, y1, H["pit"] - 0.5, H["wall"])
 
     # ---- decks, towers, bunkers
     for r in by("deck"):
@@ -1570,7 +1768,7 @@ def main():
             lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
                     H["deck"] - 0.25, H["deck"] - 0.01)
             continue
-        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO or SCHOL) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
             lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -1720,7 +1918,7 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
-        if GOOGIE or NOUVEAU or COSMO or METAL:   # dressed as cars, booths, pumps, shells, dishes, benches and cages below
+        if GOOGIE or NOUVEAU or COSMO or METAL or SCHOL:   # dressed as cars, booths, pumps, shells, dishes, benches, cages, desks
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
             d_covers.append((r, on))
             continue
@@ -1760,7 +1958,8 @@ def main():
             lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"], visual=False)
             kit_walls.append(r)
             continue
-        lv.slab("Walls-col", mat["wall"], r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"] if full else H["pillar"])
+        wm = mat["wallb"] if SCHOL and r.x0 > W / 2 + 12 else mat["wall"]
+        lv.slab("Walls-col", wm, r.x0, r.y0, r.x1, r.y1, H["pit"] - 0.5, H["wall"] if full else H["pillar"])
     for r in by("trim_ember") + by("trim_tide"):
         mt = mat["ember"] if r.kind == "trim_ember" else mat["tide"]
         lv.slab("TeamTrim", mt, r.x0, r.y0, r.x1, r.y1, H["deck"] - 0.6, H["deck"] + 0.02)
@@ -1814,6 +2013,8 @@ def main():
             z = surface_height(rects, x, y, ("tower", "deck", "catwalk", "pit", "ground")) or 0.0
         elif kind in ("Lift", "JumpPad"):
             z = surface_height(rects, x, y) or 0.0
+        elif CFG.get("pit_first") and in_kind("pit", x, y):
+            z = H["pit"]
         elif in_kind("upper", x, y):
             z = H["upper"]
         elif CFG.get("catwalk_pickups") and in_kind("catwalk", x, y):
@@ -1854,10 +2055,12 @@ def main():
         dress_cosmo(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("deck"), by("pit"), d_pads)
     if METAL:
         dress_metal(lv, mat, d_covers, d_pillars, by("catwalk"), by("upper"), by("pit"), d_pads)
+    if SCHOL:
+        dress_scholastic(lv, mat, d_covers, by("upper"), by("deck"), by("pit"), by("wall"))
     for k, zname in CFG.get("zones", {}).items():
         for r in by(k):
             if k == "pit":
-                z0, z1 = H["pit"], (CFG.get("water") if zname == "Water" else CFG.get("ceiling", H["wall"]))
+                z0, z1 = H["pit"], (CFG.get("water") if zname == "Water" else CFG.get("hill_top", CFG.get("ceiling", H["wall"])))
                 add_zone(mk, zname, r.x0, r.y0, r.x1, r.y1, z0, z1)
             else:
                 add_zone(mk, zname, r.x0 - 3, r.y0 - 3, r.x1 + 3, r.y1 + 3, H["pit"], CFG.get("solid_bunker", 4) + 3)

@@ -634,3 +634,63 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'wall'], ['scatter', 'rail', 'or
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-whirligig.svg')
 print('whirligig ok')
+# ------------------------------------------------------------------ LUMEN ACADEMY (Utopian Scholastic, added after the mood board)
+# MIRROR symmetric (flip left to right and the Science wing becomes the Library wing), built for CTF and 4v4. Quake /
+# Skulltag ideas: the Orrery Rotunda is the multi-floor centre room (Time Capsule pit -2.5 m, map floor, balcony ring 3 m,
+# observatory 6 m); the Hall of Maps (3 m) and the Greenhouse Walk (floor) each loop the whole map; each flag deck has
+# three ways in (two front ramps and the Hall of Maps); the Comet waits in a sunken dead end and the Rail sits on the
+# observatory, reached by riding the orrery planets (world.js moves them) or by one jump pad in full view.
+s = Sheet(64, 40, 12, 'Map 12: Lumen Academy (4v4, Slayer, King of the Hill, CTF-ready)', 'A 1997 edutainment magnet school: brass orrery rotunda, Science wing and Library wing. 64 x 40 m. Greybox plan.')
+s.rect(-32, -20, 32, 20, 'floor')
+# Orrery Rotunda: Time Capsule pit under the observatory, a ramp out to the south only (a dead end)
+s.rect(-2, -2, 2, 2, 'pit')
+s.ramp(-2, 2, 2, 6.5, 'z+')
+s.rect(-3, -3, 3, 3, 'upper', op=.9)
+s.pick(0, -2.9, 'lift')                     # on the observatory's north edge: a jump pad on the floor just outside it
+# balcony ring (3 m), clear of the planets' orbit (radius 6, they reach 7 m out)
+s.rect(-10.5, -10.5, 10.5, -7.5, 'mid', op=.9); s.rect(-10.5, 7.5, 10.5, 10.5, 'mid', op=.9)
+s.mirror_rect(-10.5, -7.5, -7.5, 7.5, 'mid', op=.9)
+# rotunda walls with doors: two north, two south, three each side (the middle one under the wing bridge)
+for sz in (-1, 1):
+    s.rect(-11, sz * 10.5, -6, sz * 11, 'wall'); s.rect(-3, sz * 10.5, 3, sz * 11, 'wall'); s.rect(6, sz * 10.5, 11, sz * 11, 'wall')
+for z0, z1 in ((-11, -6), (-3, -1.5), (1.5, 3), (6, 11)):
+    s.mirror_rect(-11, z0, -10.5, z1, 'wall')
+# wing bridges (3 m) out of the balcony, each with a ramp down into its wing
+s.mirror_rect(-16, -1.5, -10.5, 1.5, 'mid', op=.9)
+s.mirror_ramp(-22, -1.5, -16, 1.5, 'x+')
+# Hall of Maps (3 m) along the north wall, bridged onto the balcony, with a ramp up from each side of the corridor
+s.rect(-27, -19.5, 27, -16.5, 'mid', op=.9)
+s.mirror_rect(-6, -16.5, -3, -10.5, 'mid', op=.9)
+s.mirror_ramp(-15, -16.5, -12, -11, 'z-')
+# flag decks (3 m): Science (Ember, west) and Library (Tide, east), two front ramps, and a catwalk to the Hall of Maps
+s.mirror_rect(-32, -7, -26, 7, 'high')
+s.rect(-26.4, -7, -26, 7, fill=EMBER, stroke='none'); s.rect(26, -7, 26.4, 7, fill=TIDE, stroke='none')
+s.mirror_ramp(-26, -7, -22, -4, 'x-'); s.mirror_ramp(-26, 4, -22, 7, 'x-')
+s.mirror_rect(-31, -19.5, -27, -7, 'mid', op=.9)
+# wing walls: the north corridor and the Greenhouse Walk open into each wing near the rotunda
+for sz in (-1, 1): s.mirror_rect(-26, sz * 11, -17, sz * 11.5, 'wall')
+# cover: display cases in the wing halls, the globe and plinths under the Hall of Maps, planters in the greenhouse
+for sz in (-1, 1):
+    s.mirror_rect(-21, sz * 6.5, -18, sz * 8, 'low')
+    s.mirror_rect(-9, sz * 14.5, -7, sz * 16.5, 'low')
+    s.mirror_rect(-22, sz * 15, -20, sz * 17, 'low')
+s.rect(-1, 14.5, 1, 16.5, 'low')
+# pickups: Comet (Scatter mark) in the pit, Rail on the observatory, Marksman on the Hall, Arc in the greenhouse
+s.pick(0, 0, 'scatter'); s.pick(0, 2.4, 'rail')
+s.mpick(-14, -18, 'marks'); s.mpick(-14, 15.5, 'arc'); s.mpick(-20, -9.5, 'hp'); s.mpick(-20, 9.5, 'hp'); s.mpick(-30, 0, 'gren')
+for x, z in ((-29, -4), (-29, 4), (-24, -9), (-24, 9), (-21, -13.5), (-21, 14), (-14, -6), (-14, 6)):
+    s.spawn(x, z, EMBER); s.spawn(-x, z, TIDE)
+# callouts
+s.callout(0, -5.6, 'Rotunda', 10); s.callout(0, 9.4, 'Balcony', 9, '#160c24'); s.callout(4.4, -1, 'Obs.', 8, '#160c24')
+s.callout(0, -17.6, 'Hall of Maps', 10, '#160c24'); s.callout(0, 19, 'Greenhouse Walk', 10)
+s.callout(-29, -8, 'Science', 10, EMBER); s.callout(29, -8, 'Library', 10, TIDE)
+s.callout(-19, 4.6, 'Dino hall', 9); s.callout(19, 4.6, 'Reading room', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'upper', 'wall'], ['scatter', 'rail', 'marks', 'arc', 'hp', 'gren', 'lift'], [
+    'Flip the plan left to right and the Science wing (Ember) becomes the Library wing (Tide): mirror symmetry, so CTF flags sit on the decks.',
+    'Quake idea: the Rotunda is one multi-floor room (pit -2.5 m, floor, balcony 3 m, observatory 6 m). The Hall of Maps (high) and Greenhouse Walk (low) each loop the map.',
+    'Orrery: four planets orbit the rotunda (radius 6 m, 48 s a lap). Two rise from the floor to the balcony at the wing bridges, two from the balcony to the observatory at the north and south.',
+    'The Rail sits on the observatory: ride a planet up or take the one jump pad, in full view. The Comet waits in the Time Capsule pit, a dead end with one ramp out.',
+    'Each flag deck has three ways in: two front ramps and the Hall of Maps catwalk.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-lumen.svg')
+print('lumen ok')
