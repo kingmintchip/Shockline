@@ -192,8 +192,10 @@ export const FUNHOUSE = {
   bighands: { name: 'Big Hands', scale: 2.6, reach: 1.5, lunge: 1.3, push: 1.8 },
   // heads sit on a spring and wobble when you run, jump or turn, then pop off when you die
   bobble: { name: 'Bobblehead', scale: 1.35, spring: 140, damp: 7, drive: 0.02, pop: 8.5 },
-  // every death bursts into confetti with a party horn, instead of a ragdoll, an explosion or a melt
-  confetti: { name: 'Confetti Kills', pieces: 220, speed: 6.5, life: 7 },
+  // every death bursts into confetti with a party horn, instead of a ragdoll, an explosion or a melt. The confetti stays
+  // on the floor all match (pool of 30000 scraps, about 136 deaths' worth, then the oldest make way). maxAir: seconds
+  // a scrap may flutter before it is frozen where it is.
+  confetti: { name: 'Confetti Kills', pieces: 220, speed: 6.5, maxAir: 12 },
 };
 export const FUN_KEYS = Object.keys(FUNHOUSE);
 

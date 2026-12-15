@@ -5,7 +5,7 @@ import { initBots, updateBots, botHurt } from './bots.js';
 import { World, makeSky, paintSky } from './world.js';
 import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from './modes.js';
 import { spacemanModel, gunModel as gunModelMk2, grenadeModel, gloveModel, HELMETS, TEAMS } from './mk2.js';
-import { FUN, setFun, parseFun, funString, funNames, headHit, reach, poseFun, resetFun, popHead, stepHead, removeHead, initConfetti, confettiBurst, updateConfetti, clearConfetti } from './funhouse.js';
+import { FUN, setFun, parseFun, funString, funNames, headHit, reach, poseFun, resetFun, popHead, stepHead, removeHead, adoptHead, keepHead, updateHeads, clearHeads, initConfetti, confettiBurst, updateConfetti, clearConfetti } from './funhouse.js';
 import { instance } from './glb.js';
 import { startRagdoll, stepRagdoll, restorePose } from './ragdoll.js';
 import { startExplode, startMelt, stepDeathFx, endDeathFx } from './deathfx.js';
@@ -1883,7 +1883,6 @@ function updateMeshes(dt) {
       const show = G.time - e.deathTime < T.respawnTime - 0.3;
       m.visible = show && e.rag.kind !== 'explode' && e.rag.kind !== 'confetti';
       if (e.rag.kind === 'explode') for (const p of e.rag.pieces) p.obj.visible = show;
-      if (e.rag.head) e.rag.head.obj.visible = show;
       continue;
     }
     if (e.rag) endDeath(e);
@@ -1933,9 +1932,10 @@ function beginRagdoll(e) {
   else if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
   else if (fresh?.fx === 'm') rd = meltDeath(e, m);
   else { rd = startRagdoll(m, vel, pushes); rd.kind = 'rag'; }
-  // Bobblehead: the head springs off. An explosion already throws it, so give that one an extra hop instead.
-  if (FUN.bobble) {
-    if (rd.kind === 'explode') rd.pieces[1].vel.y += FUNHOUSE.bobble.pop * 0.6;
+  // Bobblehead and Big Head: the head springs off and stays on the map all match. An explosion already throws the
+  // head as one of its pieces, so that piece becomes the kept head (with an extra hop).
+  if (FUN.bobble || FUN.bighead) {
+    if (rd.kind === 'explode') rd.head = adoptHead(rd.pieces.splice(1, 1)[0], scene);
     else rd.head = popHead(m, scene, vel, kick?.dir);
     sfx.play('boing', e === G.focus ? 1 : volAt(e.pos));
   }
@@ -1944,10 +1944,11 @@ function beginRagdoll(e) {
 }
 function endDeath(e) {
   if (e.rag.kind !== 'rag' && e.rag.kind !== 'confetti') endDeathFx(e.rag, e.mesh);
-  if (e.rag.head) removeHead(e.rag.head);
+  if (e.rag.head) keepHead(e.rag.head); // it stays where it landed, for the rest of the match
   restorePose(e.mesh); resetFun(e, e.mesh.userData);
   e.rag = null;
 }
+const headBoing = (pos) => sfx.play('boing', volAt(pos) * 0.8);
 // Confetti Kills: the suit pops like a pinata. The body is hidden until the respawn; the death cam watches the spot.
 function confettiDeath(e, m, vel, kick) {
   const c = new V3(e.pos.x, e.pos.y + 0.95, e.pos.z);
@@ -2030,7 +2031,7 @@ function clearMatch() {
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.discs = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0; G.bladeT = 9; G.bladeHold = 0; G.bladeFreeze = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
-  clearObjective(); clearConfetti();
+  clearObjective(); clearConfetti(); clearHeads();
 }
 function makeEntity(spec) {
   const e = new Entity(spec.n, spec.c, !!spec.b, spec.h || 'slot');
@@ -2684,7 +2685,7 @@ function frame(now) {
   if (G.hitStop > 0 && !G.net) { /* solo freeze-frame */ }
   else if (live && isClient()) clientUpdate(dt);
   else if (live) update(dt);
-  updateFx(dt); updateConfetti(dt, world, T.gravity * orbit());
+  updateFx(dt); updateConfetti(dt, world, T.gravity * orbit()); updateHeads(world, T.gravity * orbit(), dt, headBoing);
   if (G.focus && G.state !== 'lobby') {
     updateMeshes(dt); updateObjectiveVisuals(dt, G.focus); updateCamera(dt); updateViewModel(dt); updateHud();
   } else { // menu backdrop: slow orbit
@@ -2707,5 +2708,5 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   renderer.clear(); renderer.render(scene, camera);
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
-if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) { updateFx(1 / 60); updateConfetti(1 / 60, world, T.gravity * orbit()); } } }; }
+if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) { updateFx(1 / 60); updateConfetti(1 / 60, world, T.gravity * orbit()); updateHeads(world, T.gravity * orbit(), 1 / 60); } } }; }
 window.__dbg = { hitscan: (...a) => hitscan(...a), kill: (...a) => killEntity(...a), DEATH_FX, get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
