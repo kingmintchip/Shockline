@@ -119,14 +119,88 @@ export function stepHead(p, world, gravity, dt) {
   return boing;
 }
 export function removeHead(p) { p.scene.remove(p.obj); }
+// An explosion already throws the head as one of its pieces: take that piece over, so it bounces and stays like a popped one.
+export function adoptHead(piece, scene) {
+  piece.vel.y += FUNHOUSE.bobble.pop * 0.6;
+  return { obj: piece.obj, vel: piece.vel, axis: piece.axis, spin: piece.spin, r: piece.r, rest: 0, bounces: 0, scene };
+}
+
+// Heads stay on the map for the rest of the match once their owner respawns: they keep bouncing until they settle,
+// then they're baked. A settled head's parts are copied into a few shared meshes (one per material look), so a floor
+// covered in heads costs a handful of draw calls rather than six per head. Past MAX_HEADS the oldest one goes.
+const MAX_HEADS = 200;
+let heads = [], pile = [], pileScene = null, dirty = false, sinceBuild = 0;
+export const pileStats = { builds: 0, ms: 0 }; // for tests
+const looks = new Map(); // material look -> a frozen copy, so a dead head's visor stops following its owner's shield
+function lookOf(m) {
+  const key = [m.name, m.color?.getHex(), m.emissive?.getHex(), m.emissiveIntensity, m.opacity].join('|');
+  if (!looks.has(key)) { const c = m.clone(); looks.set(key, c); }
+  return looks.get(key);
+}
+export function keepHead(p) {
+  heads.push(p);
+  while (heads.length > MAX_HEADS) { const old = heads.shift(); if (old.baked) dirty = true; else removeHead(old); }
+}
+function bake(p) {
+  p.obj.updateMatrixWorld(true);
+  p.baked = [];
+  p.obj.traverse((o) => { if (o.isMesh) p.baked.push({ mat: lookOf(o.material), geo: o.geometry.clone().applyMatrix4(o.matrixWorld) }); });
+  pileScene = p.scene; removeHead(p); dirty = true;
+}
+function rebuildPile() {
+  dirty = false;
+  for (const m of pile) { pileScene.remove(m); m.geometry.dispose(); }
+  pile = [];
+  const byMat = new Map();
+  for (const p of heads) if (p.baked) for (const b of p.baked) { if (!byMat.has(b.mat)) byMat.set(b.mat, []); byMat.get(b.mat).push(b.geo); }
+  for (const [mat, geos] of byMat) {
+    let nv = 0, ni = 0;
+    for (const g of geos) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = new Uint32Array(ni);
+    let v = 0, k = 0;
+    for (const g of geos) {
+      P.set(g.attributes.position.array, v * 3); N.set(g.attributes.normal.array, v * 3);
+      const n = g.attributes.position.count;
+      if (g.index) for (const x of g.index.array) I[k++] = x + v; else for (let j = 0; j < n; j++) I[k++] = v + j;
+      v += n;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setIndex(new THREE.BufferAttribute(I, 1));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true;
+    pileScene.add(mesh); pile.push(mesh);
+    pileStats.meshes = pile.length;
+  }
+}
+// onBoing(pos) for a hard bounce
+export function updateHeads(world, gravity, dt, onBoing) {
+  for (const p of heads) {
+    if (p.baked) continue;
+    if (p.rest > 0.5 && sinceBuild >= 1) bake(p); // settled (bakes go in batches, at most one rebuild a second)
+    if (p.rest <= 0.5 && stepHead(p, world, gravity, dt) && onBoing) onBoing(p.obj.position);
+  }
+  sinceBuild += dt;
+  if (dirty && pileScene && sinceBuild >= 1) { const t = performance.now(); rebuildPile(); sinceBuild = 0; pileStats.builds++; pileStats.ms = Math.max(pileStats.ms, performance.now() - t); }
+}
+export function clearHeads() {
+  for (const p of heads) if (!p.baked) removeHead(p);
+  heads = [];
+  if (pileScene) for (const m of pile) { pileScene.remove(m); m.geometry.dispose(); }
+  pile = []; dirty = false; sinceBuild = 0;
+}
+export const headCount = () => heads.length;
 
 // ---------------------------------------------------------------- confetti
 // One instanced mesh holds every scrap of confetti in the match. Scraps flutter down (light drag, a little side-to-side
-// wobble), land flat on whatever they hit, lie there a few seconds and shrink away.
-const MAX = 2400;
+// wobble) and land flat on whatever they hit, and there they stay for the rest of the match, so the floor fills up as
+// the kills pile up. Slots are a ring: once all MAX are used, the oldest scraps on the floor make way for new ones.
+// Only flying scraps are simulated; a landed scrap is written into the instance buffer once and never touched again,
+// and only the slots that changed are uploaded each frame. One draw call however many there are.
+const MAX = 30000;
 const COLORS = [0xff3d8b, 0x3ff6ff, 0xffe14a, 0x7dff6a, 0xff8a2a, 0xb47bff, 0xffffff];
-let mesh = null, scraps = [], next = 0;
-const tM = new THREE.Matrix4(), tS = new V3(), tC = new THREE.Color(), FLAT = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
+let mesh = null, flying = [], seq = 0, lo = Infinity, hi = -1; // lo..hi: sequence numbers written since the last upload
+const tM = new THREE.Matrix4(), tS = new V3(1, 1, 1), tC = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const FLAT = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
 export function initConfetti(scene) {
   if (mesh) return;
   const geo = new THREE.PlaneGeometry(0.1, 0.06);
@@ -137,6 +211,7 @@ export function initConfetti(scene) {
   for (let i = 0; i < MAX; i++) mesh.setColorAt(i, tC.setHex(COLORS[i % COLORS.length]));
   scene.add(mesh);
 }
+export const confettiCount = () => Math.min(seq, MAX);
 // center: where the body was. dir: the killing blow's direction (optional), so the burst leans away from the killer.
 export function confettiBurst(center, dir, vel) {
   if (!mesh) return;
@@ -150,45 +225,47 @@ export function confettiBurst(center, dir, vel) {
       p: new V3(center.x + rand(-0.3, 0.3), center.y + rand(-0.7, 0.5), center.z + rand(-0.3, 0.3)), v: v.clone(),
       q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3))),
       axis: new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), spin: rand(6, 18), phase: rand(0, 6.3),
-      life: C.life * rand(0.8, 1.2), age: 0, landed: false, slot: next,
+      age: 0, seq: seq++,
     };
-    // a new burst takes over the oldest slots once the pool is full
-    if (scraps.length >= MAX) scraps.splice(scraps.findIndex((x) => x.slot === next), 1);
-    scraps.push(s); next = (next + 1) % MAX;
+    flying.push(s); touch(s.seq, tM.compose(s.p, s.q, tS)); // drawn where it starts, before its first step
   }
+  mesh.count = confettiCount();
 }
 export function updateConfetti(dt, world, gravity) {
-  if (!mesh) return;
-  const h = Math.min(dt, 1 / 30);
-  let top = 0;
-  for (let i = scraps.length - 1; i >= 0; i--) {
-    const s = scraps[i]; s.age += h;
-    if (s.age > s.life) { scraps.splice(i, 1); continue; }
-    if (!s.landed) {
-      s.v.y -= gravity * world.gravityScale(s.p) * 0.55 * h;
-      const drag = Math.exp(-(s.age < 0.25 ? 1.2 : 3.2) * h); // a sharp pop, then paper drag takes over
-      s.v.multiplyScalar(drag);
-      if (s.v.y < -1.6) s.v.y = -1.6; // paper falls slowly
-      s.p.addScaledVector(s.v, h);
-      s.p.x += Math.sin(s.age * 6 + s.phase) * 0.35 * h; s.p.z += Math.cos(s.age * 5 + s.phase) * 0.35 * h; // flutter
-      tQ.setFromAxisAngle(s.axis, s.spin * h); s.q.premultiply(tQ);
-      tA.copy(s.p);
-      if (collide(s.p, 0.02, world) && s.v.y <= 0) { s.landed = true; s.p.y -= 0.016; s.q.copy(FLAT).multiply(tQ.setFromAxisAngle(tB.set(0, 0, 1), s.phase)); }
-      else if (tA.distanceToSquared(s.p) > 1e-8) s.v.multiplyScalar(0.3);
-      if (s.p.y < -40) s.age = s.life;
-    }
-    const shrink = Math.min(1, (s.life - s.age) / 0.6);
-    tM.compose(s.p, s.q, tS.setScalar(shrink));
-    mesh.setMatrixAt(s.slot, tM);
-    top = Math.max(top, s.slot + 1);
+  if (!mesh || (!flying.length && hi < 0)) return;
+  const h = Math.min(dt, 1 / 30), maxAir = FUNHOUSE.confetti.maxAir;
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const s = flying[i]; s.age += h;
+    if (seq - s.seq > MAX) { flying.splice(i, 1); continue; } // its slot went to a newer scrap
+    s.v.y -= gravity * world.gravityScale(s.p) * 0.55 * h;
+    const drag = Math.exp(-(s.age < 0.25 ? 1.2 : 3.2) * h); // a sharp pop, then paper drag takes over
+    s.v.multiplyScalar(drag);
+    if (s.v.y < -1.6) s.v.y = -1.6; // paper falls slowly
+    s.p.addScaledVector(s.v, h);
+    s.p.x += Math.sin(s.age * 6 + s.phase) * 0.35 * h; s.p.z += Math.cos(s.age * 5 + s.phase) * 0.35 * h; // flutter
+    tQ.setFromAxisAngle(s.axis, s.spin * h); s.q.premultiply(tQ);
+    tA.copy(s.p);
+    let done = false;
+    if (collide(s.p, 0.02, world) && s.v.y <= 0) { // landed: lie flat, and stay
+      s.p.y -= 0.016; s.q.copy(FLAT).multiply(tQ.setFromAxisAngle(tB.set(0, 0, 1), s.phase)); done = true;
+    } else if (tA.distanceToSquared(s.p) > 1e-8) s.v.multiplyScalar(0.3);
+    if (s.age > maxAir) done = true; // caught on something odd in mid-air: leave it hanging there
+    const lost = s.p.y < -40; // fell out of the map
+    touch(s.seq, lost ? ZERO : tM.compose(s.p, s.q, tS));
+    if (done || lost) flying.splice(i, 1);
   }
-  // slots not in use draw at zero size
-  if (scraps.length < top) {
-    const used = new Set(scraps.map((s) => s.slot));
-    tM.makeScale(0, 0, 0);
-    for (let i = 0; i < top; i++) if (!used.has(i)) mesh.setMatrixAt(i, tM);
-  }
-  mesh.count = top;
-  mesh.instanceMatrix.needsUpdate = true;
+  if (hi < 0) return;
+  // upload only the slots that moved: one range, or two where the ring wraps
+  const attr = mesh.instanceMatrix, a = lo % MAX, b = hi % MAX;
+  attr.clearUpdateRanges();
+  if (hi - lo + 1 >= MAX) attr.addUpdateRange(0, MAX * 16);
+  else if (a <= b) attr.addUpdateRange(a * 16, (b - a + 1) * 16);
+  else { attr.addUpdateRange(a * 16, (MAX - a) * 16); attr.addUpdateRange(0, (b + 1) * 16); }
+  attr.needsUpdate = true;
+  lo = Infinity; hi = -1;
 }
-export function clearConfetti() { scraps = []; next = 0; if (mesh) mesh.count = 0; }
+function touch(n, m) { mesh.setMatrixAt(n % MAX, m); if (n < lo) lo = n; if (n > hi) hi = n; }
+export function clearConfetti() {
+  flying = []; seq = 0; lo = Infinity; hi = -1;
+  if (mesh) { mesh.count = 0; mesh.instanceMatrix.clearUpdateRanges(); }
+}
