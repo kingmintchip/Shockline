@@ -231,3 +231,12 @@ Final textures and lighting for the maps, real audio (the sounds are synthesized
 - **Mag Pistol** fires faster: 0.2 s between shots, was 0.3 (a perfect six-shot kill now takes 1.0 s, was 1.5 s).
 - **Click buffer** for every semi-auto gun: a click up to 0.15 s before the gun is ready fires the moment it is, so fast clicking isn't eaten by the cooldown.
 - In 2-minute bot matches on Relay with everyone holding the gun, the Saucer Launcher went from 19 shots per kill to 11 (41 kills to 59), and bots fire the pistol about 30% more often.
+
+## v0.15: Funhouse toggles (Big Head, Big Hands, Bobblehead, Confetti Kills)
+Silly toggles that stack on top of any mode, map and rule. Tick any mix under **Funhouse** in the menu (solo) or the party lobby (host). The host's picks go to everyone in the party, and the mode name shows them (for example "Free-for-all + Big Head + Confetti Kills").
+- **Big Head**: helmets grow to 3x from the neck. The head hit sphere grows with them (about 2.6x), so headshots get a lot easier. Bots aim for the new head.
+- **Big Hands**: giant gloves on everyone's body, and a pair of giant mitts in first person (the off hand throws a punch when you melee). Melee reaches 1.5x as far, the lunge starts from 1.3x as far, and a hit shoves 1.8x as hard.
+- **Bobblehead**: heads sit on a spring (and grow a little). They wobble with every footstep, tip back when you speed up, nod when you stop and swing out when you turn. On death the head pops off with a boing and bounces round the level until the respawn. An explosion throws it higher.
+- **Confetti Kills**: every death bursts into a cloud of confetti with a popper crack and a party horn. It takes the place of the ragdoll and the special deaths (explode and melt), and the scraps flutter down and lie on the floor for a few seconds. With Bobblehead on too, the head still pops off out of the confetti.
+- Only the head hit sphere and melee reach change the game. Everything else is cosmetic and runs on each screen, like the ragdolls.
+- Tuning: `FUNHOUSE` in `src/config.js`; the effects live in `src/funhouse.js`. Test link: `?fun=bighead,bighands,bobble,confetti` (any mix). QA mode strings take them with `+`, for example `ffa+bighead+confetti`.

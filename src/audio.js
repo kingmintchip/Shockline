@@ -250,6 +250,20 @@ export class Sfx {
       case 'lanesOff':
         this.tone('sawtooth', 660, 90, 0.7, 0.06 * v, { verb: 0.4 });
         break;
+      // ---- Funhouse
+      case 'partyHorn': // Confetti Kills: a popper crack, then a buzzy party horn that droops at the end
+        this.noise(0.05, 'highpass', 1800, 0.7 * v, { verb: 0.3 });
+        this.noise(0.12, 'bandpass', 900, 0.35 * v, { q: 1.5, to: 400 });
+        this.tone('sawtooth', 310, 350, 0.5, 0.11 * v, { delay: 0.05, attack: 0.03, verb: 0.35 });
+        this.tone('square', 621, 702, 0.5, 0.035 * v, { delay: 0.05, attack: 0.03 });
+        this.noise(0.5, 'bandpass', 1400, 0.06 * v, { delay: 0.05, q: 4, attack: 0.03 });
+        this.tone('sawtooth', 350, 210, 0.2, 0.09 * v, { delay: 0.53, verb: 0.35 });
+        break;
+      case 'boing': // Bobblehead: a spring
+        this.tone('sine', 170, 560, 0.22, 0.28 * v, { verb: 0.2 });
+        this.tone('triangle', 340, 1100, 0.18, 0.07 * v);
+        this.tone('sine', 560, 300, 0.25, 0.1 * v, { delay: 0.2 });
+        break;
       // ---- weapons
       case 'pistol': // a pistol that sounds like a shotgun
         this.noise(0.05, 'highpass', 2500, 0.7 * v, { dist: !far });

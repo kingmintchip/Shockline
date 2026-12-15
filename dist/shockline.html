@@ -106,6 +106,9 @@
   .invite input { width: 360px; text-transform: none; }
   .invite button { margin-top: 0; }
   #lb-status { font-size: 13px; color: var(--cyan); margin: 6px 0 14px; text-transform: none; letter-spacing: .03em; }
+  .fun-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; }
+  .fun-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .fun-row input { accent-color: var(--pink); margin: 0; }
   .lobby-grid { display: flex; gap: 18px; align-items: flex-start; }
   #lb-players { min-width: 320px; background: rgba(22,12,36,.7); border: 1px solid rgba(255,63,180,.5); padding: 12px 18px; }
   #lb-players h3 { margin: 0 0 8px; font-weight: normal; color: var(--pink); letter-spacing: .12em; font-size: 15px; }
@@ -117,6 +120,7 @@
   .lb-row.bots { opacity: .55; }
   .lb-hint { font-size: 11px; opacity: .6; margin-top: 8px; text-transform: none; }
   #lb-host { grid-template-columns: auto 160px; }
+  #lb-fun { grid-template-columns: 1fr; }
 </style>
 </head>
 <body>
@@ -145,7 +149,7 @@
 
 <div id="menu" class="overlay">
   <h1 class="title">SHOCKLINE</h1>
-  <div class="subtitle">working title · design build v0.13 · new modes</div>
+  <div class="subtitle">working title · design build v0.15 · funhouse</div>
   <div class="panel">
     <label for="opt-map">Map</label>
     <select id="opt-map"><option value="relay">Relay (canyon relay station)</option><option value="spindle">Spindle (station, low-grav atrium)</option><option value="cistern">Cistern (coolant channel)</option><option value="confetti">Confetti (Memphis fun-plex)</option><option value="halcyon">Halcyon Expo (Y2K pavilion)</option><option value="starlite">Starlite Motor Court (greybox)</option><option value="coralline">Coralline (greybox)</option><option value="kosmograd">Kosmograd (greybox)</option><option value="gunmetal">Gunmetal (greybox)</option><option value="whirligig">Whirligig Works (goo vat factory)</option><option value="lumen">Lumen Academy (edutainment school)</option></select><span></span>
@@ -160,6 +164,7 @@
     <select id="opt-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns each spawn)</option></select><span></span>
     <label for="opt-gravity">Gravity (solo)</label>
     <select id="opt-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select><span></span>
+    <label>Funhouse (solo)</label><div id="opt-fun" class="fun-row"></div><span></span>
     <label for="opt-bots">Bots (solo)</label><input id="opt-bots" type="range" min="1" max="7" step="1"><span id="opt-bots-val"></span>
     </div>
     <label for="opt-sens">Look sensitivity</label><input id="opt-sens" type="range" min="0.2" max="3" step="0.05"><span id="opt-sens-val"></span>
@@ -194,6 +199,7 @@
       <label for="lb-mode">Teams</label><select id="lb-mode"><option value="ffa">Free-for-all</option><option value="team">Teams (Ember vs Tide)</option></select>
       <label for="lb-weapons">Weapons</label><select id="lb-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns)</option></select>
       <label for="lb-gravity">Gravity</label><select id="lb-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select>
+      <label>Funhouse</label><div id="lb-fun" class="fun-row"></div>
       <label for="lb-fill">Fill to 8 with bots</label><input id="lb-fill" type="checkbox">
       <label for="lb-diff">Bot skill</label><select id="lb-diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
     </div>
@@ -81095,6 +81101,20 @@ export const MODES = {
 // Low Orbit: a gravity rule that works with every mode. Lower gravity, slightly softer jump, so jumps go higher and hang.
 export const LOW_ORBIT = { name: 'Low Orbit', gravity: 0.45, jump: 0.85 };
 
+// Funhouse: silly toggles that stack on top of any mode, map and rule (?fun=bighead,bighands,bobble,confetti).
+// Each one is independent. GUESS: all numbers, tune by feel.
+export const FUNHOUSE = {
+  // helmets grow from the neck; the head hit sphere grows with them, so headshots get easier
+  bighead: { name: 'Big Head', scale: 3, hitScale: 2.6 },
+  // giant gloves on the body and in first person; melee reaches further, lunges further and shoves harder
+  bighands: { name: 'Big Hands', scale: 2.6, reach: 1.5, lunge: 1.3, push: 1.8 },
+  // heads sit on a spring and wobble when you run, jump or turn, then pop off when you die
+  bobble: { name: 'Bobblehead', scale: 1.35, spring: 140, damp: 7, drive: 0.02, pop: 8.5 },
+  // every death bursts into confetti with a party horn, instead of a ragdoll, an explosion or a melt
+  confetti: { name: 'Confetti Kills', pieces: 220, speed: 6.5, life: 7 },
+};
+export const FUN_KEYS = Object.keys(FUNHOUSE);
+
 // Bot skill tiers. Bots are limited like a person rather than by dice rolls on accuracy:
 // they see the world a beat late, re-react when you change direction, and aim with a springy
 // "hand" that overshoots and settles. Angles in radians unless noted. GUESS: all numbers, tune by feel.
@@ -81412,6 +81432,20 @@ export class Sfx {
         break;
       case 'lanesOff':
         this.tone('sawtooth', 660, 90, 0.7, 0.06 * v, { verb: 0.4 });
+        break;
+      // ---- Funhouse
+      case 'partyHorn': // Confetti Kills: a popper crack, then a buzzy party horn that droops at the end
+        this.noise(0.05, 'highpass', 1800, 0.7 * v, { verb: 0.3 });
+        this.noise(0.12, 'bandpass', 900, 0.35 * v, { q: 1.5, to: 400 });
+        this.tone('sawtooth', 310, 350, 0.5, 0.11 * v, { delay: 0.05, attack: 0.03, verb: 0.35 });
+        this.tone('square', 621, 702, 0.5, 0.035 * v, { delay: 0.05, attack: 0.03 });
+        this.noise(0.5, 'bandpass', 1400, 0.06 * v, { delay: 0.05, q: 4, attack: 0.03 });
+        this.tone('sawtooth', 350, 210, 0.2, 0.09 * v, { delay: 0.53, verb: 0.35 });
+        break;
+      case 'boing': // Bobblehead: a spring
+        this.tone('sine', 170, 560, 0.22, 0.28 * v, { verb: 0.2 });
+        this.tone('triangle', 340, 1100, 0.18, 0.07 * v);
+        this.tone('sine', 560, 300, 0.25, 0.1 * v, { delay: 0.2 });
         break;
       // ---- weapons
       case 'pistol': // a pistol that sounds like a shotgun
@@ -82603,8 +82637,11 @@ export function spacemanModel(opts = {}) {
     const L1 = E.distanceTo(S), L2 = Wr.distanceTo(E);
     const fore = new THREE.Group(); fore.position.set(0, -L1, 0); arm.add(fore);
     const q1 = new THREE.Quaternion().setFromUnitVectors(Wr.clone().sub(E).normalize(), _down);
-    addParts(fore, [...(parts[`forearm.${s}`] || []), ...(parts[`hand.${s}`] || [])], E, mats, q1);
-    arm.userData = { fore, L1, L2, side };
+    addParts(fore, parts[`forearm.${s}`] || [], E, mats, q1);
+    // the glove gets its own group at the wrist, so Big Hands can scale it from there
+    const hand = new THREE.Group(); hand.position.set(0, -L2, 0); fore.add(hand);
+    addParts(hand, parts[`hand.${s}`] || [], Wr, mats, q1);
+    arm.userData = { fore, hand, L1, L2, side };
   }
 
   const gunHold = new THREE.Group(); gunHold.position.copy(P('weapon_hold')).sub(P('hips')); gunHold.scale.setScalar(0.93); torso.add(gunHold);
@@ -82632,7 +82669,22 @@ export function spacemanModel(opts = {}) {
     if (mats.M_Visor) mats.M_Visor.emissive.setHex(broken ? BROKEN : SHIELD);
     packs.forEach((m, i) => { m.emissive.setHex(col); m.emissiveIntensity = broken ? I : (frac > i / 3 + 0.01 ? I : 0); });
   };
-  g.userData = { legL: legs[0], legR: legs[1], torso, head, gunHold, shell, arms, setShield };
+  g.userData = { legL: legs[0], legR: legs[1], torso, head, gunHold, shell, arms, hands: arms.map((a) => a.userData.hand), setShield };
+  return g;
+}
+
+// One glove on its own, centred on the wrist with the fingers pointing down -y (side 'L' or 'R'). Big Hands puts a
+// pair of these in first person.
+export function gloveModel(side = 'R', team = 0x2f7fd6) {
+  const { parts, pos } = body();
+  const mats = {}, g = new THREE.Group();
+  const E = pos[`forearm.${side}`], Wr = pos[`hand.${side}`];
+  const q = new THREE.Quaternion().setFromUnitVectors(Wr.clone().sub(E).normalize(), _down);
+  addParts(g, parts[`hand.${side}`] || [], Wr, mats, q);
+  // a team-coloured cuff band, so a giant fist in first person reads as a glove and not a dark blob
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.016, 8, 20), new THREE.MeshStandardMaterial({ color: team, roughness: 0.5 }));
+  cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.012; g.add(cuff);
+  g.traverse((o) => { o.castShadow = false; });
   return g;
 }
 
@@ -83983,6 +84035,7 @@ export function objectiveStatus(focus) {
 import * as THREE from 'three';
 import { T, WEAPONS, DIFFICULTY, BOT_PROFILES, DEFAULT_PROFILE, MODES } from 'shk/config';
 import { objectiveGoal, atObjective, carrying, O as OBJ } from 'shk/modes';
+import { headHit, reach } from 'shk/funhouse';
 
 // Holding the Live Wire, a bot fights like it has a club: close in and swing (game.js turns fire into a swing).
 const CORE_DEF = { id: 'core', name: 'Live Wire', botRange: [0, 2.5], mode: 'semi', auto: true, zoom: 0, cooldown: MODES.wire.swingCooldown, priority: 0, mag: 1 };
@@ -84221,7 +84274,7 @@ function fight(b, t, D, m, P, eye, dt) {
     const lead = D.lead * D.perceive; // better players partly make up for their own reaction lag
     _aim.set(_p.x + _v.x * lead, _p.y, _p.z + _v.z * lead);
   }
-  _aim.y += b.aimHead && t.shield <= 0 ? h - 0.2 : h * 0.62;
+  _aim.y += b.aimHead && t.shield <= 0 ? headHit(h)[0] : h * 0.62; // headHit: Big Head moves the head up
   m.aimPoint.copy(_aim);
 
   const dx = _aim.x - eye.x, dy = _aim.y - eye.y, dz = _aim.z - eye.z, hd = Math.hypot(dx, dz), dist = Math.hypot(hd, dy);
@@ -84287,7 +84340,7 @@ function fight(b, t, D, m, P, eye, dt) {
     } else if (def.auto) inp.fire = true;
     else if (g.time >= b.nextSemi) { inp.fire = true; b.nextSemi = g.time + def.cooldown + rand(0, D.semiDelay); }
   }
-  if (dist < T.meleeRange + 0.5) inp.melee = true;
+  if (dist < T.meleeRange * reach().reach + 0.5) inp.melee = true; // Big Hands reach further
   if (b.grenades > 0 && dist > 8 && dist < 24 && g.time > b.nextGrenade) {
     if (Math.random() < D.grenadeChance * (0.6 + P.aggression * 0.8)) inp.grenade = true;
     b.nextGrenade = g.time + rand(4, 8);
@@ -84725,7 +84778,7 @@ export function startExplode(mesh, scene, vel, push, blasts, hooks) {
   };
   // each body group becomes its own chunk (only its own meshes: the head, arms and gun are separate groups)
   const groups = [[u.torso, 0.3], [u.head, 0.22], [u.legL, 0.18], [u.legR, 0.18]];
-  for (const arm of u.arms) groups.push([arm, 0.12], [arm.userData.fore, 0.12]);
+  for (const arm of u.arms) { groups.push([arm, 0.12], [arm.userData.fore, 0.12]); if (arm.userData.hand) groups.push([arm.userData.hand, 0.1]); }
   for (const [g, r] of groups) {
     const piece = new THREE.Group();
     for (const c of g.children) if (c.isMesh) piece.add(c.clone());
@@ -85001,13 +85054,209 @@ export function swooshMesh(radius, side, color = 0xff7a2a, sweep = 2.6) {
   return m;
 }
 </script>
+<script type="text/plain" data-module="shk/funhouse">// Funhouse: silly toggles that stack on top of any mode (tuning in FUNHOUSE, config.js).
+//   Big Head       - helmets 3x from the neck, and a head hit sphere to match.
+//   Big Hands      - giant gloves on the body and in first person; melee reaches further (game.js reads reach()).
+//   Bobblehead     - heads ride a spring and wobble with every step, jump and turn, then pop off on death.
+//   Confetti Kills - deaths burst into confetti with a party horn, in place of the ragdoll or the special deaths.
+// The host and every client apply the same toggles (they travel with the match rules), but everything drawn here is
+// cosmetic and runs on each screen by itself, like the ragdolls. Only the hit sphere and melee reach change the game.
+import * as THREE from 'three';
+import { FUNHOUSE, FUN_KEYS } from 'shk/config';
+import { collide } from 'shk/ragdoll';
+
+const V3 = THREE.Vector3;
+const tA = new V3(), tB = new V3(), tQ = new THREE.Quaternion();
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------------------------------------------------------------- the toggles
+export const FUN = Object.fromEntries(FUN_KEYS.map((k) => [k, false]));
+// 'bighead,confetti' <-> { bighead: true, confetti: true }. Unknown words are ignored, order doesn't matter.
+export const parseFun = (str) => new Set(String(str || '').split(/[,+ ]/).filter((k) => FUNHOUSE[k]));
+export const funString = (set) => FUN_KEYS.filter((k) => set.has(k)).join(',');
+export function setFun(str) { const s = parseFun(str); for (const k of FUN_KEYS) FUN[k] = s.has(k); }
+export const funNames = (str) => FUN_KEYS.filter((k) => parseFun(str).has(k)).map((k) => FUNHOUSE[k].name);
+export const anyFun = () => FUN_KEYS.some((k) => FUN[k]);
+
+// ---------------------------------------------------------------- sizes and reach
+const HEAD_R = 0.21; // the Mk2 helmet's radius; it sits on the neck, so growing it lifts its centre by (scale - 1) * HEAD_R
+export const headScale = () => (FUN.bighead ? FUNHOUSE.bighead.scale : FUN.bobble ? FUNHOUSE.bobble.scale : 1);
+export const handScale = () => (FUN.bighands ? FUNHOUSE.bighands.scale : 1);
+// Head hit sphere for a player of this height: [centre height above their feet, radius]. Stock is (h - 0.2, 0.24).
+export function headHit(h) {
+  const s = headScale();
+  if (s === 1) return [h - 0.2, 0.24];
+  return [h - 0.2 + (s - 1) * HEAD_R, 0.24 * (FUN.bighead ? FUNHOUSE.bighead.hitScale : s)];
+}
+// Melee: [strike range, lunge range, shove] multipliers.
+export const reach = () => (FUN.bighands ? FUNHOUSE.bighands : { reach: 1, lunge: 1, push: 1 });
+
+// ---------------------------------------------------------------- posing a live spaceman
+// Called every frame for each living player after game.js has posed them. Bobblehead: the head is a damped spring
+// pushed around by the body's acceleration (measured from how the model moves, so it works for interpolated
+// players on clients too) and by each footfall.
+export function poseFun(e, u, dt) {
+  const hs = headScale(), ks = handScale();
+  if (u.head.scale.x !== hs) u.head.scale.setScalar(hs);
+  if (u.hands) for (const h of u.hands) if (h.scale.x !== ks) h.scale.setScalar(ks);
+  if (!FUN.bobble || dt <= 0) return;
+  const B = FUNHOUSE.bobble;
+  const b = e.bobble || (e.bobble = { x: 0, z: 0, vx: 0, vz: 0, px: e.pos.x, py: e.pos.y, pz: e.pos.z, ux: 0, uy: 0, uz: 0, yaw: e.yaw, step: 0 });
+  // velocity from the frame-to-frame motion, then acceleration from that, both in the player's own frame
+  const ux = (e.pos.x - b.px) / dt, uy = (e.pos.y - b.py) / dt, uz = (e.pos.z - b.pz) / dt;
+  const teleport = Math.abs(ux) + Math.abs(uy) + Math.abs(uz) > 60;
+  const ax = teleport ? 0 : (ux - b.ux) / dt, ay = teleport ? 0 : (uy - b.uy) / dt, az = teleport ? 0 : (uz - b.uz) / dt;
+  b.px = e.pos.x; b.py = e.pos.y; b.pz = e.pos.z; b.ux = ux; b.uy = uy; b.uz = uz;
+  // smooth the acceleration a little: positions on a client arrive in 30 Hz steps
+  const k = Math.min(1, dt * 14);
+  b.ax = (b.ax || 0) + (ax - (b.ax || 0)) * k; b.ay = (b.ay || 0) + (ay - (b.ay || 0)) * k; b.az = (b.az || 0) + (az - (b.az || 0)) * k;
+  const c = Math.cos(e.yaw), s = Math.sin(e.yaw);
+  const fwd = -b.ax * s - b.az * c, side = b.ax * c - b.az * s; // forward is -z at yaw 0
+  let turn = e.yaw - b.yaw; while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI;
+  b.yaw = e.yaw;
+  // the head lags behind: speed up and it tips back, stop and it nods forward, strafe and it leans out, land and it squashes forward
+  const tx = lean(-fwd * B.drive + b.ay * B.drive * 0.5), tz = lean(side * B.drive);
+  b.vz += lean(turn * 3) * 3; // a quick turn flings it sideways
+  const speed = Math.hypot(ux, uz), step = Math.floor((e.walkPhase || 0) / Math.PI);
+  if (step !== b.step && speed > 1.5) { b.vz += (step % 2 ? 1 : -1) * 1.6; b.vx += 0.9; } // a kick every footfall
+  b.step = step;
+  // integrate in small steps: the spring is stiff
+  const n = Math.ceil(dt / (1 / 120)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    b.vx += (B.spring * (tx - b.x) - B.damp * b.vx) * h; b.x += b.vx * h;
+    b.vz += (B.spring * (tz - b.z) - B.damp * b.vz) * h; b.z += b.vz * h;
+  }
+  b.x = THREE.MathUtils.clamp(b.x, -0.9, 0.9); b.z = THREE.MathUtils.clamp(b.z, -0.9, 0.9);
+  u.head.rotation.x += b.x; u.head.rotation.z = b.z;
+}
+const lean = (v) => THREE.MathUtils.clamp(v, -0.6, 0.6);
+export function resetFun(e, u) {
+  e.bobble = null;
+  u.head.visible = true; u.head.rotation.z = 0;
+}
+
+// ---------------------------------------------------------------- a head popping off
+// A copy of the head leaves the body with a spring-loaded hop and bounces round the level until the respawn.
+export function popHead(mesh, scene, vel, dir) {
+  const u = mesh.userData;
+  mesh.updateMatrixWorld(true);
+  const piece = new THREE.Group();
+  for (const c of u.head.children) if (c.isMesh) piece.add(c.clone());
+  u.head.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
+  const box = new THREE.Box3().setFromObject(piece), mid = box.getCenter(new V3());
+  const pivot = new THREE.Group(); pivot.position.copy(mid); piece.position.sub(mid); pivot.add(piece);
+  scene.add(pivot);
+  u.head.visible = false;
+  const v = vel.clone().multiplyScalar(0.4).add(tA.set(rand(-1.2, 1.2), FUNHOUSE.bobble.pop * rand(0.85, 1.15), rand(-1.2, 1.2)));
+  if (dir) v.addScaledVector(dir, 2.5);
+  const r = HEAD_R * headScale();
+  return { obj: pivot, vel: v, axis: new V3(rand(-1, 1), rand(-0.3, 0.3), rand(-1, 1)).normalize(), spin: rand(8, 14), r, rest: 0, bounces: 0, scene };
+}
+// Returns true on a bounce hard enough to boing.
+export function stepHead(p, world, gravity, dt) {
+  if (p.rest > 0.5) return false;
+  const h = Math.min(dt, 1 / 30), q = p.obj.position;
+  p.vel.y -= gravity * world.gravityScale(q) * h;
+  if (world.inWater(q)) p.vel.multiplyScalar(Math.exp(-3 * h));
+  q.addScaledVector(p.vel, h);
+  tQ.setFromAxisAngle(p.axis, p.spin * h); p.obj.quaternion.premultiply(tQ);
+  tA.copy(q); collide(q, p.r, world); tA.subVectors(q, tA);
+  let boing = false;
+  if (tA.lengthSq() > 1e-10) {
+    const nrm = tA.normalize(), vn = p.vel.dot(nrm);
+    if (vn < 0) {
+      boing = vn < -2.5 && p.bounces < 6; p.bounces++;
+      p.vel.addScaledVector(nrm, -vn * 1.75); // rubbery: keeps most of its bounce
+      p.vel.multiplyScalar(0.8); p.spin *= 0.75;
+    }
+  }
+  p.rest = p.vel.lengthSq() < 0.2 ? p.rest + h : 0;
+  if (q.y < -40) p.rest = 9;
+  return boing;
+}
+export function removeHead(p) { p.scene.remove(p.obj); }
+
+// ---------------------------------------------------------------- confetti
+// One instanced mesh holds every scrap of confetti in the match. Scraps flutter down (light drag, a little side-to-side
+// wobble), land flat on whatever they hit, lie there a few seconds and shrink away.
+const MAX = 2400;
+const COLORS = [0xff3d8b, 0x3ff6ff, 0xffe14a, 0x7dff6a, 0xff8a2a, 0xb47bff, 0xffffff];
+let mesh = null, scraps = [], next = 0;
+const tM = new THREE.Matrix4(), tS = new V3(), tC = new THREE.Color(), FLAT = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
+export function initConfetti(scene) {
+  if (mesh) return;
+  const geo = new THREE.PlaneGeometry(0.1, 0.06);
+  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false });
+  mesh = new THREE.InstancedMesh(geo, mat, MAX);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false; mesh.count = 0;
+  for (let i = 0; i < MAX; i++) mesh.setColorAt(i, tC.setHex(COLORS[i % COLORS.length]));
+  scene.add(mesh);
+}
+// center: where the body was. dir: the killing blow's direction (optional), so the burst leans away from the killer.
+export function confettiBurst(center, dir, vel) {
+  if (!mesh) return;
+  const C = FUNHOUSE.confetti;
+  for (let i = 0; i < C.pieces; i++) {
+    const out = tA.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize();
+    const v = out.multiplyScalar(C.speed * rand(0.35, 1)).add(tB.set(0, rand(1.5, 4.5), 0));
+    if (dir) v.addScaledVector(dir, rand(0.5, 2.5));
+    if (vel) v.addScaledVector(vel, 0.3);
+    const s = {
+      p: new V3(center.x + rand(-0.3, 0.3), center.y + rand(-0.7, 0.5), center.z + rand(-0.3, 0.3)), v: v.clone(),
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3))),
+      axis: new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), spin: rand(6, 18), phase: rand(0, 6.3),
+      life: C.life * rand(0.8, 1.2), age: 0, landed: false, slot: next,
+    };
+    // a new burst takes over the oldest slots once the pool is full
+    if (scraps.length >= MAX) scraps.splice(scraps.findIndex((x) => x.slot === next), 1);
+    scraps.push(s); next = (next + 1) % MAX;
+  }
+}
+export function updateConfetti(dt, world, gravity) {
+  if (!mesh) return;
+  const h = Math.min(dt, 1 / 30);
+  let top = 0;
+  for (let i = scraps.length - 1; i >= 0; i--) {
+    const s = scraps[i]; s.age += h;
+    if (s.age > s.life) { scraps.splice(i, 1); continue; }
+    if (!s.landed) {
+      s.v.y -= gravity * world.gravityScale(s.p) * 0.55 * h;
+      const drag = Math.exp(-(s.age < 0.25 ? 1.2 : 3.2) * h); // a sharp pop, then paper drag takes over
+      s.v.multiplyScalar(drag);
+      if (s.v.y < -1.6) s.v.y = -1.6; // paper falls slowly
+      s.p.addScaledVector(s.v, h);
+      s.p.x += Math.sin(s.age * 6 + s.phase) * 0.35 * h; s.p.z += Math.cos(s.age * 5 + s.phase) * 0.35 * h; // flutter
+      tQ.setFromAxisAngle(s.axis, s.spin * h); s.q.premultiply(tQ);
+      tA.copy(s.p);
+      if (collide(s.p, 0.02, world) && s.v.y <= 0) { s.landed = true; s.p.y -= 0.016; s.q.copy(FLAT).multiply(tQ.setFromAxisAngle(tB.set(0, 0, 1), s.phase)); }
+      else if (tA.distanceToSquared(s.p) > 1e-8) s.v.multiplyScalar(0.3);
+      if (s.p.y < -40) s.age = s.life;
+    }
+    const shrink = Math.min(1, (s.life - s.age) / 0.6);
+    tM.compose(s.p, s.q, tS.setScalar(shrink));
+    mesh.setMatrixAt(s.slot, tM);
+    top = Math.max(top, s.slot + 1);
+  }
+  // slots not in use draw at zero size
+  if (scraps.length < top) {
+    const used = new Set(scraps.map((s) => s.slot));
+    tM.makeScale(0, 0, 0);
+    for (let i = 0; i < top; i++) if (!used.has(i)) mesh.setMatrixAt(i, tM);
+  }
+  mesh.count = top;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+export function clearConfetti() { scraps = []; next = 0; if (mesh) mesh.count = 0; }
+</script>
 <script type="text/plain" data-module="shk/game">// SHOCKLINE (working title) - web feel-test.
 import * as THREE from 'three';
-import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX } from 'shk/config';
+import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX, FUNHOUSE, FUN_KEYS } from 'shk/config';
 import { initBots, updateBots, botHurt } from 'shk/bots';
 import { World, makeSky, paintSky } from 'shk/world';
 import { initModes, setupObjective, clearObjective, updateObjective, updateObjectiveVisuals, objectiveMarker, objectiveStatus, objSnap, applyObjSnap, carrying, coreModel, animateCore, isObjective, limit as objLimit, modeTitle, O as OBJ } from 'shk/modes';
-import { spacemanModel, gunModel as gunModelMk2, grenadeModel, HELMETS, TEAMS } from 'shk/mk2';
+import { spacemanModel, gunModel as gunModelMk2, grenadeModel, gloveModel, HELMETS, TEAMS } from 'shk/mk2';
+import { FUN, setFun, parseFun, funString, funNames, headHit, reach, poseFun, resetFun, popHead, stepHead, removeHead, initConfetti, confettiBurst, updateConfetti, clearConfetti } from 'shk/funhouse';
 import { instance } from 'shk/glb';
 import { startRagdoll, stepRagdoll, restorePose } from 'shk/ragdoll';
 import { startExplode, startMelt, stepDeathFx, endDeathFx } from 'shk/deathfx';
@@ -85031,6 +85280,7 @@ if (params.has('seed')) {
   Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const WEAPONS_RULE = params.get('weapons'), GAME_RULE = params.get('game'), GRAVITY_RULE = params.get('gravity'); // ?game=hill|wire&gravity=low
+const FUN_RULE = params.get('fun'); // ?fun=bighead,bighands,bobble,confetti turns on Funhouse toggles (any mix)
  // ?weapons=grabbag forces Grab Bag (QA and testing)
 const GIVE = (params.get('give') || '').split(',').filter((id) => WEAPONS[id]);
 const PARTY = cleanCode(params.get('party'));
@@ -85042,7 +85292,7 @@ const INTERP = 0.1;        // clients draw other players this many seconds in th
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fill: true, map: 'relay' };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fun: '', fill: true, map: 'relay' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -85391,9 +85641,10 @@ function moveTowards(cur, target, maxDelta) {
 function rayEntity(origin, dir, e, out) {
   ray.origin.copy(origin); ray.direction.copy(dir);
   let best = Infinity, head = false;
-  const hc = tE.set(e.pos.x, e.pos.y + e.height - 0.2, e.pos.z);
+  const [hy, hr] = headHit(e.height); // Big Head and Bobblehead grow it
+  const hc = tE.set(e.pos.x, e.pos.y + hy, e.pos.z);
   const sph = rayEntity.sph || (rayEntity.sph = new THREE.Sphere());
-  sph.center.copy(hc); sph.radius = 0.24;
+  sph.center.copy(hc); sph.radius = hr;
   if (ray.intersectSphere(sph, out)) { best = out.distanceTo(origin); head = true; }
   const box = rayEntity.box || (rayEntity.box = new THREE.Box3());
   box.min.set(e.pos.x - 0.38, e.pos.y, e.pos.z - 0.38); box.max.set(e.pos.x + 0.38, e.pos.y + e.height - 0.38, e.pos.z + 0.38);
@@ -85728,7 +85979,8 @@ function melee(e) {
 }
 function meleeStrike(e) {
   const eye = e.eyePos(tA), aim = e.aimDir(tB);
-  let best = null, bd = T.lungeRange;
+  const R = reach(); // Big Hands
+  let best = null, bd = T.lungeRange * R.lunge;
   for (const o of G.entities) {
     if (!foes(e, o) || !o.alive) continue;
     const c = tC.set(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z);
@@ -85740,7 +85992,7 @@ function meleeStrike(e) {
     best = o; bd = d;
   }
   if (!best) return;
-  if (bd > T.meleeRange) { e.lungeT = 0.22; e.lungeTarget = best; if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 6; } if (e.remote) emit({ e: 'lunge', to: e.id }); }
+  if (bd > T.meleeRange * R.reach) { e.lungeT = 0.22; e.lungeTarget = best; if (e === G.player) { sfx.play('lunge', 0.8); G.fovPunch += 6; } if (e.remote) emit({ e: 'lunge', to: e.id }); }
   else meleeHit(e, best);
 }
 
@@ -85754,8 +86006,8 @@ function meleeHit(e, o) {
   const swing = carrying(e);
   if (swing) { const a = e.eyePos(new V3()).addScaledVector(e.aimDir(new V3()), 0.6).setY(e.eyeY() - 0.25), b = new V3(o.pos.x, o.pos.y + o.height * 0.6, o.pos.z); zapFx(a, b, e === G.player, o === G.player); emit({ e: 'zap', a: v3a(a), b: v3a(b), id: e.id, v: o.id }); }
   applyDamage(o, swing ? MODES.wire.swingDamage : T.meleeDamage, { attacker: e, bleed: true, instakill: behind, weapon: swing ? 'Live Wire' : behind ? 'Melee (from behind)' : 'Melee' });
-  const push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5);
-  o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2);
+  const shove = reach().push, push = tC.subVectors(o.pos, e.pos).setY(0).normalize().multiplyScalar(5 * shove);
+  o.vel.x += push.x; o.vel.z += push.z; o.vel.y = Math.max(o.vel.y, 2 * shove);
 }
 // Ion Cleaver. The lock: the nearest foe inside lungeRange, close to the crosshair and in sight.
 // The same test turns the crosshair red, so what you see is what the slash will do.
@@ -86346,10 +86598,13 @@ function applyRules(r) {
   G.game = MODES[r.game] ? r.game : 'slayer';
   G.grabBag = r.weapons === 'grabbag';
   G.lowOrbit = r.gravity === 'low';
+  G.fun = funString(parseFun(r.fun)); setFun(G.fun);
 }
-const rulesMsg = () => ({ mode: G.mode, gm: G.game, gb: G.grabBag ? 1 : 0, lo: G.lowOrbit ? 1 : 0 });
-const modeName = (mode, game, gb, lo) => [gb && GRAB_BAG.name, lo && LOW_ORBIT.name].filter(Boolean).join(' ') + (gb || lo ? ' ' : '') + modeTitle(game || 'slayer', mode === 'team');
-const curModeName = () => modeName(G.mode, G.game, G.grabBag, G.lowOrbit);
+const rulesMsg = () => ({ mode: G.mode, gm: G.game, gb: G.grabBag ? 1 : 0, lo: G.lowOrbit ? 1 : 0, fn: G.fun || undefined });
+// Funhouse toggles go on the end: "Grab Bag Free-for-all + Big Head + Confetti Kills"
+const modeName = (mode, game, gb, lo, fun) => [gb && GRAB_BAG.name, lo && LOW_ORBIT.name].filter(Boolean).join(' ') + (gb || lo ? ' ' : '') + modeTitle(game || 'slayer', mode === 'team')
+  + funNames(fun).map((n) => ` + ${n}`).join('');
+const curModeName = () => modeName(G.mode, G.game, G.grabBag, G.lowOrbit, G.fun);
 const pointsOf = (e) => (G.game === 'slayer' ? e.kills : Math.floor(e.score));
 function spawnEntity(e) {
   const s = pickSpawn(e);
@@ -86386,7 +86641,7 @@ function updateEntity(e, dt) {
         if (d3 < B.hitRange * 0.75) bladeHit(e, t);
         else { e.vel.set((d.x / d3) * B.lungeSpeed, (d.y / d3) * B.lungeSpeed + 1.5, (d.z / d3) * B.lungeSpeed); }
         if (e.lungeT <= 0) e.lungeBlade = false;
-      } else if (dist < T.meleeRange * 0.8) meleeHit(e, t);
+      } else if (dist < T.meleeRange * reach().reach * 0.8) meleeHit(e, t);
       else { e.vel.x = (d.x / dist) * 13; e.vel.z = (d.z / dist) * 13; }
     }
     crouchStep(e, inp);
@@ -86456,6 +86711,7 @@ function padStep(e) {
 // ---------------------------------------------------------------- bots
 // The bot brain lives in bots.js.
 initBots({ G, settings, world: () => world, foes, blankInput, scene });
+initConfetti(scene);
 initModes({ G, scene, world: () => world, foes, dropPos, teamColors: TEAM_COLORS, announce: (text) => { emit({ e: 'ann', t: text }); if (!G.cosmetic) centerMsg(text); } });
 
 // ---------------------------------------------------------------- input
@@ -86805,6 +87061,27 @@ function updateViewModel(dt) {
     -0.48 + G.vmKick + M[2] + pump * 0.05);
   vmRoot.rotation.set(G.vmRot + reloadDip * 0.6 + M[3] + pump * 0.15, M[4] + pump * 0.1, reloadDip * 0.3 + M[5] + pump * 0.35);
   vmRoot.visible = p.alive && !G.zoomed;
+  updateGloves(M);
+}
+// Big Hands in first person: a giant glove on the grip and one under the barrel. On a melee the off hand throws a punch.
+let vmGloves = null;
+const GLOVE_AT = { // [right x, y, z, left x, y, z] in gun space; the default fits the rifles
+  _: [0.1, -0.09, 0.06, -0.12, -0.08, -0.24],
+  pistol: [0.1, -0.1, 0.08, -0.1, -0.12, 0.02], blade: [0.1, -0.09, 0.04, null], core: [0.1, -0.1, 0.06, null],
+};
+function updateGloves(M) {
+  if (!FUN.bighands) { if (vmGloves) vmGloves.forEach((g) => (g.visible = false)); return; }
+  if (!vmGloves || vmGloves.color !== G.player.color) { // in your own colours
+    if (vmGloves) vmGloves.forEach((g) => vmRoot.remove(g));
+    vmGloves = ['R', 'L'].map((side) => { const g = new THREE.Group(); g.add(gloveModel(side, G.player.color)); vmRoot.add(g); return g; });
+    vmGloves.color = G.player.color;
+  }
+  const at = GLOVE_AT[vmGunId] || GLOVE_AT._, k = FUNHOUSE.bighands.scale * 0.6;
+  const punch = Math.sin(Math.PI * clamp(G.meleeT / 0.3, 0, 1));
+  const [R, L] = vmGloves;
+  R.visible = true; R.scale.setScalar(k); R.position.set(at[0], at[1], at[2]); R.rotation.set(-1.1, 0.4, 0.5);
+  L.visible = at[3] !== null;
+  if (L.visible) { L.scale.setScalar(k); L.position.set(at[3] - punch * 0.08, at[4] + punch * 0.06, at[5] - punch * 0.35); L.rotation.set(-1.4 - punch * 0.3, 0, -0.5 + punch * 0.5); }
 }
 
 // Ion Cleaver swing, first person. Slashes alternate forehand and backhand. Every slash cocks the blade
@@ -86852,10 +87129,12 @@ function updateMeshes(dt) {
       if (e.rag && e.rag.kk !== kk && kk && kk.time >= e.deathTime - 0.1 && G.time - e.deathTime < 0.5) { endDeath(e); }
       if (!e.rag) e.rag = beginRagdoll(e);
       else if (e.rag.kind === 'rag') stepRagdoll(e.rag, m, world, T.gravity * orbit(), dt);
-      else stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      else if (e.rag.kind !== 'confetti') stepDeathFx(e.rag, m, world, T.gravity * orbit(), dt);
+      if (e.rag.head && stepHead(e.rag.head, world, T.gravity * orbit(), dt)) sfx.play('boing', e === G.focus ? 0.7 : volAt(e.rag.head.obj.position) * 0.8);
       const show = G.time - e.deathTime < T.respawnTime - 0.3;
-      m.visible = show && e.rag.kind !== 'explode';
+      m.visible = show && e.rag.kind !== 'explode' && e.rag.kind !== 'confetti';
       if (e.rag.kind === 'explode') for (const p of e.rag.pieces) p.obj.visible = show;
+      if (e.rag.head) e.rag.head.obj.visible = show;
       continue;
     }
     if (e.rag) endDeath(e);
@@ -86880,6 +87159,7 @@ function updateMeshes(dt) {
     const sw = holdId === 'blade' ? G.time - (e.swingAt || -9) : 9;
     if (sw < BLADE_END) { bladePose(sw, e.swingSide || 1, tPose); u.torso.rotation.y = tPose[4] * 0.55; u.torso.rotation.z = tPose[5] * 0.12; u.gunHold.rotation.x = tPose[3] * 0.8; }
     else if (u.torso.rotation.y !== 0) { u.torso.rotation.y = 0; u.torso.rotation.z = 0; u.gunHold.rotation.x = 0; }
+    poseFun(e, u, dt); // Funhouse: head and glove sizes, the bobblehead spring
   }
 }
 
@@ -86900,16 +87180,34 @@ function beginRagdoll(e) {
   const vel = e.vel.clone();
   if (vel.lengthSq() > 900) vel.setLength(30);
   let rd;
-  if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
+  if (FUN.confetti) rd = confettiDeath(e, m, vel, kick); // Funhouse: confetti beats the ragdoll and the special deaths
+  else if (fresh?.fx === 'x') rd = gibDeath(e, m, vel, kick, blasts);
   else if (fresh?.fx === 'm') rd = meltDeath(e, m);
   else { rd = startRagdoll(m, vel, pushes); rd.kind = 'rag'; }
+  // Bobblehead: the head springs off. An explosion already throws it, so give that one an extra hop instead.
+  if (FUN.bobble) {
+    if (rd.kind === 'explode') rd.pieces[1].vel.y += FUNHOUSE.bobble.pop * 0.6;
+    else rd.head = popHead(m, scene, vel, kick?.dir);
+    sfx.play('boing', e === G.focus ? 1 : volAt(e.pos));
+  }
   rd.kk = kk;
   return rd;
 }
 function endDeath(e) {
-  if (e.rag.kind !== 'rag') endDeathFx(e.rag, e.mesh);
-  restorePose(e.mesh);
+  if (e.rag.kind !== 'rag' && e.rag.kind !== 'confetti') endDeathFx(e.rag, e.mesh);
+  if (e.rag.head) removeHead(e.rag.head);
+  restorePose(e.mesh); resetFun(e, e.mesh.userData);
   e.rag = null;
+}
+// Confetti Kills: the suit pops like a pinata. The body is hidden until the respawn; the death cam watches the spot.
+function confettiDeath(e, m, vel, kick) {
+  const c = new V3(e.pos.x, e.pos.y + 0.95, e.pos.z);
+  confettiBurst(c, kick?.dir, vel);
+  sfx.play('partyHorn', e === G.focus ? 1 : volAt(e.pos));
+  boomLight.position.copy(c); boomLight.color.setHex(0xffe14a); boomLight.intensity = Math.max(boomLight.intensity, 14);
+  burst(c.x, c.y, c.z, 0xffffff, 10, 4);
+  m.visible = false;
+  return { kind: 'confetti', center: c };
 }
 const dripMat = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 const smokeMat = new THREE.MeshBasicMaterial({ color: 0x2a2624, transparent: true, opacity: 0.45, depthWrite: false });
@@ -86983,7 +87281,7 @@ function clearMatch() {
   G.entities = []; G.pickups = []; G.grenades = []; G.orbs = []; G.rockets = []; G.discs = []; G.events = []; G.hist = [];
   G.time = 0; G.matchTime = 0; G.zoomed = false; G.teamScore = [0, 0]; G.hitStop = 0; G.bladeT = 9; G.bladeHold = 0; G.bladeFreeze = 0;
   G.player = null; G.focus = null; showSwapPrompt(null);
-  clearObjective();
+  clearObjective(); clearConfetti();
 }
 function makeEntity(spec) {
   const e = new Entity(spec.n, spec.c, !!spec.b, spec.h || 'slot');
@@ -87000,8 +87298,8 @@ function beginPlay() {
 
 function startMatch() { // solo against bots
   loadMap(settings.map);
-  clearMatch(); // URL rules (?mode=team&game=hill&weapons=grabbag&gravity=low) win over the menu, for QA and testing
-  applyRules({ mode: params.get('mode') || settings.mode, game: GAME_RULE || settings.game, weapons: WEAPONS_RULE || settings.weapons, gravity: GRAVITY_RULE || settings.gravity });
+  clearMatch(); // URL rules (?mode=team&game=hill&weapons=grabbag&gravity=low&fun=bighead) win over the menu, for QA and testing
+  applyRules({ mode: params.get('mode') || settings.mode, game: GAME_RULE || settings.game, weapons: WEAPONS_RULE || settings.weapons, gravity: GRAVITY_RULE || settings.gravity, fun: FUN_RULE ?? settings.fun });
   const team = G.mode === 'team';
   const player = new Entity('You', team ? TEAM_COLORS[0] : PLAYER_COLOR, DEMO);
   G.player = player; G.focus = player;
@@ -87049,7 +87347,7 @@ function showResults(r) {
   else title = r.rows[0].id === meId ? 'You win' : `${esc(r.rows[0].n)} wins`;
   const sw = (c) => `<span class="swatch" style="background:#${c.toString(16).padStart(6, '0')}"></span>`;
   const obj = r.gm && r.gm !== 'slayer';
-  const score = `<div class="subtitle">${modeName(r.mode, r.gm, r.gb, r.lo)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
+  const score = `<div class="subtitle">${modeName(r.mode, r.gm, r.gb, r.lo, r.fn)}${r.mode === 'team' ? ` · ${TEAM_NAMES[0]} ${r.ts[0]} · ${TEAM_NAMES[1]} ${r.ts[1]}` : ''}</div>`;
   let actions = '<button id="again">Play again</button>';
   if (isHost()) actions = '<button id="again">Back to lobby</button>';
   else if (isClient()) actions = '<div class="subtitle">Waiting for the host to start the next match</div><button id="leave2" class="secondary">Leave party</button>';
@@ -87101,7 +87399,7 @@ function renderLobby() {
       ${team ? `<span class="swatch" style="background:#${TEAM_COLORS[p.team].toString(16)}"></span>` : ''}${esc(p.name)}${p.id === 0 ? ' <i>host</i>' : ''}
       <span class="ping">${p.id === 0 ? '' : p.ping ? `${p.ping} ms` : ''}</span></div>`;
   const mapName = LEVELS[host ? settings.map : L.map]?.title || 'Relay';
-  $('lb-players').innerHTML = `<h3>${(() => { const r = host ? settings : L; return modeName(r.mode, r.game, r.weapons === 'grabbag', r.gravity === 'low'); })()} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
+  $('lb-players').innerHTML = `<h3>${(() => { const r = host ? settings : L; return modeName(r.mode, r.game, r.weapons === 'grabbag', r.gravity === 'low', r.fun); })()} · ${mapName} · ${L.players.length} of 8</h3>${L.players.map(row).join('')}`
     + (bots ? `<div class="lb-row bots">+ ${bots} bot${bots > 1 ? 's' : ''} to fill</div>` : '')
     + (host && team ? '<div class="lb-hint">Click a player to switch teams</div>' : '');
   if (host && team) for (const el of $('lb-players').querySelectorAll('.lb-row[data-id]')) {
@@ -87111,7 +87409,7 @@ function renderLobby() {
 const myId = () => (isHost() ? 0 : G.net?.myId);
 function broadcastLobby() {
   if (!isHost()) return;
-  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, game: settings.game, gravity: settings.gravity, weapons: settings.weapons, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
+  G.net.net.broadcast('r', { ty: 'lobby', code: L.code, mode: settings.mode, game: settings.game, gravity: settings.gravity, weapons: settings.weapons, fun: settings.fun, fill: settings.fill, map: LEVELS[settings.map] ? settings.map : 'relay', players: L.players });
 }
 function smallerTeam(list) { const n = [0, 0]; for (const p of list) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
 function uniqueName(name) {
@@ -87288,7 +87586,7 @@ function joinParty(code) {
 }
 function clientOnMessage(msg) {
   switch (msg.ty) {
-    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, game: msg.game, gravity: msg.gravity, weapons: msg.weapons, fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
+    case 'lobby': Object.assign(L, { code: msg.code, mode: msg.mode, game: msg.game, gravity: msg.gravity, weapons: msg.weapons, fun: msg.fun || '', fill: msg.fill, map: msg.map, players: msg.players }); if (G.state === 'menu' || G.state === 'lobby') showLobby(); break;
     case 'full': leaveParty('That party is full (8 players).'); break;
     case 'start': clientStart(msg); break;
     case 'roster': syncRoster(msg.roster); break;
@@ -87300,7 +87598,7 @@ function clientOnMessage(msg) {
 }
 function clientStart(msg) {
   loadMap(msg.map || 'relay'); // the host's arena, so pickups and spawns line up
-  clearMatch(); applyRules({ mode: msg.mode, game: msg.gm, weapons: msg.gb ? 'grabbag' : 'standard', gravity: msg.lo ? 'low' : 'normal' });
+  clearMatch(); applyRules({ mode: msg.mode, game: msg.gm, weapons: msg.gb ? 'grabbag' : 'standard', gravity: msg.lo ? 'low' : 'normal', fun: msg.fn });
   const n = G.net; n.myId = msg.you; n.pending = []; n.snaps = []; n.off = null; n.latest = -1;
   syncRoster(msg.roster);
   spawnMapPickups();
@@ -87531,6 +87829,21 @@ for (const [key, name] of [['mode', 'mode'], ['game', 'game'], ['weapons', 'weap
   $(`opt-${name}`).addEventListener('input', () => { $(`lb-${name}`).value = settings[key]; });
   $(`lb-${name}`).addEventListener('input', () => { $(`opt-${name}`).value = settings[key]; });
 }
+// Funhouse toggles: a checkbox each, in the menu (solo) and the lobby (party host), both writing settings.fun.
+function buildFunRow(id) {
+  const row = $(id);
+  row.innerHTML = FUN_KEYS.map((k) => `<label><input type="checkbox" data-fun="${k}">${FUNHOUSE[k].name}</label>`).join('');
+  row.addEventListener('input', () => {
+    settings.fun = funString(new Set([...row.querySelectorAll('input:checked')].map((el) => el.dataset.fun)));
+    saveSettings(); showFun();
+    if (id === 'lb-fun') { broadcastLobby(); renderLobby(); }
+  });
+}
+function showFun() {
+  const on = parseFun(settings.fun);
+  for (const el of document.querySelectorAll('.fun-row input')) el.checked = on.has(el.dataset.fun);
+}
+buildFunRow('opt-fun'); buildFunRow('lb-fun'); showFun();
 bindSetting('lb-diff', 'difficulty', (v) => v);
 bindSetting('opt-map', 'map', (v) => v);
 bindSetting('lb-map', 'map', (v) => v);
@@ -87622,7 +87935,7 @@ function frame(now) {
   if (G.hitStop > 0 && !G.net) { /* solo freeze-frame */ }
   else if (live && isClient()) clientUpdate(dt);
   else if (live) update(dt);
-  updateFx(dt);
+  updateFx(dt); updateConfetti(dt, world, T.gravity * orbit());
   if (G.focus && G.state !== 'lobby') {
     updateMeshes(dt); updateObjectiveVisuals(dt, G.focus); updateCamera(dt); updateViewModel(dt); updateHud();
   } else { // menu backdrop: slow orbit
@@ -87645,7 +87958,7 @@ if (QA) window.__qaView = (x, y, z, tx, ty, tz) => {
   renderer.clear(); renderer.render(scene, camera);
   return renderer.domElement.toDataURL('image/jpeg', 0.8);
 };
-if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) updateFx(1 / 60); } }; }
+if (DEMO) { startMatch(); window.__step = (n) => { for (let i = 0; i < n && G.state === 'playing'; i++) { update(1 / 60); if (QA) { updateFx(1 / 60); updateConfetti(1 / 60, world, T.gravity * orbit()); } } }; }
 window.__dbg = { hitscan: (...a) => hitscan(...a), kill: (...a) => killEntity(...a), DEATH_FX, get world() { return world; }, V3, G, camera, scene, renderer }; // console and test helpers
 </script>
 <script>

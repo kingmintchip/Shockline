@@ -106,6 +106,9 @@
   .invite input { width: 360px; text-transform: none; }
   .invite button { margin-top: 0; }
   #lb-status { font-size: 13px; color: var(--cyan); margin: 6px 0 14px; text-transform: none; letter-spacing: .03em; }
+  .fun-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; }
+  .fun-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .fun-row input { accent-color: var(--pink); margin: 0; }
   .lobby-grid { display: flex; gap: 18px; align-items: flex-start; }
   #lb-players { min-width: 320px; background: rgba(22,12,36,.7); border: 1px solid rgba(255,63,180,.5); padding: 12px 18px; }
   #lb-players h3 { margin: 0 0 8px; font-weight: normal; color: var(--pink); letter-spacing: .12em; font-size: 15px; }
@@ -117,6 +120,7 @@
   .lb-row.bots { opacity: .55; }
   .lb-hint { font-size: 11px; opacity: .6; margin-top: 8px; text-transform: none; }
   #lb-host { grid-template-columns: auto 160px; }
+  #lb-fun { grid-template-columns: 1fr; }
 </style>
 </head>
 <body>
@@ -145,7 +149,7 @@
 
 <div id="menu" class="overlay">
   <h1 class="title">SHOCKLINE</h1>
-  <div class="subtitle">working title · design build v0.13 · new modes</div>
+  <div class="subtitle">working title · design build v0.15 · funhouse</div>
   <div class="panel">
     <label for="opt-map">Map</label>
     <select id="opt-map"><option value="relay">Relay (canyon relay station)</option><option value="spindle">Spindle (station, low-grav atrium)</option><option value="cistern">Cistern (coolant channel)</option><option value="confetti">Confetti (Memphis fun-plex)</option><option value="halcyon">Halcyon Expo (Y2K pavilion)</option><option value="starlite">Starlite Motor Court (greybox)</option><option value="coralline">Coralline (greybox)</option><option value="kosmograd">Kosmograd (greybox)</option><option value="gunmetal">Gunmetal (greybox)</option><option value="whirligig">Whirligig Works (goo vat factory)</option><option value="lumen">Lumen Academy (edutainment school)</option></select><span></span>
@@ -160,6 +164,7 @@
     <select id="opt-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns each spawn)</option></select><span></span>
     <label for="opt-gravity">Gravity (solo)</label>
     <select id="opt-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select><span></span>
+    <label>Funhouse (solo)</label><div id="opt-fun" class="fun-row"></div><span></span>
     <label for="opt-bots">Bots (solo)</label><input id="opt-bots" type="range" min="1" max="7" step="1"><span id="opt-bots-val"></span>
     </div>
     <label for="opt-sens">Look sensitivity</label><input id="opt-sens" type="range" min="0.2" max="3" step="0.05"><span id="opt-sens-val"></span>
@@ -194,6 +199,7 @@
       <label for="lb-mode">Teams</label><select id="lb-mode"><option value="ffa">Free-for-all</option><option value="team">Teams (Ember vs Tide)</option></select>
       <label for="lb-weapons">Weapons</label><select id="lb-weapons"><option value="standard">Standard</option><option value="grabbag">Grab Bag (random guns)</option></select>
       <label for="lb-gravity">Gravity</label><select id="lb-gravity"><option value="normal">Normal</option><option value="low">Low Orbit (low gravity)</option></select>
+      <label>Funhouse</label><div id="lb-fun" class="fun-row"></div>
       <label for="lb-fill">Fill to 8 with bots</label><input id="lb-fill" type="checkbox">
       <label for="lb-diff">Bot skill</label><select id="lb-diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
     </div>
@@ -205,15 +211,16 @@
 <script type="importmap">{
  "imports": {
   "./src/assets_data.js": "./src/assets_data.js?v=eb403a1c",
-  "./src/audio.js": "./src/audio.js?v=b5a95db6",
+  "./src/audio.js": "./src/audio.js?v=a5f9b54e",
   "./src/audio_data.js": "./src/audio_data.js?v=e3546f87",
   "./src/blade.js": "./src/blade.js?v=55f2ae5a",
-  "./src/bots.js": "./src/bots.js?v=7d555364",
-  "./src/config.js": "./src/config.js?v=c8827039",
-  "./src/deathfx.js": "./src/deathfx.js?v=f92699c5",
-  "./src/game.js": "./src/game.js?v=a5fb16bf",
+  "./src/bots.js": "./src/bots.js?v=1456f155",
+  "./src/config.js": "./src/config.js?v=c3e8f172",
+  "./src/deathfx.js": "./src/deathfx.js?v=79c7190f",
+  "./src/funhouse.js": "./src/funhouse.js?v=49bfce9a",
+  "./src/game.js": "./src/game.js?v=2deb7606",
   "./src/glb.js": "./src/glb.js?v=c9b98b4e",
-  "./src/mk2.js": "./src/mk2.js?v=bbc349ff",
+  "./src/mk2.js": "./src/mk2.js?v=a6e74dc8",
   "./src/models.js": "./src/models.js?v=377fcca6",
   "./src/modes.js": "./src/modes.js?v=bda79837",
   "./src/net.js": "./src/net.js?v=1774d46c",
