@@ -1,4 +1,4 @@
-// SHOCKLINE (working title) - web feel-test.
+// SHOCKLINE - web build.
 import * as THREE from '../vendor/three.module.js';
 import { T, WEAPONS, DIFFICULTY, BOT_NAMES, BOT_COLORS, PLAYER_COLOR, GRAB_BAG, MODES, LOW_ORBIT, DEATH_FX, FUNHOUSE, FUN_KEYS } from './config.js';
 import { initBots, updateBots, botHurt } from './bots.js';
