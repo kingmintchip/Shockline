@@ -15,6 +15,7 @@ const SPACES = {
   kosmograd: { seconds: 2.8, decay: 2.0, bright: 0.45, echo: 0.14, echoGain: 0.32, wet: 0.5, amb: 0.3 },  // poured-concrete campus: long hard tail, strong slap
   gunmetal: { seconds: 1.2, decay: 2.6, bright: 0.9, echo: 0.05, echoGain: 0.3, wet: 0.45, amb: 0.3 },  // tight chrome shaft: short, bright, ringing flutter
   whirligig: { seconds: 1.6, decay: 2.2, bright: 0.65, echo: 0.08, echoGain: 0.25, wet: 0.45, amb: 0.3 },  // big bright factory hall
+  palmside: { seconds: 2.2, decay: 2.0, bright: 0.75, echo: 0.1, echoGain: 0.2, wet: 0.5, amb: 0.3 },  // big hard mall atrium: long, bright tail
   lumen: { seconds: 2.2, decay: 2.2, bright: 0.6, echo: 0.12, echoGain: 0.22, wet: 0.5, amb: 0.3 },     // stone rotunda under a dome: long, airy, a soft slap
   coralline: { seconds: 2.4, decay: 2.4, bright: 0.3, echo: 0.0, echoGain: 0, wet: 0.6, amb: 0.3 },     // tiled grotto under the sea: dark, wet, rolled-off highs
   starlite: { seconds: 1.2, decay: 3.0, bright: 0.6, echo: 0.09, echoGain: 0.3, wet: 0.35, amb: 0.3 },  // open desert night: short and dry, slap off the motel walls
@@ -69,7 +70,7 @@ export class Sfx {
     await Promise.all(jobs);
   }
 
-  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal, whirligig, lumen).
+  // Switch the room sound and the ambience loop to a map (relay, spindle, cistern, confetti, halcyon, starlite, coralline, kosmograd, gunmetal, whirligig, lumen, palmside).
   setMap(name, force = false) {
     if (!SPACES[name]) name = 'relay';
     if (name === this.mapName && !force) return;
@@ -242,6 +243,17 @@ export class Sfx {
       case 'gooFill': // the vat floods: a low glugging rush with bubbly blips
         this.noise(2.2, 'lowpass', 700, 0.5 * v, { to: 250, attack: 0.2, verb: 0.6 });
         for (let i = 0; i < 8; i++) this.tone('sine', 180 + i * 37 % 120, 420 + i * 53 % 200, 0.12, 0.07 * v, { delay: 0.15 + i * 0.22 });
+        break;
+      case 'mallChime': // Palmside: the mall PA's soft three-note chime before the shop grates swap
+        [784, 659, 523].forEach((f, i) => {
+          this.tone('sine', f, f, 0.9, 0.09 * v, { delay: i * 0.42, attack: 0.01, verb: 0.8 });
+          this.tone('triangle', f * 2, f * 2, 0.5, 0.02 * v, { delay: i * 0.42, attack: 0.01, verb: 0.8 });
+        });
+        break;
+      case 'shutterRoll': // the grates roll: a metal rattle and a motor whine
+        this.noise(2.6, 'bandpass', 1800, 0.22 * v, { q: 2.5, attack: 0.1, verb: 0.6 });
+        for (let i = 0; i < 18; i++) this.noise(0.03, 'highpass', 3000, 0.08 * v, { delay: i * 0.14 });
+        this.tone('sawtooth', 70, 95, 2.6, 0.04 * v, { attack: 0.2 });
         break;
       case 'lanesOn': // Gunmetal speed lanes power up
         this.tone('sawtooth', 110, 880, 0.9, 0.08 * v, { attack: 0.3, verb: 0.5 });

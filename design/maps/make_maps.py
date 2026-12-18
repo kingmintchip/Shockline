@@ -694,3 +694,72 @@ s.legend(['pit', 'floor', 'low', 'mid', 'high', 'upper', 'wall'], ['scatter', 'r
     'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
 s.save(f'{OUT}/map-lumen.svg')
 print('lumen ok')
+
+# ------------------------------------------------------------------ PALMSIDE GALLERIA (vaporwave mall, added after the mood board)
+# POINT symmetric (turn the plan 180 degrees and Sunset Court becomes Lagoon Court). Quake / Skulltag ideas: the Fountain
+# Court is the multi-floor centre room (sunken food court -2.5 m, mall floor, the 3 m gallery ring, the 6 m skylight
+# bridge); the gallery ring and the mall street each loop the court, and the service corridors loop behind the shops.
+# The Comet waits in the food court (low, overlooked from both galleries); the Rail sits on the skylight bridge, reached
+# only by the two glass lifts (jump pads) in the food court. Eight shops are shortcuts from the street to the service
+# corridor through roll-up grates that swap every 45 s (set A pink, set B teal: see world.js shutters).
+s = Sheet(56, 40, 13, 'Map 15: Palmside Galleria (4v4, Slayer, King of the Hill)', 'A 1989 shopping mall at 2 a.m. Fountain court, gallery ring, shops with roll-up grates that swap every 45 s. 56 x 40 m. Greybox plan.')
+def rrect(x0, z0, x1, z1, kind=None, **k): s.rect(x0, z0, x1, z1, kind, **k); s.rect(-x0, -z0, -x1, -z1, kind, **k)
+def rramp(x0, z0, x1, z1, up): s.ramp(x0, z0, x1, z1, up); s.ramp(-x0, -z0, -x1, -z1, FLIP[up])
+def rpick(x, z, kind): s.pick(x, z, kind); s.pick(-x, -z, kind)
+SET_A, SET_B = '#ff6fb5', '#3fe0d0'
+s.rect(-28, -20, 28, 20, 'floor')
+# Fountain Court: the sunken food court with the fountain in it, a ramp out to the west and to the east
+s.rect(-6, -4, 6, 4, 'pit')
+rramp(-10, -1.5, -6, 1.5, 'x-')
+s.rect(-1.5, -1.5, 1.5, 1.5, 'low')                  # the fountain basin
+# skylight bridge (6 m) over the fountain, reached by the two glass lifts (jump pads) on the food court floor
+s.rect(-3.5, -1.5, 3.5, 1.5, 'upper', op=.9)
+s.pick(-3.4, 0, 'lift'); s.pick(3.4, 0, 'lift')
+# gallery ring (3 m): north and south galleries along the shop fronts, joined by bridges over the street at each end
+rrect(-16, -12, 16, -8, 'mid', op=.9)
+rrect(-17, -8, -14, 8, 'mid', op=.9)
+# four escalators (ramps) from the street up to the galleries
+rramp(-12, -8, -10, -3.5, 'z-'); rramp(10, -8, 12, -3.5, 'z-')
+# Sunset Court (Ember, west) and Lagoon Court (Tide, east): 3 m decks, two front ramps and a bridge onto the gallery ring
+rrect(-28, -8, -22, 8, 'high')
+s.rect(-22.4, -8, -22, 8, fill=EMBER, stroke='none'); s.rect(22, -8, 22.4, 8, fill=TIDE, stroke='none')
+rramp(-22, -8, -19, -5.5, 'x-'); rramp(-22, 5.5, -19, 8, 'x-')
+rrect(-22, -1.5, -17, 1.5, 'mid', op=.9)
+# shop rows: four 8 x 4 m shops on each side, a 3 m door onto the street (under the gallery) and one onto the service
+# corridor. Each door is a roll-up grate (outlined in its set's colour); both of a shop's grates are in the same set.
+# The walls sit on even metres so the bots' 2 m nav grid has points on both sides of every door.
+for i, a in enumerate((-16, -8, 0, 8)):
+    col = SET_A if i % 2 == 0 else SET_B
+    for z in (-12, -16):
+        rrect(a, z - 0.125, a + 2.5, z + 0.125, 'wall'); rrect(a + 5.5, z - 0.125, a + 8, z + 0.125, 'wall')
+        rrect(a + 2.5, z - 0.275, a + 5.5, z + 0.275, fill='none', stroke=col, sw=2)
+# side walls; the shops pair up (A beside B) through a side door, so a shop whose grates are down never traps anyone:
+# you leave through the open shop next door
+for x in (-16, 0, 16):
+    rrect(x - 0.12, -15.875, x + 0.12, -12.125, 'wall')
+for x in (-8, 8):
+    rrect(x - 0.12, -15.875, x + 0.12, -14.2, 'wall')
+# cover: planters at the court corners, counters in two shops (the 3 m service corridors stay clear)
+rrect(-9, -7.5, -7.5, -6, 'low'); rrect(7.5, -7.5, 9, -6, 'low')
+rrect(-15.5, -14.5, -14, -13.5, 'low'); rrect(1, -14.5, 2.5, -13.5, 'low')
+# pickups: Comet (Scatter mark) in the food court, Rail on the skylight bridge, Marksman in the service corridors,
+# Arc on the galleries, health in two shops (only while their grates are up), grenades on the base decks
+s.pick(0, 3, 'scatter'); s.pick(0, 0, 'rail')
+rpick(1, -19, 'marks'); rpick(-6, -9.5, 'arc'); rpick(-4, -14, 'hp'); rpick(-25, 0, 'gren'); rpick(-24, -13, 'hp')
+for x, z in ((-26.5, -5), (-26.5, 5), (-23.5, -3), (-25, -11), (-25, 11), (-20, -14), (-20, 14), (-19.5, -3.5)):
+    s.spawn(x, z, EMBER); s.spawn(-x, -z, TIDE)
+# callouts
+s.callout(0, 6.4, 'Fountain', 10); s.callout(0, -2.2, 'Skylight', 8, '#160c24')
+s.callout(0, -9.6, 'North gallery', 9, '#160c24'); s.callout(0, 10, 'South gallery', 9, '#160c24')
+s.callout(-25, -8.6, 'Sunset Court', 10, EMBER); s.callout(25, 9.4, 'Lagoon Court', 10, TIDE)
+s.callout(-6, -18.2, 'Service', 9); s.callout(6, 18.8, 'Service', 9)
+s.callout(-12, -13.6, 'Shops', 9); s.callout(12, 14.4, 'Shops', 9)
+s.legend(['pit', 'floor', 'low', 'mid', 'high', 'upper', 'wall'], ['scatter', 'rail', 'marks', 'arc', 'hp', 'gren', 'lift'], [
+    'Turn the plan 180 degrees and Sunset Court (Ember) becomes Lagoon Court (Tide).',
+    'Quake idea: the Fountain Court is one multi-floor room (food court -2.5 m, mall floor, gallery ring 3 m, skylight bridge 6 m). The gallery ring and the street each loop it; the service corridors loop behind the shops.',
+    'Closing time: each shop has a grate at the front and back. Every 45 s a chime plays and the sets swap: pink grates roll down, teal roll up (then back). Shots pass a closed grate; bodies do not. Shops pair up through a side door, so nobody is ever shut in.',
+    'The Comet sits by the fountain in the food court, overlooked from both galleries. The Rail sits on the skylight bridge: only the two glass lifts reach it, in full view.',
+    'Each base has three ways in: two front ramps and the gallery bridge, plus the service corridor behind it.',
+    'GUESS: sizes, heights and spawns are first numbers for a bot test, not tuned values.'])
+s.save(f'{OUT}/map-palmside.svg')
+print('palmside ok')

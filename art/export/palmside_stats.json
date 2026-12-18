@@ -1,0 +1,32 @@
+{
+  "size_m": [
+    56.0,
+    40.0
+  ],
+  "tris": {
+    "Floor-col": 192,
+    "Pit-col": 12,
+    "Ramps-col": 120,
+    "Walls-col": 528,
+    "Decks-col": 24,
+    "Catwalks-col": 84,
+    "CatwalkPosts-col": 528,
+    "Rails": 240,
+    "Cover-col": 108,
+    "TeamTrim": 24,
+    "PickupPads": 144,
+    "Lifts": 160
+  },
+  "markers": {
+    "Pickup_Scatter": 1,
+    "Pickup_Rail": 1,
+    "JumpPad": 2,
+    "Pickup_Marksman": 2,
+    "Pickup_Arc": 2,
+    "Pickup_Health": 4,
+    "Pickup_Grenades": 2,
+    "Spawn_Ember": 8,
+    "Spawn_Tide": 8
+  },
+  "notes": []
+}

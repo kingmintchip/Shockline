@@ -26,7 +26,7 @@ import shk_lib as L  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "whirligig", "lumen")), "relay")
+NAME = next((a for a in ARGS if a in ("relay", "spindle", "cistern", "confetti", "halcyon", "starlite", "coralline", "kosmograd", "gunmetal", "whirligig", "lumen", "palmside")), "relay")
 
 # heights in metres, from the plans' key. Every number here is a GUESS to tune in play.
 BASE_H = {"pit": -2.0, "cover": 1.3, "catwalk": 2.75, "deck": 3.0, "tower": 3.0, "roof": 6.5,
@@ -78,6 +78,12 @@ MAPS = {
     "lumen": {"title": "Lumen Academy", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0},
               "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "catwalk_pickups": True,
               "pad_rise": True, "floating_centre": True, "pit_first": True, "hill_top": 2.0, "dress": "scholastic"},
+    # Vaporwave mall: a 2.5 m sunken food court under a 6 m skylight bridge (reached by two glass lifts, i.e. jump pads
+    # on the food court floor), a 3 m gallery ring and two 3 m base decks. The shop grates that swap every 45 s are
+    # timed collision boxes in world.js (look.shutters), not part of the plan.
+    "palmside": {"title": "Palmside Galleria", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0},
+                 "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "catwalk_pickups": True,
+                 "pad_rise": True, "floating_centre": True, "hill_top": 2.0},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
