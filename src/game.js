@@ -2657,12 +2657,24 @@ function gooCues() {
   if (cue === 2) sfx.play('gooFill');
 }
 
+// Palmside: a soft three-note mall chime before the shop grates swap, then the rattle of grates rolling.
+let shutterCue = 0;
+function shutterCues() {
+  if (!world.look.shutters || (G.state !== 'playing' && G.state !== 'paused')) { shutterCue = 0; return; }
+  const S = world.look.shutters, ph = ((G.time % S.every) + S.every) % S.every;
+  const cue = world.shutterChimeAt(G.time) ? 1 : ph < S.roll ? 2 : 0;
+  if (cue === shutterCue) return;
+  const was = shutterCue; shutterCue = cue;
+  if (cue === 1) { sfx.play('mallChime'); centerMsg('Closing time: shop grates swapping'); }
+  if (cue === 2 && was === 1) sfx.play('shutterRoll');
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 function update(dt) {
   G.time += dt; G.matchTime += dt;
   if (world) world.clock = G.time;   // map timers (Kosmograd's engine test) run on match time, so clients agree
-  world?.setMovers(G.time);         // Lumen's orrery planets
+  world?.setMovers(G.time);         // Lumen's orrery planets, Palmside's shop grates
   if (!DEMO && G.state === 'playing') readPlayerInput(dt);
   else { pressed.clear(); mouseDX = mouseDY = 0; if (G.player && !G.player.isBot) Object.assign(G.player.input, blankInput()); }
   updateBots(dt);
@@ -2692,7 +2704,7 @@ function frame(now) {
     const a = now * 0.00005;
     camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 22); camera.lookAt(0, 2, 0);
   }
-  if (world) { world.clock = G.time; engineTestCues(); laneCues(); gooCues(); }
+  if (world) { world.clock = G.time; engineTestCues(); laneCues(); gooCues(); shutterCues(); }
   world?.animate(now / 1000);
   renderer.clear();
   renderer.render(scene, camera);

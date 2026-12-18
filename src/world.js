@@ -173,6 +173,15 @@ const PADS = {
     [-14, 15.5, ['chill', 'arc']], [14, 15.5, ['chill', 'arc']],           // Greenhouse Walk
     [-30, 0, 'grenade'], [30, 0, 'grenade'],       // flag decks
   ],
+  palmside: [
+    [0, 3, ['rocket', 'scatter']],  // food court by the fountain: low, and overlooked from both galleries
+    [0, 0, ['rail', 'swarm']],      // skylight bridge: only the two glass lifts reach it, in full view
+    [1, -19, ['saucer', 'marksman']], [-1, 19, ['saucer', 'marksman']], // service corridors, behind the shops
+    [-6, -9.5, ['chill', 'arc']], [6, 9.5, ['chill', 'arc']],              // north and south galleries
+    [-4, -14, 'health'], [4, 14, 'health'],        // inside two shops: only reachable while their grates are up
+    [-24, -13, 'health'], [24, 13, 'health'],      // beside each court
+    [-25, 0, 'grenade'], [25, 0, 'grenade'],       // base decks
+  ],
 };
 
 // Per-map light, one retro-future theme each (see art/blender/scripts/make_textures.py):
@@ -240,6 +249,19 @@ const LOOK = {
       { phase: 0, mid: 2.15, amp: 1.25, color: 0x2f7fd8 }, { phase: Math.PI, mid: 2.15, amp: 1.25, color: 0x2e9b4f },
       { phase: Math.PI / 2, mid: 4.9, amp: -1.5, color: 0xd63a2f }, { phase: Math.PI * 1.5, mid: 4.9, amp: -1.5, color: 0xf6c531 }],
       sun: [0, 8.2, 0, 1.3] } },
+  // Palmside Galleria (vaporwave mall): night outside the skylight, the mall lit by neon (pink one side, aqua the other).
+  // shutters (see shutterOpen): every shop has a roll-up grate at the front and the back, in set 0 (pink) or set 1
+  // (teal). Each `every` s the sets swap over `roll` s: set 0 is up first. A grate that is down stops bodies (players,
+  // bots, ragdolls) but not shots, sight or thrown things. A chime plays `warn` s before each swap. list entries are
+  // [x0, z0, x1, z1, height, set]. GUESS: greybox values, the dressing pass tunes them.
+  palmside: { hemi: 1.0, sun: 1.2, sky: 0xc8a8ff, ground: 0x3a2a5a, sunColor: 0xd8c8ff, fog: [0x2b1b4f, 50, 150],
+    skyGrad: [0x140a2a, 0x2b1b4f, 0x7b3fe4], sunDisc: 0, env: 0.4,
+    lamps: [[-25, 0, 0xff8a5c], [25, 0, 0x2fa8b0], [0, 0, 0x5fc4cf], [-10, -14, 0xff6fb5], [10, 14, 0xff6fb5], [10, -14, 0x3fe0d0], [-10, 14, 0x3fe0d0]],
+    shutters: { every: 45, roll: 3, warn: 3, colors: [0xff6fb5, 0x3fe0d0], list: [
+      [-13.5, -12.125, -10.5, -11.875, 2.7, 0], [10.5, 11.875, 13.5, 12.125, 2.7, 0], [-13.5, -16.125, -10.5, -15.875, 3.2, 0], [10.5, 15.875, 13.5, 16.125, 3.2, 0],
+      [-5.5, -12.125, -2.5, -11.875, 2.7, 1], [2.5, 11.875, 5.5, 12.125, 2.7, 1], [-5.5, -16.125, -2.5, -15.875, 3.2, 1], [2.5, 15.875, 5.5, 16.125, 3.2, 1],
+      [2.5, -12.125, 5.5, -11.875, 2.7, 0], [-5.5, 11.875, -2.5, 12.125, 2.7, 0], [2.5, -16.125, 5.5, -15.875, 3.2, 0], [-5.5, 15.875, -2.5, 16.125, 3.2, 0],
+      [10.5, -12.125, 13.5, -11.875, 2.7, 1], [-13.5, 11.875, -10.5, 12.125, 2.7, 1], [10.5, -16.125, 13.5, -15.875, 3.2, 1], [-13.5, 15.875, -10.5, 16.125, 3.2, 1]] } },
 };
 
 // Railings (RAILING in config.js): a railing you can see must stop you, or it must not be there. build_map.py gives
@@ -292,6 +314,7 @@ export class World {
     this.buildNav();
     this.movers = [];
     if (this.look.orrery) this.addOrrery(this.look.orrery);   // after buildNav: bots path round the planets, not over them
+    if (this.look.shutters) this.addShutters(this.look.shutters);   // after buildNav too: links through a grate get tagged
   }
 
   dispose() { this.scene.remove(this.root); }
@@ -487,6 +510,7 @@ export class World {
   }
   // Move every planet's collision box to match time t. Called once per tick by the game, before anything moves.
   setMovers(t) {
+    if (this.shutters) this.setShutters(t);
     const O = this.look.orrery; if (!O) return;
     for (const m of this.movers) {
       const c = this.orreryAt(m.i, t, m.cur);
@@ -695,6 +719,71 @@ export class World {
     const ink = new THREE.Mesh(g, this._ink); ink.castShadow = false; ink.receiveShadow = false; ink.name = 'ink';
     mesh.add(ink);
   }
+
+  // Palmside's shop grates. How far up set k's grates are at match time t: 1 open, 0 down. Set 0 is up for the first
+  // `every` s, set 1 for the next, and so on; each swap rolls one set down while the other rolls up, over `roll` s.
+  shutterOpen(k, t) {
+    const S = this.look.shutters; if (!S) return 1;
+    const cyc = S.every * 2, ph = ((t % cyc) + cyc) % cyc;
+    const up = k === 0 ? ph < S.every : ph >= S.every;        // the state it is heading for
+    const since = k === 0 ? (ph < S.every ? ph : ph - S.every) : (ph >= S.every ? ph - S.every : ph);
+    const f = Math.min(1, since / S.roll);
+    return up ? f : 1 - f;
+  }
+  // A grate counts as down (it stops bodies) once it is more than half way down.
+  shutterShut(k, t) { return !!this.look.shutters && this.shutterOpen(k, t) < 0.5; }
+  // The chime: `warn` s before each swap.
+  shutterChimeAt(t) { const S = this.look.shutters; if (!S) return false; const ph = ((t % S.every) + S.every) % S.every; return ph > S.every - S.warn; }
+  addShutters(S) {
+    this.shutters = [];
+    const tex = (() => {   // greybox grate: horizontal slats with gaps you can see (and shoot) through
+      const c = document.createElement('canvas'); c.width = 16; c.height = 64; const g = c.getContext('2d');
+      for (let y = 0; y < 64; y += 8) { g.fillStyle = '#c8c6d4'; g.fillRect(0, y, 16, 5); g.fillStyle = '#8a8698'; g.fillRect(0, y + 4, 16, 1); }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    for (const [x0, z0, x1, z1, h, k] of S.list) {
+      const box = new THREE.Box3(new THREE.Vector3(x0, 0, z0), new THREE.Vector3(x1, h, z1)); box.rail = 'Shutter';
+      this.rails.push(box);
+      const w = x1 - x0, d = z1 - z0, alongX = w >= d;
+      const t = tex.clone(); t.needsUpdate = true; t.repeat.set((alongX ? w : d) / 0.5, h / 1.0);
+      const mat = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, transparent: false, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide });
+      const gh = h - 0.2;   // the grate rolls up under the set's colour band at the top of the doorway
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(alongX ? w : 0.06, gh, alongX ? 0.06 : d), mat);
+      mesh.position.set((x0 + x1) / 2, gh / 2, (z0 + z1) / 2);
+      // the set's colour as a lit band over the doorway, so players can learn which grates move together
+      const band = new THREE.Mesh(new THREE.BoxGeometry(alongX ? w : 0.3, 0.2, alongX ? 0.3 : d),
+        new THREE.MeshStandardMaterial({ color: S.colors[k], emissive: S.colors[k], emissiveIntensity: 1.6 }));
+      band.position.set((x0 + x1) / 2, h - 0.1, (z0 + z1) / 2);
+      this.root.add(mesh, band);
+      this.shutters.push({ box, k, h, gh, x0, z0, x1, z1, mesh, shut: null });
+    }
+    // bots: a nav link that walks through a grate's doorway is tagged with the grate's set, and findPath leaves it out
+    // while that set is down (or about to come down)
+    for (const a of this.nodes) for (const l of a.links) {
+      const b = this.nodes[l.to];
+      for (const g of this.shutters) if (Math.min(a.y, b.y) < g.h - 0.5 && this._crosses(g.box, a.x, a.z, b.x, b.z)) l.gate = g.k;
+    }
+    this.setShutters(0);
+    this.fx.push(() => {
+      for (const g of this.shutters) {
+        const o = this.shutterOpen(g.k, this.clock);
+        g.mesh.scale.y = Math.max(0.02, 1 - o); g.mesh.position.y = g.gh - (g.gh * (1 - o)) / 2;   // rolls up into the top
+        g.mesh.visible = o < 0.99;
+      }
+    });
+  }
+  // Move each grate's collision box: in the doorway while it is down, far away while it is up.
+  setShutters(t) {
+    for (const g of this.shutters) {
+      const shut = this.shutterShut(g.k, t);
+      if (shut === g.shut) continue;
+      g.shut = shut;
+      if (shut) { g.box.min.set(g.x0, 0, g.z0); g.box.max.set(g.x1, g.h, g.z1); }
+      else { g.box.min.set(g.x0, -100, g.z0); g.box.max.set(g.x1, -99, g.z1); }
+    }
+  }
+  // For findPath: is grate set k down now, or coming down within the next few seconds?
+  gateClosed(k) { return this.shutterShut(k, this.clock) || this.shutterShut(k, this.clock + 4); }
 
   // One chevron (pointing +u) on a transparent tile, shared by every lane belt.
   chevronTex() {
@@ -994,6 +1083,7 @@ export class World {
     const rise = b.y - a.y, dist = Math.hypot(b.x - a.x, b.z - a.z), hi = Math.max(a.y, b.y), lo = Math.min(a.y, b.y);
     if (rise > 1.5 || rise < -4.5 || Math.abs(rise) < 0.5 || dist > 3) return false;
     if (rise > 0 && this.query(a.x - 0.3, a.y + 1.8, a.z - 0.3, a.x + 0.3, b.y + 1.9, a.z + 0.3).length) return false; // low ceiling
+    if (rise < 0 && this.query(b.x - 0.05, b.y + 1.8, b.z - 0.05, b.x + 0.05, a.y + 0.05, b.z + 0.05).length) return false; // b is under the ledge (a gallery over the street): no dropping onto it
     if (this.rails.length && this.hitsRail(a.x, a.z, b.x, b.z, hi, 0.05)) return false;   // over a railing: no hop or drop
     const n = Math.ceil(dist / 0.25);
     for (let i = 1; i < n; i++) {
@@ -1140,6 +1230,7 @@ export class World {
       const gc = g.get(cur.id);
       for (const l of N[cur.id].links) {
         if (closed.has(l.to)) continue;
+        if (l.gate !== undefined && this.gateClosed(l.gate)) continue;   // Palmside: that shop's grates are down
         const ng = gc + l.cost + (this.look.goo && this.gooDanger() && this.inVat(N[l.to]) ? 60 : 0);
         if (ng < (g.get(l.to) ?? Infinity)) {
           g.set(l.to, ng); came.set(l.to, cur.id);
