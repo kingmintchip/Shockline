@@ -41,7 +41,7 @@ const INTERP = 0.1;        // clients draw other players this many seconds in th
 const MAX_REWIND = 0.2;    // host lag compensation cap, seconds
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fun: '', fill: true, map: 'relay' };
+const DEFAULTS = { sens: 1, invertY: false, fov: 78, bots: 5, difficulty: 'normal', volume: 0.6, name: '', mode: 'ffa', game: 'slayer', gravity: 'normal', weapons: 'standard', fun: '', fill: true, map: 'relay', quality: 'auto' };
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 const settings = { ...DEFAULTS, ...safeParse(localStorage.getItem('shockline.settings')) };
 const saveSettings = () => localStorage.setItem('shockline.settings', JSON.stringify(settings));
@@ -93,6 +93,31 @@ Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 35, bottom: -35, n
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.03; // stops shadow acne (striped, crawling patterns) on ramps and slanted faces
 scene.add(sun);
+
+// ---------------------------------------------------------------- graphics quality
+// Weak graphics (laptops, browsers without GPU acceleration) choke on full-resolution
+// rendering with shadows. Auto drops the render resolution in steps, and shadows below 75%,
+// until the game holds about 45 fps; it creeps back up when there is headroom.
+const BASE_DPR = Math.min(devicePixelRatio, 2);
+const Q = { scale: settings.quality === 'low' ? 0.5 : 1, acc: 0, n: 0, fast: 0, settled: false };
+function applyQuality() {
+  renderer.setPixelRatio(BASE_DPR * Q.scale);
+  renderer.setSize(innerWidth, innerHeight);
+  sun.castShadow = settings.quality !== 'low' && Q.scale >= 0.75;
+}
+function autoQuality(ms) {
+  if (settings.quality !== 'auto' || document.hidden || ms > 1000) return; // skip tab switches and load hitches
+  Q.acc += ms; Q.n++;
+  if (Q.acc < 2000) return;
+  const fps = Q.n * 1000 / Q.acc; Q.acc = 0; Q.n = 0;
+  if (fps < 45 && Q.scale > 0.4) {
+    if (Q.fast < 0) Q.settled = true; // dropped right after a step up: stop trying to climb
+    Q.scale = Math.max(0.4, Math.round((Q.scale - 0.15) * 100) / 100); Q.fast = 0; applyQuality();
+  } else if (fps > 57 && Q.scale < 1 && !Q.settled) {
+    if (++Q.fast >= 5) { Q.scale = Math.min(1, Math.round((Q.scale + 0.1) * 100) / 100); Q.fast = -1; applyQuality(); }
+  } else if (Q.fast > 0) Q.fast = 0;
+}
+applyQuality();
 const boomLight = new THREE.PointLight(0xffa040, 0, 18, 1.5);
 const muzzleLight = new THREE.PointLight(0xffa040, 0, 9, 1.6);
 scene.add(muzzleLight);
@@ -2570,6 +2595,8 @@ bindSetting('opt-fov', 'fov', parseFloat);
 bindSetting('opt-bots', 'bots', (v) => parseInt(v, 10));
 bindSetting('opt-diff', 'difficulty', (v) => v);
 bindSetting('opt-invert', 'invertY');
+bindSetting('opt-quality', 'quality', (v) => v);
+$('opt-quality').addEventListener('input', () => { Object.assign(Q, { scale: settings.quality === 'low' ? 0.5 : 1, acc: 0, n: 0, fast: 0, settled: false }); applyQuality(); });
 bindSetting('opt-vol', 'volume', parseFloat, (v) => `${Math.round(v * 100)}%`);
 bindSetting('opt-name', 'name', (v) => v);
 bindSetting('lb-fill', 'fill');
@@ -2691,6 +2718,7 @@ function update(dt) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (QA) return; // tools/qa steps the sim itself and renders only for screenshots (window.__qaView)
+  autoQuality(now - last);
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   const live = G.state === 'playing' || (G.net && G.state === 'paused'); // a party match keeps running behind the menu
   if (G.hitStop > 0) G.hitStop -= dt;
