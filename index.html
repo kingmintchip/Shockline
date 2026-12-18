@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SHOCKLINE (working title) - design build</title>
+<title>Shockline - early build</title>
+<meta name="description" content="A retro-future arena shooter you play in the browser. Solo against bots, or host a party and send friends the link.">
 <style>
   :root { --cyan: #3ff6ff; --pink: #ff3fb4; --orange: #ff8a2a; --cream: #f2e6cc; --ink: #160c24; }
   * { box-sizing: border-box; }
@@ -93,6 +94,11 @@
   button.secondary { font-size: 14px; padding: 8px 26px; background: linear-gradient(180deg, #9ff, var(--cyan)); margin-left: 10px; }
   .controls { margin-top: 22px; font-size: 12px; opacity: .8; text-align: center; line-height: 1.7; text-transform: none; letter-spacing: .03em; max-width: 760px; }
   .controls b { color: var(--orange); font-weight: normal; }
+  #site-back { position: fixed; top: 14px; left: 18px; z-index: 5; color: var(--cream); opacity: .75; font-size: 13px; letter-spacing: .1em; text-decoration: none; }
+  #site-back:hover { opacity: 1; color: var(--cyan); }
+  #touch-note { z-index: 20; text-align: center; padding: 24px; gap: 14px; background: var(--ink); }
+  #touch-note p { max-width: 420px; text-transform: none; letter-spacing: .03em; line-height: 1.5; margin: 0; }
+  #touch-note a { color: var(--cyan); }
   #results table { width: 420px; background: rgba(22,12,36,.7); }
   #net-info { position: absolute; top: 112px; left: 22px; font-size: 11px; opacity: .6; }
   #scoreboard h3 { margin: 12px 0 4px; font-weight: normal; letter-spacing: .12em; }
@@ -148,8 +154,9 @@
 </div>
 
 <div id="menu" class="overlay">
+  <a id="site-back" class="hidden" href="https://gnrshow.com/games/">&lsaquo; G&amp;R Show games</a>
   <h1 class="title">SHOCKLINE</h1>
-  <div class="subtitle">working title · design build v0.16 · funhouse</div>
+  <div class="subtitle">early build v0.16</div>
   <div class="panel">
     <label for="opt-map">Map</label>
     <select id="opt-map"><option value="relay">Relay (canyon relay station)</option><option value="spindle">Spindle (station, low-grav atrium)</option><option value="cistern">Cistern (coolant channel)</option><option value="confetti">Confetti (Memphis fun-plex)</option><option value="halcyon">Halcyon Expo (Y2K pavilion)</option><option value="starlite">Starlite Motor Court (Googie motel)</option><option value="coralline">Coralline (undersea grotto)</option><option value="kosmograd">Kosmograd (cosmic plaza)</option><option value="gunmetal">Gunmetal (server shaft)</option><option value="whirligig">Whirligig Works (goo vat factory)</option><option value="lumen">Lumen Academy (edutainment school)</option><option value="palmside">Palmside Galleria (greybox)</option></select><span></span>
@@ -206,6 +213,22 @@
   </div>
   <div><button id="lb-start">Start match</button><button id="lb-leave" class="secondary">Leave</button></div>
 </div>
+<div id="touch-note" class="overlay hidden">
+  <h1 class="title small">SHOCKLINE</h1>
+  <p>Shockline needs a computer with a mouse and keyboard, or a controller. Open this page on a PC or Mac to play.</p>
+  <p><a id="touch-anyway" href="#">Show the menu anyway</a></p>
+</div>
+<script>
+  // Shown on phones and tablets: there are no touch controls yet.
+  (function () {
+    var touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    var note = document.getElementById('touch-note');
+    if (touchOnly) note.classList.remove('hidden');
+    document.getElementById('touch-anyway').addEventListener('click', function (e) { e.preventDefault(); note.classList.add('hidden'); });
+    // Link back to the games page when the game is hosted on the show's site.
+    if (/(^|\.)gnrshow\.com$/.test(location.hostname)) document.getElementById('site-back').classList.remove('hidden');
+  })();
+</script>
 <!-- stamped by tools/stamp.js: do not edit by hand -->
 <script src="vendor/peerjs.min.js?v=71b71452"></script>
 <script type="importmap">{
@@ -218,7 +241,7 @@
   "./src/config.js": "./src/config.js?v=765c1cf8",
   "./src/deathfx.js": "./src/deathfx.js?v=79c7190f",
   "./src/funhouse.js": "./src/funhouse.js?v=b58d0273",
-  "./src/game.js": "./src/game.js?v=ce064e58",
+  "./src/game.js": "./src/game.js?v=76a91471",
   "./src/glb.js": "./src/glb.js?v=c9b98b4e",
   "./src/mk2.js": "./src/mk2.js?v=a6e74dc8",
   "./src/models.js": "./src/models.js?v=377fcca6",
