@@ -83,7 +83,7 @@ MAPS = {
     # timed collision boxes in world.js (look.shutters), not part of the plan.
     "palmside": {"title": "Palmside Galleria", "H": {"pit": -2.5, "deck": 3.0, "catwalk": 3.0, "upper": 6.0, "wall": 9.0},
                  "ramps_to_catwalks": True, "zones": {"pit": "Hill"}, "catwalk_pickups": True,
-                 "pad_rise": True, "floating_centre": True, "hill_top": 2.0},
+                 "pad_rise": True, "floating_centre": True, "hill_top": 2.0, "dress": "vapor"},
 }
 CFG = MAPS[NAME]
 H = dict(BASE_H, **CFG["H"])
@@ -229,10 +229,10 @@ def box_uvs(ob):
                 me.materials.append(metal)
             p.material_index = list(me.materials).index(metal)
     floor = bpy.data.materials.get("M_Grey_Floor")
-    if THEME in ("googie", "cosmo", "scholastic", "wacky") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
+    if THEME in ("googie", "cosmo", "scholastic", "wacky", "vapor") and floor:   # facades and murals on the sides only; the roofs are concrete walkways
         for p in me.polygons:
             mat = me.materials[p.material_index] if me.materials else None
-            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide", "M_Schol_DeckTide", "M_Wacky_DeckTide") and p.normal.z > 0.5:
+            if mat and mat.name in ("M_Grey_Deck", "M_Googie_DeckTide", "M_Cosmo_DeckTide", "M_Schol_DeckTide", "M_Wacky_DeckTide", "M_Vapor_DeckTide") and p.normal.z > 0.5:
                 if floor.name not in me.materials:
                     me.materials.append(floor)
                 p.material_index = list(me.materials).index(floor)
@@ -993,6 +993,7 @@ COSMO = CFG.get("dress") == "cosmo"
 METAL = CFG.get("dress") == "metalheart"
 WACKY = CFG.get("dress") == "wacky"
 SCHOL = CFG.get("dress") == "scholastic"
+VAPOR = CFG.get("dress") == "vapor"
 
 
 def cmat(name, color, rough=0.6, metal=0.0, emissive=0.0, alpha=1.0):
@@ -1537,6 +1538,154 @@ def dress_wacky(lv, mat, covers, pillars, catwalks, decks, pits, pads):
             lv.slab("Sheds", navy, x0, ya, x1, yb, 9.2, 9.6)
 
 
+def vmat(name, color, rough=0.4, metal=0.0, emissive=0.0, alpha=1.0):
+    return L.material(f"M_Vapor_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
+
+
+def _poly(bm, pts):
+    """One flat face through Blender-space points (for the skylight's triangular panes)."""
+    bm.faces.new([bm.verts.new(p) for p in pts])
+
+
+SIGNS = []   # Palmside neon signs: (px0, px1, face_pz, facing_south, z0, z1, atlas cell), for sign_uvs
+
+
+def sign_uvs(ob):
+    """Map each sign's front face onto its cell of the 2 x 4 sign atlas (make_textures.vapor_signs); the edges get a
+    corner of the backing board."""
+    me = ob.data
+    uv = me.uv_layers.active or me.uv_layers.new(name="UVMap")
+    for p in me.polygons:
+        c = p.center
+        px, pz = c.x, -c.y
+        sg = next((g for g in SIGNS if g[0] - 0.01 <= px <= g[1] + 0.01 and abs(pz - g[2]) < 0.2), None)
+        if not sg:
+            continue
+        x0, x1, _, south, z0, z1, cell = sg
+        col, row = cell % 2, cell // 2
+        u0, vb = col * 0.5, 1 - (row + 1) * 0.25
+        front = (p.normal.y < -0.5) if south else (p.normal.y > 0.5)
+        for li in p.loop_indices:
+            v = me.vertices[me.loops[li].vertex_index].co
+            if front:
+                f = (v.x - x0) / (x1 - x0)
+                uv.data[li].uv = (u0 + 0.5 * (f if south else 1 - f), vb + 0.25 * (v.z - z0) / (z1 - z0))
+            else:
+                uv.data[li].uv = (u0 + 0.02, vb + 0.03)
+
+
+def dress_vapor(lv, mat, covers, catwalks, uppers, decks, pits):
+    """Palmside Galleria: lintels over the shop doors, lit shop windows, neon signs, gallery neon, chrome columns, the
+    tiered fountain, palm planters, shop counters, and the mall roof with its pyramid skylight over the court."""
+    cx, cy = W / 2, D / 2
+    pink, aqua = vmat("NeonPink", 0xFF6FB5, emissive=2.2), vmat("NeonAqua", 0x3FE0D0, emissive=2.2)
+    winA, winB = vmat("ShopGlowA", 0xFFC4DE, emissive=0.9), vmat("ShopGlowB", 0xB4F4EA, emissive=0.9)
+    chrome = vmat("Chrome", 0xE8E6EE, rough=0.12, metal=0.9)
+    plum = vmat("Plum", 0x241640, rough=0.5)
+    trunk_a, trunk_b = vmat("PalmTrunk", 0x9A7650, rough=0.8), vmat("PalmTrunkDark", 0x6E5236, rough=0.8)
+    frond, soil = vmat("PalmFrond", 0x2E7D5B, rough=0.6), vmat("Soil", 0x3A2A22, rough=0.95)
+    water = vmat("FountainWater", 0x5FE8E0, rough=0.05, emissive=0.5, alpha=0.7)
+    jet = vmat("FountainJet", 0xCFFFFA, rough=0.05, emissive=0.8, alpha=0.35)
+    glass = vmat("SkylightGlass", 0x6A4FB0, rough=0.05, alpha=0.22)
+    P = lambda px, pz, z: bl(px + cx, pz + cy, z)                      # noqa: E731  plan point -> Blender
+
+    def slab(part, m, px0, pz0, px1, pz1, b, t):
+        lv.slab(part, m, min(px0, px1) + cx, min(pz0, pz1) + cy, max(px0, px1) + cx, max(pz0, pz1) + cy, b, t)
+
+    # ---- shops (north row; the south row is the same turned 180 degrees). Lintels close the space over each door,
+    # so a grate that is down really shuts the shop (before, you could drop in from the gallery over a front grate).
+    for i, a in enumerate((-16, -8, 0, 8)):
+        for k in (1, -1):                                   # k = -1: the south row, point-mirrored
+            m = lambda v: v * k                               # noqa: E731
+            slab("Lintels-col", mat["wall"], m(a + 2.5), m(-12.125), m(a + 5.5), m(-11.875), 2.7, H["wall"])
+            slab("Lintels-col", mat["wall"], m(a + 2.5), m(-16.125), m(a + 5.5), m(-15.875), 3.2, H["wall"])
+            win = winA if i % 2 == 0 else winB
+            for x0, x1 in ((a + 0.3, a + 2.2), (a + 5.8, a + 7.7)):    # lit display windows either side of the door
+                slab("ShopWindows", win, m(x0), m(-11.875), m(x1), m(-11.835), 0.55, 2.35)
+                slab("ShopWindows", mat["metal"], m(x0 - 0.06), m(-11.875), m(x1 + 0.06), m(-11.825), 0.45, 0.55)
+            # neon sign on the gallery-level wall, centred over the door
+            z0, z1 = 4.2, 5.7
+            slab("Signs", plum, m(a + 1), m(-11.875), m(a + 7), m(-11.815), z0, z1)
+            x0, x1 = sorted((m(a + 1), m(a + 7)))
+            SIGNS.append((x0, x1, m(-11.845), k > 0, z0, z1, i + (0 if k > 0 else 4)))
+    # ---- neon under every gallery and bridge edge: pink on the north and west, aqua on the south and east
+    for r in catwalks + uppers:
+        north = r.cy < cy - 0.1 or (abs(r.cy - cy) < 0.1 and r.cx < cx)
+        m_ = pink if north else aqua
+        top = H["upper"] if r in uppers else H["catwalk"]
+        zb, zt = top - 0.26, top - 0.16
+        e = 0.035
+        lv.slab("GalleryNeon", m_, r.x0, r.y0 - e, r.x1, r.y0, zb, zt)
+        lv.slab("GalleryNeon", m_, r.x0, r.y1, r.x1, r.y1 + e, zb, zt)
+        lv.slab("GalleryNeon", m_, r.x0 - e, r.y0, r.x0, r.y1, zb, zt)
+        lv.slab("GalleryNeon", m_, r.x1, r.y0, r.x1 + e, r.y1, zb, zt)
+    # ---- mirrored chrome columns holding up the galleries over the street
+    for px, pz in ((-4, -8.25), (4, -8.25), (4, 8.25), (-4, 8.25)):
+        lv.slab("Columns-col", chrome, px - 0.25 + cx, pz - 0.25 + cy, px + 0.25 + cx, pz + 0.25 + cy, 0, H["catwalk"] - 0.3, visual=False)
+        lv.lathe("Columns", chrome, [(0, 0), (0.34, 0), (0.34, 0.12), (0.26, 0.2), (0.26, 2.5), (0.34, 2.58), (0.34, 2.7), (0, 2.7)],
+                 P(px, pz, 0), n=16)
+        hring(lv, "Columns", mat["metal"], px + cx, pz + cy, 0.2, 0.27, 0.04, 16, sides=4)
+        hring(lv, "Columns", mat["metal"], px + cx, pz + cy, 2.5, 0.27, 0.04, 16, sides=4)
+    # ---- cover: the fountain (in the food court), palm planters (square, on the mall floor), shop counters
+    for r, on in covers:
+        h = H["cover"]
+        top = on + h
+        if r.contains(cx, cy):                              # the tiered fountain: memphis-tile basin, water, two bowls
+            rbox1(lv, "Fountain", mat["cover"], r.cx, r.cy, on, r.w, r.h, h, 0.12)
+            lv.slab("Fountain", water, r.x0 + 0.2, r.y0 + 0.2, r.x1 - 0.2, r.y1 - 0.2, top - 0.1, top + 0.005)
+            lv.slab("Fountain-col", mat["cover"], r.cx - 0.7, r.cy - 0.7, r.cx + 0.7, r.cy + 0.7, top, top + 1.0, visual=False)
+            lv.lathe("Fountain", chrome, [(0, 0), (0.42, 0), (0.3, 0.25), (0.22, 1.25), (0, 1.25)], bl(r.cx, r.cy, top - 0.1), n=16)
+            for z, R_ in ((top + 0.35, 0.95), (top + 0.95, 0.55)):
+                lv.lathe("Fountain", mat["metal"], [(0, 0), (0.18, 0), (R_, 0.22), (R_ + 0.05, 0.3), (R_ - 0.04, 0.3), (0, 0.12)],
+                         bl(r.cx, r.cy, z), n=20)
+                lv.lathe("Fountain", water, [(0, 0.2), (R_ - 0.04, 0.2), (R_ - 0.04, 0.26), (0, 0.26)], bl(r.cx, r.cy, z), n=20)
+            lv.lathe("FountainJet", jet, [(0, 0), (0.16, 0), (0.05, 1.3), (0, 1.4)], bl(r.cx, r.cy, top + 1.2), n=10)
+            for k in range(6):                              # six arcs falling into the top bowl
+                a = k * math.pi / 3
+                pts = [bl(r.cx + 0.45 * t * math.cos(a), r.cy + 0.45 * t * math.sin(a), top + 2.2 + 0.5 * t - 1.1 * t * t) for t in (0, 0.5, 1.0, 1.3)]
+                chain(lv, "FountainJet", jet, pts, 0.03)
+            continue
+        if abs(r.w - r.h) < 0.1 and on == 0:                # palm planter: round pot, a curved trunk and drooping fronds
+            R_ = r.w / 2
+            lv.lathe("Planters", mat["cover"], [(0, 0), (R_ * 0.92, 0), (R_ * 1.02, h - 0.1), (R_ * 1.04, h), (0, h)], bl(r.cx, r.cy, 0), n=20)
+            hring(lv, "Planters", mat["metal"], r.cx, r.cy, h, R_ * 1.02, 0.05, 20, sides=4)
+            lv.lathe("Planters", soil, [(0, 0), (R_ * 0.98, 0), (R_ * 0.98, 0.02), (0, 0.02)], bl(r.cx, r.cy, h - 0.06), n=16)
+            lx = 0.35 if r.cx < cx else -0.35                 # lean out over the court, away from the gallery edge
+            lz = 0.7 if r.cy < cy else -0.7
+            pts = [bl(r.cx + lx * t * t, r.cy + lz * t * t, h + 3.9 * t) for t in [k / 6 for k in range(7)]]
+            for j, (a_, b_) in enumerate(zip(pts, pts[1:])):
+                chain(lv, "Palms", trunk_a if j % 2 == 0 else trunk_b, [a_, b_], 0.17 - 0.01 * j)
+            T = pts[-1]
+            for k in range(8):
+                ang = k * math.pi / 4 + 0.2
+                pts_ = [T + Vector((math.cos(ang) * d, math.sin(ang) * d, z)) for d, z in ((0, 0), (0.5, 0.25), (0.95, 0.2), (1.3, -0.05), (1.5, -0.4))]
+                for j, (a_, b_) in enumerate(zip(pts_, pts_[1:])):
+                    chain(lv, "Palms", frond, [a_, b_], 0.075 - 0.013 * j)
+            continue
+        # shop counter: tiled front, brass top, a little plum till
+        rbox1(lv, "Counters", mat["cover"], r.cx, r.cy, on, r.w, r.h, h - 0.06, 0.04)
+        lv.slab("Counters", mat["metal"], r.x0 - 0.04, r.y0 - 0.04, r.x1 + 0.04, r.y1 + 0.04, top - 0.06, top)
+        lv.slab("Counters", plum, r.cx - 0.22, r.cy - 0.18, r.cx + 0.22, r.cy + 0.18, top, top + 0.28)
+    # ---- the mall roof, with a hole over the Fountain Court for the pyramid skylight (above reach, so no collision)
+    sx, sz = 10.0, 8.0
+    hole = R("skylight", cx - sx, cy - sz, cx + sx, cy + sz)
+    for c in cells_without(R("roof", -1, -1, W + 1, D + 1), [hole]):
+        lv.slab("Roof", mat["ceiling"], *c, H["wall"], H["wall"] + 0.4)
+    base, apex = H["wall"] + 0.4, H["wall"] + 6.5
+    A = P(0, 0, apex)
+    corners = [P(-sx, -sz, base), P(sx, -sz, base), P(sx, sz, base), P(-sx, sz, base)]
+    for k in range(4):
+        lv.builder("SkylightGlass").add(_poly, ([corners[k], corners[(k + 1) % 4], A],), glass, Matrix.Identity(4))
+        chain(lv, "Skylight", chrome, [corners[k], A], 0.09)
+        chain(lv, "Skylight", chrome, [corners[k], corners[(k + 1) % 4]], 0.12)
+        for f in (0.25, 0.5, 0.75):                         # mullions: horizontal rings round the pyramid
+            a_ = corners[k].lerp(A, f); b_ = corners[(k + 1) % 4].lerp(A, f)
+            chain(lv, "Skylight", chrome, [a_, b_], 0.05)
+    # the neon ring round the skylight's edge, seen from the whole court
+    for (x0, y0, x1, y1) in ((-sx, -sz, sx, -sz + 0.08), (-sx, sz - 0.08, sx, sz), (-sx, -sz, -sx + 0.08, sz), (sx - 0.08, -sz, sx, sz)):
+        slab("SkylightNeon", pink if y0 < 0 or x0 < 0 else aqua, x0, y0, x1, y1, H["wall"] - 0.12, H["wall"])
+
+
 def kmat(name, color, rough=0.5, metal=0.0, emissive=0.0, alpha=1.0):
     return L.material(f"M_Kit_{name}", color, rough=rough, metal=metal, emissive=emissive, alpha=alpha)
 
@@ -1819,6 +1968,9 @@ def main():
     if COSMO:                                   # Tide's Orbit lab gets the teal orbit mural
         mat["deckb"] = m("M_Cosmo_DeckTide", 0xD9CFB8, rough=0.7)
         TEX_OF["M_Cosmo_DeckTide"] = "deckb"
+    if VAPOR:                                   # Tide's anchor store is Lagoon Court (teal)
+        mat["deckb"] = m("M_Vapor_DeckTide", 0xD9CFB8, rough=0.5)
+        TEX_OF["M_Vapor_DeckTide"] = "deckb"
     if WACKY:                                   # Tide's dock gets the blue corrugated front
         mat["deckb"] = m("M_Wacky_DeckTide", 0xD9CFB8, rough=0.5)
         TEX_OF["M_Wacky_DeckTide"] = "deckb"
@@ -1915,7 +2067,7 @@ def main():
             lv.slab("Cornice", y2k_mat("chrome", rough=0.22, metal=0.35), r.x0 - 0.03, r.y0 - 0.03, r.x1 + 0.03, r.y1 + 0.03,
                     H["deck"] - 0.25, H["deck"] - 0.01)
             continue
-        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO or SCHOL or WACKY) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
+        lv.slab("Decks-col", mat["deckb"] if (GOOGIE or COSMO or SCHOL or WACKY or VAPOR) and r.cx > W / 2 else mat["deck"], r.x0, r.y0, r.x1, r.y1, 0, H["deck"])
     for r in by("tower"):
         if Y2K:                                   # display pods: lime (north) and grape (south) candy plastic
             lv.slab("Tower-col", y2k_mat("lime" if r.cy < D / 2 else "grape", rough=0.14), r.x0, r.y0, r.x1, r.y1, 0, H["tower"])
@@ -2065,7 +2217,7 @@ def main():
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, 0, H["cover"], visual=False)
             drums.append(r)
             continue
-        if GOOGIE or NOUVEAU or COSMO or METAL or SCHOL or WACKY:   # dressed as cars, booths, pumps, shells, dishes, benches, cages, desks
+        if GOOGIE or NOUVEAU or COSMO or METAL or SCHOL or WACKY or VAPOR:   # dressed as cars, booths, pumps, shells, dishes, benches, cages, desks
             lv.slab("Cover-col", mat["cover"], r.x0, r.y0, r.x1, r.y1, on, on + H["cover"], visual=False)
             d_covers.append((r, on))
             continue
@@ -2206,6 +2358,8 @@ def main():
         dress_wacky(lv, mat, d_covers, d_pillars, by("catwalk"), by("deck"), by("pit"), d_pads)
     if SCHOL:
         dress_scholastic(lv, mat, d_covers, by("upper"), by("deck"), by("pit"), by("wall"))
+    if VAPOR:
+        dress_vapor(lv, mat, d_covers, by("catwalk"), by("upper"), by("deck"), by("pit"))
     for k, zname in CFG.get("zones", {}).items():
         for r in by(k):
             if k == "pit":
@@ -2223,6 +2377,11 @@ def main():
     objs = lv.build(coll)
     for o in objs.values():
         box_uvs(o)
+    if "Signs" in objs:
+        sign_mat = L.material("M_Vapor_Signs", 0xFFFFFF, rough=0.4)
+        texture(sign_mat, "signs")
+        objs["Signs"].data.materials[0] = sign_mat
+        sign_uvs(objs["Signs"])
     stats ={"size_m": [round(W, 1), round(D, 1)], "tris": {k: L.tri_count(o) for k, o in objs.items()},
              "markers": counts, "notes": notes}
     print("MAP_STATS", json.dumps(stats))
