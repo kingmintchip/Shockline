@@ -24,7 +24,7 @@ SURFACES = ["floor", "wall", "ramp", "catwalk", "deck", "bunker", "cover", "pit"
 THEME_OF_MAP = {"relay": "ultra", "spindle": "laser", "cistern": "cassette", "confetti": "memphis", "halcyon": "y2k",
                 "starlite": "googie", "coralline": "nouveau", "kosmograd": "cosmo", "gunmetal": "metalheart",
                 "lumen": "scholastic",
-                "whirligig": "wacky"}
+                "whirligig": "wacky", "palmside": "vapor"}
 _base = {"floor": (4, 4), "wall": (9, 9), "ramp": (2, 2), "catwalk": (2, 2), "deck": (6, 6), "bunker": (2, 2),
          "cover": (2.6, 2.6), "pit": (4, 4), "metal": (1, 1), "ceiling": (4, 4)}
 TILE = {t: dict(_base) for t in THEME_OF_MAP.values()}
@@ -41,6 +41,8 @@ TILE["wacky"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 2.5), "deck": 
                       "ramp": (2.5, 2.5), "cover": (1.5, 1.5), "bunker": (1.5, 1.5), "metal": (1, 1)})
 TILE["scholastic"].update({"wall": (9, 9), "wallb": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3),
                           "catwalk": (3, 3), "ramp": (2.5, 2.5), "cover": (1.5, 1.5)})
+TILE["vapor"].update({"wall": (9, 9), "floor": (4, 4), "pit": (4, 4), "deck": (6, 3), "deckb": (6, 3), "catwalk": (3, 3),
+                     "ramp": (2, 2), "cover": (1.5, 1.5), "bunker": (1.5, 1.5), "metal": (1, 1), "signs": (1, 1)})
 TILE["metalheart"].update({"wall": (9, 9), "floor": (2, 2), "pit": (6, 6), "catwalk": (2, 2), "ramp": (2, 2), "cover": (1.5, 1.5)})
 
 yy, xx = np.mgrid[0:N, 0:N].astype(np.float32) / N
@@ -1087,6 +1089,157 @@ def wacky():
     ceiling_plain(T, W_CREAM, W_YEL)
 
 
+# ================================================================== vapor (Palmside Galleria)
+# A 1989 mall at 2 a.m.: warm cream terrazzo, brass, glass block, coral and teal wings, pink and aqua neon on night plum.
+# Kept apart from Halcyon (no frosted white, lilac or iridescence) and from Confetti (bigger, calmer chips; brass strips).
+V_CREAM, V_CORAL, V_TEAL, V_PINK, V_AQUA, V_GRAPE, V_PLUM, V_PALM, V_BRASS, V_INK = (
+    0xD9CFC4, 0xFF8A5C, 0x2FA8B0, 0xFF6FB5, 0x3FE0D0, 0x7B3FE4, 0x241640, 0x2E7D5B, 0xC9A04E, 0x3A2E40)
+SHOPS = ["LAGOON VIDEO", "SUNSET SHOES", "MIRAGE FITNESS", "PYRAMID PRETZEL",
+         "PALM TRONICS", "CABANA CASSETTE", "AQUA ARCADE", "DREAM PERFUME"]   # our own names, west to east, north row first
+
+
+def _face(name, px):
+    for d in ("/usr/share/fonts/opentype/inter/", "/usr/share/fonts/truetype/liberation/", ""):
+        try:
+            return ImageFont.truetype(d + name, px)
+        except OSError:
+            pass
+    return font(px)
+
+
+def neon_text(W_, H_, txt, face, px, cx, cy, tube=3):
+    """A neon sign: the outline of the letters as a glowing tube (stroke minus fill), as a W_ x H_ float mask."""
+    def draw(stroke):
+        im = Image.new("L", (W_, H_), 0); d = ImageDraw.Draw(im)
+        b = d.textbbox((0, 0), txt, font=face, stroke_width=tube)
+        d.text((cx - (b[2] - b[0]) / 2 - b[0], cy - (b[3] - b[1]) / 2 - b[1]), txt, fill=255, font=face,
+               stroke_width=stroke, stroke_fill=255)
+        return np.asarray(im, np.float32) / 255.0
+    return np.clip(draw(tube) - draw(0) * 0.85, 0, 1)
+
+
+def vapor():
+    T = "vapor"
+    # floor (4 m): polished cream terrazzo, pink / teal / ink chips, brass divider strips on a 2 m grid with a small
+    # diamond inlay where they cross
+    alb = terrazzo(V_CREAM, [0xE98AB8, 0x5FB4B4, 0x6A5E70, 0xE8A07E, 0xF4EEE6, 0xC8BEB4], 1800, (1.2, 3.2))
+    h0, sm = seams(2, 2, 0.0025, 0.004)
+    gx = np.minimum((xx * 2) % 1.0, 1 - (xx * 2) % 1.0); gy = np.minimum((yy * 2) % 1.0, 1 - (yy * 2) % 1.0)
+    dia = ((gx + gy) < 0.07).astype(np.float32)
+    dia_in = ((gx + gy) < 0.045).astype(np.float32)
+    alb = paint(alb, 0.94 + 0.06 * noise(12, 2), (sm, V_BRASS), (dia, V_BRASS), (dia_in, V_TEAL))
+    save(T, "floor", alb, 0.5 + 0.1 * h0 - 0.2 * sm, 2)
+    # wall (9 m, bands set by height): plum skirting, warm coral stucco with lit glass-block panels at street level, a
+    # chrome band and a pink neon tube at gallery height (3 m), night-plum upper walls with recessed panels and an aqua
+    # neon line, then a coral cornice with grape Memphis triangles
+    Hh = (1 - yy) * 9.0; Wd = xx * 9.0
+    stucco = 0.93 + 0.07 * noise(40, 3)
+    gb = band(0.7, 2.5, Hh) * band(0.4, 2.6, Wd % 3.0)                         # glass-block windows, 2.2 m wide
+    gcell = gb * (band(0, 0.03, (Wd / 0.3) % 1.0) + band(0, 0.03, (Hh / 0.3) % 1.0)).clip(0, 1)
+    gshade = gb * (0.75 + 0.25 * np.cos(((Wd / 0.3) % 1.0 - 0.5) * np.pi) * np.cos(((Hh / 0.3) % 1.0 - 0.5) * np.pi))
+    chrome = band(2.75, 3.05, Hh)
+    tube = band(3.18, 3.3, Hh)
+    upper = band(3.4, 8.2, Hh)
+    pfx = (Wd / 3.0) % 1.0; pfy = ((Hh - 3.4) / 2.4) % 1.0
+    recess = upper * ((pfx > 0.08) & (pfx < 0.92) & (pfy > 0.1) & (pfy < 0.9)).astype(np.float32)
+    rline = upper * outline(recess, 1.5)
+    aq = band(7.85, 7.95, Hh)
+    cornice = band(8.2, 9.0, Hh)
+    tri = cornice * ((((Wd / 0.75) % 1.0) - 0.5) ** 2 * 4 < (Hh - 8.3) / 0.6).astype(np.float32) * band(8.3, 8.9, Hh)
+    alb = paint(V_CORAL, stucco, (band(0, 0.3, Hh), V_PLUM), (gshade, 0x9FE3E0), (gcell, 0x5FA8A8),
+                (outline(gb, 1.2), V_BRASS), (chrome, 0xC8C6D2), (band(2.75, 2.8, Hh) + band(3.0, 3.05, Hh), 0x6E6A7A),
+                (band(3.05, 3.4, Hh), V_PLUM), (tube, 0xFFC2E0), (upper, V_PLUM), (recess * 0.55, 0x3B2A5E),
+                (rline * 0.8, V_GRAPE), (aq, 0xBFFAF2), (cornice, V_CORAL), (tri, V_GRAPE), (band(8.2, 8.26, Hh), V_BRASS))
+    em = paint(0x000000, 0 * xx + 1, (soft(tube, 1.2), V_PINK), (tube, 0xFFD0E8), (soft(aq, 1.0), V_AQUA),
+               (gshade * 0.35, 0x3FA8A0))
+    save(T, "wall", alb, 0.5 + 0.08 * stucco - 0.25 * gcell - 0.2 * recess + 0.2 * chrome + 0.15 * cornice, 4, em)
+    # ramp (escalator steps): ribbed aluminium treads, a yellow edge line on every step and a black comb at the sides
+    step = (1 - yy) * 2 / 0.4 % 1.0
+    rib = band(0, 0.5, (xx * 2 / 0.025) % 1.0) * (1 - band(0.85, 1.0, step))
+    edge = band(0.88, 1.0, step)
+    side = ((xx < 0.05) | (xx > 0.95)).astype(np.float32)
+    alb = paint(0xB8B6C0, 0.9 + 0.1 * noise(30, 2), (rib * 0.5, 0x6E6A7A), (edge, 0xF2C230), (side, V_INK))
+    save(T, "ramp", alb, 0.5 + 0.3 * rib - 0.3 * band(0.82, 0.88, step), 4)
+    # catwalk (gallery floors, 3 m): the same terrazzo with a coral and teal diamond border along the rail edge
+    alb = terrazzo(0xE3D8CC, [0xE98AB8, 0x5FB4B4, 0x6A5E70, 0xC8BEB4], 1500, (1.2, 3.0))
+    dd = (np.abs(((xx * 6) % 1.0) - 0.5) + np.abs(((yy * 6) % 1.0) - 0.5))
+    diamond = (dd < 0.32).astype(np.float32)
+    checker = (((xx * 6).astype(int) + (yy * 6).astype(int)) % 2).astype(np.float32)
+    rim = band(0, 0.167, yy) + band(0.833, 1.0, yy)
+    alb = paint(alb, 0.95 + 0.05 * noise(12, 2), (rim * diamond * checker, V_CORAL), (rim * diamond * (1 - checker), V_TEAL),
+                (band(0.163, 0.17, yy) + band(0.83, 0.837, yy), V_BRASS))
+    save(T, "catwalk", alb, 0.5 + 0.1 * rim * diamond, 2)
+    # deck fronts (6 m x 3 m): the two anchor stores. Sunset Court: coral stucco, an 80s striped sun in a glass-block
+    # arch, SUNSET COURT in brass. Lagoon Court: teal, three wave stripes and LAGOON COURT.
+    Hh = (1 - yy) * 3.0; Wd = xx * 6.0
+    arch = ((((Wd - 3.0) / 1.3) ** 2 + ((Hh - 1.2) / 1.5) ** 2) < 1).astype(np.float32) * band(0.25, 3, Hh)
+    for key, col, word, dark in (("deck", V_CORAL, "SUNSET COURT", 0xB04A2A), ("deckb", V_TEAL, "LAGOON COURT", 0x1E6E74)):
+        if key == "deck":
+            sun = (np.hypot(Wd - 3.0, Hh - 1.2) < 1.05).astype(np.float32) * arch
+            stripes = sun * band(0, 0.55, ((Hh - 0.3) / 0.22) % 1.0) * band(0, 1.25, Hh)
+            motif = [(arch, V_PLUM), (sun, 0xFFC46B), (sun * band(1.2, 3, Hh), V_PINK), (stripes, V_PLUM)]
+        else:
+            wave = sum(band(-0.07, 0.07, Hh - (0.7 + 0.35 * k) - 0.12 * np.sin(Wd * 3.0 + k)) for k in range(3))
+            motif = [(arch, V_PLUM), (arch * wave.clip(0, 1), V_AQUA), (arch * band(1.9, 2.4, Hh) * (np.hypot(Wd - 3.6, Hh - 2.15) < 0.25), 0xFFE9A8)]
+        txt = text_mask(word, 34, 0.5, 0.08, face=lambda px: _face("Inter-ExtraBoldItalic.otf", px))
+        alb = paint(col, 0.92 + 0.08 * noise(30, 3), *motif, (outline(arch, 2.0), V_BRASS), (band(0, 0.2, Hh), dark),
+                    (band(2.7, 3.0, Hh), dark), (txt, 0xFFE9A8))
+        save(T, key, alb, 0.5 + 0.1 * noise(30, 2) - 0.2 * arch + 0.15 * band(2.7, 3.0, Hh), 3)
+    # pit (the food court, 4 m): coral and cream checker tiles with a teal grout line
+    ck = (((xx * 8).astype(int) + (yy * 8).astype(int)) % 2).astype(np.float32)
+    h0, sm = seams(8, 8, 0.002, 0.004)
+    alb = paint(0xF1E6DA, 0.95 + 0.05 * noise(20, 2), (ck, 0xF29A86), (sm, V_TEAL))
+    save(T, "pit", alb, 0.5 + 0.1 * h0, 2)
+    # cover (planters, counters, fountain basin; 1.5 m): Memphis tile, pink squiggles and aqua dots on blush laminate,
+    # a brass kick strip
+    sq, sqm = squiggle(0xF3E8EE, V_PINK, 3, 6, 0.02, 0.006)
+    du = (xx * 6) % 1.0 - 0.5; dv = (yy * 6 + 0.5) % 1.0 - 0.5
+    dots = ((du ** 2 + dv ** 2) < 0.02).astype(np.float32) * (1 - sqm)
+    tri = ((((xx * 3) % 1.0) < ((yy * 3) % 1.0) * 0.6) & (((yy * 3) % 1.0) < 0.35)).astype(np.float32)
+    alb = paint(sq, 1.0 + 0 * xx, (dots, V_AQUA), (tri * 0.6, V_GRAPE), (band(0.9, 1.0, yy), V_BRASS), (band(0, 0.04, yy), V_PLUM))
+    for key in ("cover", "bunker"):
+        save(T, key, alb, 0.5 + 0.2 * band(0.9, 1.0, yy), 3)
+    # metal (rails, gallery fascia, pads): polished brass
+    br = noise(64, 2)
+    br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
+    save(T, "metal", paint(V_BRASS, 0.85 + 0.25 * br + 0.15 * np.cos(yy * np.pi * 2)), br * 0.3, 2)
+    ceiling_plain(T, 0x3B2A5E, V_PINK)
+    vapor_signs()
+
+
+def vapor_signs():
+    """Neon shop signs: one 1024 x 512 atlas, 2 columns x 4 rows of 512 x 128 signs (4:1, hung 6 m x 1.5 m). Albedo is
+    the dark backing board, emissive is the tube. Order matches SHOPS."""
+    W_, H_ = 1024, 512
+    alb = np.zeros((H_, W_, 3), np.float32); em = np.zeros((H_, W_, 3), np.float32)
+    faces = [("LiberationSerif-BoldItalic.ttf", 58), ("Inter-BlackItalic.otf", 52)]
+    tubes = [V_PINK, V_AQUA, 0xFFB36B, V_PINK, V_AQUA, 0xFFE9A8, V_PINK, V_AQUA]
+    for i, name in enumerate(SHOPS):
+        c, r = i % 2, i // 2
+        x0, y0 = c * 512, r * 128
+        px = faces[i % 2][1]
+        while px > 20:   # shrink until the name fits inside the frame
+            f = _face(faces[i % 2][0], px)
+            b = ImageDraw.Draw(Image.new("L", (8, 8))).textbbox((0, 0), name, font=f, stroke_width=3)
+            if b[2] - b[0] < 440:
+                break
+            px -= 2
+        txt = neon_text(512, 128, name, f, px, 256, 64, 3)
+        frame = np.zeros((128, 512), np.float32)
+        frame[8:12, 16:496] = 1; frame[116:120, 16:496] = 1; frame[8:120, 16:20] = 1; frame[8:120, 492:496] = 1
+        tube = C(tubes[i]); glow = np.asarray(Image.fromarray((txt * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4)), np.float32) / 255
+        board = np.ones((128, 512, 3), np.float32) * C(V_PLUM)
+        a = board * (1 - glow[..., None] * 0.6) + tube * glow[..., None] * 0.6
+        a = a * (1 - txt[..., None]) + np.clip(tube + 0.35, 0, 1) * txt[..., None]
+        a = a * (1 - frame[..., None]) + C(V_BRASS) * frame[..., None]
+        e = tube * np.clip(glow * 0.7 + txt, 0, 1)[..., None]
+        alb[y0:y0 + 128, x0:x0 + 512] = a; em[y0:y0 + 128, x0:x0 + 512] = e
+    p = os.path.join(OUT, "vapor_signs")
+    Image.fromarray((alb * 255).astype(np.uint8)).save(p + "_albedo.jpg", quality=86, optimize=True)
+    Image.fromarray((em * 255).astype(np.uint8)).save(p + "_emissive.jpg", quality=86, optimize=True)
+    Image.new("RGB", (64, 64), (128, 128, 255)).save(p + "_normal.jpg", quality=90)
+
+
 def brushed(T, col):
     br = noise(64, 2)
     br = np.asarray(Image.fromarray((br * 255).astype(np.uint8)).resize((N, 8)).resize((N, N), Image.BILINEAR), np.float32) / 255
@@ -1112,7 +1265,7 @@ def main():
         for f in os.listdir(OUT):
             if f.endswith(".jpg"):
                 os.remove(os.path.join(OUT, f))
-    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart(); scholastic(); wacky()
+    ultra(); laser(); cassette(); memphis(); y2k(); googie(); nouveau(); cosmo(); metalheart(); scholastic(); wacky(); vapor()
     import json
     with open(os.path.join(OUT, "tiles.json"), "w") as fh:
         json.dump({"theme_of_map": THEME_OF_MAP, "tile": TILE}, fh, indent=1)
