@@ -877,11 +877,11 @@ return {
 				{ name = "carbine__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.058, -0.1925} },
 				{ name = "carbine__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.0812, -0.0862} },
 				{ name = "carbine__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0344, -0.0827, -0.34} },
-				{ name = "carbine__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.1207, -0.171, -0.2481} },
+				{ name = "carbine__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.1838, -0.2642, -0.1489} },
 				{ name = "carbine__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.0564, -0.3989} },
 				{ name = "carbine__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0546, -0.1125, -0.3083} },
 				{ name = "carbine__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.0674, 0.097} },
-				{ name = "carbine__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0543, -0.1393, 0.2146} },
+				{ name = "carbine__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.2019, 0.3488} },
 				{ name = "carbine__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0602, 0.0118} },
 				{ name = "carbine__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.0874, 0.14} },
 				{ name = "carbine__Mag__GunDark", piece = "Mag", mat = "GunDark", center = {0.0, -0.1094, -0.176} },
@@ -905,11 +905,11 @@ return {
 				{ name = "pistol__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, 0.0011, -0.0631} },
 				{ name = "pistol__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.09, -0.05} },
 				{ name = "pistol__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0617, -0.0661, 0.1084} },
-				{ name = "pistol__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.156, -0.1573, 0.1954} },
+				{ name = "pistol__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.225, -0.2352, 0.3034} },
 				{ name = "pistol__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0053, -0.0665, 0.0223} },
 				{ name = "pistol__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0838, -0.0911, 0.1429} },
 				{ name = "pistol__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.038, 0.0846} },
-				{ name = "pistol__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0543, -0.1178, 0.2055} },
+				{ name = "pistol__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.1804, 0.3397} },
 				{ name = "pistol__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0467, 0.006} },
 				{ name = "pistol__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.058, 0.1275} },
 				{ name = "pistol__RingMag__GunDark", piece = "RingMag", mat = "GunDark", center = {0.0, -0.03, -0.12} },
@@ -2623,6 +2623,129 @@ return World
         </Properties>
         <Item class="ModuleScript" referent="31">
           <Properties>
+            <string name="Name">GunAnim</string>
+            <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload or melee. Only shapes and timing: ViewModel.luau plays them.
+-- A track is a list of keys: { time 0..1, right, up, back (metres), pitch, yaw, roll (degrees) }, offsets from rest.
+-- Positive pitch lifts the muzzle, positive yaw swings it left, positive roll tips the top of the gun left.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local S = T.S
+
+export type Key = { number }
+export type Pose = { [string]: CFrame } -- "Gun" moves everything; HandL, Mag, RingMag and Slide move on the gun
+
+local GunAnim = {}
+
+GunAnim.meleeTime = 0.5
+
+-- Reloads stretch to the weapon's reload time, so the magazine is home just before the gun can fire again.
+local RELOAD: { [string]: { [string]: { Key } } } = {
+	carbine = {
+		-- tip the gun over to show the magazine, jolt as the new one seats, settle
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.14, -0.07, 0.06, -0.06, 16, 10, -32 }, { 0.24, -0.07, 0.05, -0.06, 14, 10, -34 },
+			{ 0.29, -0.07, 0.07, -0.05, 18, 10, -32 }, { 0.62, -0.08, 0.06, -0.06, 17, 12, -34 },
+			{ 0.67, -0.08, 0.10, -0.05, 22, 12, -30 }, { 0.75, -0.06, 0.05, -0.05, 14, 8, -24 }, { 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		-- foregrip to magazine, down with the empty one, up with a full one, back to the foregrip
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.18, 0, -0.115, 0.215, 0, 0, 0 }, { 0.24, 0, -0.115, 0.215, 0, 0, 0 },
+			{ 0.40, -0.10, -0.55, 0.32, -20, 0, 0 }, { 0.46, -0.10, -0.55, 0.32, -20, 0, 0 },
+			{ 0.60, 0, -0.165, 0.225, 0, 0, 0 }, { 0.67, 0, -0.115, 0.215, 0, 0, 0 }, { 0.73, 0, -0.115, 0.215, 0, 0, 0 },
+			{ 0.88, 0, 0, 0, 0, 0, 0 },
+		},
+		Mag = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.24, 0, 0, 0, 0, 0, 0 }, { 0.40, -0.10, -0.435, 0.105, -20, 0, 0 },
+			{ 0.46, -0.10, -0.435, 0.105, -20, 0, 0 }, { 0.60, 0, -0.05, 0.01, 0, 0, 0 }, { 0.67, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	pistol = {
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.14, -0.08, 0.07, -0.04, 18, 14, -26 }, { 0.22, -0.08, 0.06, -0.04, 15, 14, -28 },
+			{ 0.27, -0.08, 0.08, -0.04, 20, 14, -26 }, { 0.50, -0.08, 0.07, -0.04, 18, 14, -26 },
+			{ 0.55, -0.08, 0.11, -0.04, 24, 14, -22 }, { 0.68, -0.09, 0.05, -0.06, 6, 16, 8 },
+			{ 0.76, -0.09, 0.05, -0.02, 10, 16, 8 }, { 0.80, -0.09, 0.05, -0.08, 3, 14, 6 }, { 0.96, 0, 0, 0, 0, 0, 0 },
+		},
+		-- off the grip to the ring magazine, swap it, then rack the slide
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.16, -0.01, -0.02, -0.12, 0, 0, 0 }, { 0.22, -0.01, -0.02, -0.12, 0, 0, 0 },
+			{ 0.34, -0.10, -0.42, 0.02, -20, 0, 0 }, { 0.38, -0.10, -0.42, 0.02, -20, 0, 0 },
+			{ 0.50, -0.01, -0.07, -0.12, 0, 0, 0 }, { 0.55, -0.01, -0.02, -0.12, 0, 0, 0 }, { 0.59, -0.01, -0.02, -0.12, 0, 0, 0 },
+			{ 0.69, -0.01, 0.125, -0.03, 0, 0, 0 }, { 0.76, -0.01, 0.125, 0.025, 0, 0, 0 }, { 0.82, -0.05, 0.10, 0.05, 0, 0, 0 },
+			{ 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		RingMag = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.22, 0, 0, 0, 0, 0, 0 }, { 0.34, -0.09, -0.40, 0.14, -20, 0, 0 },
+			{ 0.38, -0.09, -0.40, 0.14, -20, 0, 0 }, { 0.50, 0, -0.05, 0, 0, 0, 0 }, { 0.55, 0, 0, 0, 0, 0, 0 },
+		},
+		Slide = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.69, 0, 0, 0, 0, 0, 0 }, { 0.76, 0, 0, 0.055, 0, 0, 0 }, { 0.78, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+}
+
+-- The hit lands on the server as you press, so both strikes connect early and spend their time coming back.
+local MELEE: { [string]: { [string]: { Key } } } = {
+	carbine = { -- swing the whole gun across and into them
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.10, 0.05, 0.05, 0.06, 12, -22, -14 }, { 0.30, -0.26, 0.12, -0.10, 4, 58, 26 },
+			{ 0.42, -0.30, 0.10, -0.12, 0, 64, 28 }, { 0.70, -0.10, -0.06, -0.04, -6, 24, 10 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	pistol = { -- one-handed whip with the grip
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.10, 0.05, 0.10, 0.08, 38, -18, -12 }, { 0.30, -0.22, 0.15, -0.14, 14, 40, 38 },
+			{ 0.42, -0.26, 0.10, -0.16, 2, 46, 42 }, { 0.70, -0.10, -0.07, -0.06, -8, 18, 14 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.20, -0.10, -0.55, 0.15, 0, 0, 0 }, { 0.70, -0.10, -0.55, 0.15, 0, 0, 0 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+}
+
+local function sample(track: { Key }, t: number): CFrame
+	local a, b = track[1], track[#track]
+	for i = 2, #track do
+		if t < track[i][1] then
+			a, b = track[i - 1], track[i]
+			break
+		end
+		a = track[i]
+	end
+	local span = b[1] - a[1]
+	local k = if span > 0 then math.clamp((t - a[1]) / span, 0, 1) else 1
+	k = k * k * (3 - 2 * k)
+	local v = {}
+	for i = 2, 7 do
+		v[i] = a[i] + (b[i] - a[i]) * k
+	end
+	return CFrame.new(v[2] * S, v[3] * S, v[4] * S) * CFrame.Angles(math.rad(v[5]), math.rad(v[6]), math.rad(v[7]))
+end
+
+local function poseOf(tracks: { [string]: { Key } }, t: number): Pose
+	local pose: Pose = {}
+	for name, track in tracks do
+		pose[name] = sample(track, t)
+	end
+	return pose
+end
+
+-- t runs from 0 to 1 over the whole move. Unknown guns use the Carbine's.
+function GunAnim.reload(id: string, t: number): Pose
+	return poseOf(RELOAD[id] or RELOAD.carbine, t)
+end
+
+function GunAnim.melee(id: string, t: number): Pose
+	return poseOf(MELEE[id] or MELEE.carbine, t)
+end
+
+return GunAnim
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="32">
+          <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
 local Debris = game:GetService("Debris")
@@ -2777,7 +2900,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="32">
+        <Item class="ModuleScript" referent="33">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse and controller buttons into actions. What the actions do lives in Weapons and Movement.
@@ -2856,7 +2979,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="33">
+        <Item class="LocalScript" referent="34">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -2864,6 +2987,7 @@ return Input
 --   Weapons    ammo, firing, reload, swap, melee, zoom
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
+--   GunAnim    its reload and melee moves
 --   Tracers    shot lines
 --   Hud        everything drawn on screen
 local Players = game:GetService("Players")
@@ -2939,7 +3063,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="34">
+        <Item class="ModuleScript" referent="35">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch and jump pads.
@@ -3018,7 +3142,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="35">
+        <Item class="ModuleScript" referent="36">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
@@ -3053,7 +3177,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="36">
+        <Item class="ModuleScript" referent="37">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -3065,6 +3189,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Guns = require(Shared.Weapons.Guns)
+local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
 
 -- The block gun is placed by its middle and the real guns by their grip (their View attribute).
@@ -3077,10 +3202,15 @@ local camera = workspace.CurrentCamera
 local ViewModel = {}
 
 local gun: Model? = nil
+local gunId = ""
+local parts: { BasePart } = {} -- every part of the gun, where it rests on the gun, and the piece it belongs to
+local rests: { CFrame } = {}
+local pieces: { string } = {}
 local place = CFrame.new(BLOCK_VIEW) -- the gun from the camera, this frame
 local kick = 0 -- decays every frame
 local raise = 0 -- 1 just after a swap, 0 once the gun is up
 local reloadStart, reloadTime = 0, 0
+local meleeStart = -math.huge
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
 
@@ -3125,7 +3255,17 @@ function ViewModel.equip(id: string)
 	if gun then
 		gun:Destroy()
 	end
-	gun = makeGun(id)
+	local new = makeGun(id)
+	gun, gunId = new, id
+	parts, rests, pieces = {}, {}, {}
+	local root = (new.PrimaryPart :: BasePart).CFrame
+	for _, p in new:GetDescendants() do
+		if p:IsA("BasePart") then
+			table.insert(parts, p)
+			table.insert(rests, root:ToObjectSpace(p.CFrame))
+			table.insert(pieces, p:GetAttribute("Piece") or "")
+		end
+	end
 	raise = 1
 	reloadTime = 0
 	shownColor, shownHidden = nil, nil
@@ -3143,37 +3283,66 @@ function ViewModel.recoil(amount: number)
 	kick = math.min(kick + amount * 0.04, 0.25)
 end
 
-function ViewModel.punch()
-	kick = 0.3
+-- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
+function ViewModel.melee()
+	local now = os.clock()
+	if now - meleeStart >= T.meleeCooldown then
+		meleeStart = now
+	end
 end
 
--- Dips and tilts the gun for as long as the reload takes. A swap cancels it.
+-- Swaps the magazine by hand for as long as the reload takes. A swap cancels it.
 function ViewModel.reload(seconds: number)
 	reloadStart, reloadTime = os.clock(), seconds
 end
 
--- Every frame: sits low right, kicks back on each shot, dips to reload, comes up after a swap, sways a little when
--- walking. Hidden while zoomed, as in the browser game, so it never covers the target.
+-- Every frame: sits low right, kicks back on each shot, plays reloads and melee, comes up after a swap, sways a little
+-- when walking. Hidden while zoomed, as in the browser game, so it never covers the target.
 function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean, zoomed: boolean)
-	if not gun or not gun.PrimaryPart then
+	if not gun then
 		return
 	end
 	kick = math.max(0, kick - dt * 1.2)
 	raise = math.max(0, raise - dt * 4)
 	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 else 0
-	local dip = if reloadTime > 0 then math.sin(math.pi * math.clamp((now - reloadStart) / reloadTime, 0, 1)) else 0
 	local view = gun:GetAttribute("View") or BLOCK_VIEW
-	place = CFrame.new(view + Vector3.new(0, bob - raise * 0.3 - dip * 0.12, kick) * S)
-		* CFrame.Angles(kick * 0.6 + dip * 0.6, 0, dip * 0.3)
-	gun:PivotTo(camera.CFrame * place)
+	place = CFrame.new(view + Vector3.new(0, bob - raise * 0.3, kick) * S) * CFrame.Angles(kick * 0.6, 0, 0)
+
+	local moved: GunAnim.Pose = {} -- how far each piece is from its rest
+	local function play(pose: GunAnim.Pose)
+		for name, cf in pose do
+			if name == "Gun" then
+				place *= cf
+			else
+				moved[name] = cf * (moved[name] or CFrame.identity)
+			end
+		end
+	end
+	local strike = (now - meleeStart) / GunAnim.meleeTime
+	if strike < 1 then
+		play(GunAnim.melee(gunId, strike))
+	end
+	if reloadTime > 0 then
+		local t = (now - reloadStart) / reloadTime
+		if t < 1 then
+			play(GunAnim.reload(gunId, t))
+		else
+			reloadTime = 0
+		end
+	end
+	local root = camera.CFrame * place
+	local to = table.create(#parts)
+	for i, rest in rests do
+		local off = moved[pieces[i]]
+		to[i] = root * (if off then off * rest else rest)
+	end
+	workspace:BulkMoveTo(parts, to, Enum.BulkMoveMode.FireCFrameChanged)
 
 	local hidden = zoomed or not alive
 	if hidden ~= shownHidden then
 		shownHidden = hidden
-		for _, p in gun:GetDescendants() do
-			if p:IsA("BasePart") then
-				p.LocalTransparencyModifier = if hidden then 1 else 0
-			end
+		for _, p in parts do
+			p.LocalTransparencyModifier = if hidden then 1 else 0
 		end
 	end
 	local char = player.Character
@@ -3188,7 +3357,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="37">
+        <Item class="ModuleScript" referent="38">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee and zoom. Input.luau decides when; this decides what happens.
@@ -3274,6 +3443,7 @@ function Weapons.reload()
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
 	Remotes.Reload:FireServer()
+	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
 	refreshAmmo()
 	task.delay(d.reload, refreshAmmo)
@@ -3286,12 +3456,14 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	Remotes.Swap:FireServer(slot)
+	Weapons.setZoom(false)
 	equip()
 end
 
 function Weapons.melee()
 	Remotes.Melee:FireServer()
-	ViewModel.punch()
+	Weapons.setZoom(false)
+	ViewModel.melee()
 end
 
 -- Pulls or lets go of the trigger.

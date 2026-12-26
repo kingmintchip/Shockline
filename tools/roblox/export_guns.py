@@ -90,7 +90,7 @@ class Hand:
     def arm(self, wrist, towards):
         R, w = aim(towards), self.R @ np.array(wrist) + self.centre * self.flip
         for mat, size, r, along in (("Rib", (0.076, 0.076, 0.09), 0.034, 0.02), ("Team", (0.104, 0.104, 0.034), 0.014, 0.068),
-                                    ("Shell", (0.112, 0.112, 0.30), 0.04, 0.225)):
+                                    ("Shell", (0.112, 0.112, 0.60), 0.04, 0.375)):  # long, so a melee never shows its end
             self.put(mat, rbox(size, r, 2), R, w + R[:, 2] * along)
 
 

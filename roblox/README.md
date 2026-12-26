@@ -15,7 +15,8 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
   `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, next match), `Spawns`, `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
-  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `Tracers` and `Hud`.
+  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `GunAnim` (its reload
+  and melee moves), `Tracers` and `Hud`.
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
 ## Set up in Studio
