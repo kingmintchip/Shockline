@@ -149,29 +149,6 @@ def bake_glow(j, binchunk):
     return binchunk
 
 
-def bake_glow(j, binchunk):
-    """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
-    for mat in j["materials"]:
-        pbr = mat.get("pbrMetallicRoughness", {})
-        if "emissiveTexture" not in mat or "baseColorTexture" not in pbr:
-            continue
-        from PIL import Image, ImageChops  # only needed for maps with glow textures
-        pics = []
-        for t in (pbr["baseColorTexture"], mat["emissiveTexture"]):
-            bv = j["bufferViews"][j["images"][j["textures"][t["index"]]["source"]]["bufferView"]]
-            at = bv.get("byteOffset", 0)
-            pics.append(Image.open(io.BytesIO(binchunk[at:at + bv["byteLength"]])).convert("RGB"))
-        out = io.BytesIO()
-        ImageChops.lighter(pics[0], pics[1].resize(pics[0].size)).save(out, "JPEG", quality=90)
-        binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
-        img = j["images"][j["textures"][pbr["baseColorTexture"]["index"]]["source"]]
-        j["bufferViews"].append({"buffer": 0, "byteOffset": len(binchunk), "byteLength": len(out.getvalue())})
-        img["bufferView"], img["mimeType"] = len(j["bufferViews"]) - 1, "image/jpeg"
-        binchunk += out.getvalue()
-    j["buffers"][0]["byteLength"] = len(binchunk)
-    return binchunk
-
-
 def lua(v, ind=""):
     if v is None:
         return "nil"
