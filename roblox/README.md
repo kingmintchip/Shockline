@@ -13,7 +13,7 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
 ## Set up in Studio
-1. Open `Shockline_Confetti.rbxlx` in Roblox Studio.
+1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
 2. File > Import 3D: bring in `assets/confetti_visual.glb`, then `assets/spaceman_robot.glb`. Keep the default options
    and insert both into Workspace. The scripts find them by name, scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
