@@ -7692,6 +7692,16 @@ promptFill.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 promptFill.BorderSizePixel = 0
 promptFill.Parent = prompt
 Hud.promptButton = prompt
+-- On touch it is narrower and ends left of the RELOAD button.
+local function placePrompt()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	prompt.AnchorPoint = Vector2.new(if touch then 1 else 0.5, 0.5)
+	prompt.Position = UDim2.new(0.5, if touch then 75 else 0, 0.64, 0)
+	prompt.Size = UDim2.fromOffset(if touch then 250 else 330, 36)
+	prompt.TextSize = if touch then 14 else 16
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placePrompt)
+placePrompt()
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
@@ -9660,6 +9670,7 @@ end
 
 function Scoreboard.start()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false) -- it would sit on the score; our bars show health
 	-- A clear button over the score in the corner (Hud's scoreText), for touch.
 	local tap = Instance.new("TextButton")
 	tap.AnchorPoint = Vector2.new(1, 0)
@@ -10417,6 +10428,7 @@ return Vote
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
@@ -10678,6 +10690,7 @@ function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
 	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.
