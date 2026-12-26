@@ -1,7 +1,7 @@
 # Shockline on Roblox: test build (Confetti)
 
 A feel test of Shockline on Roblox: the Confetti map (Memphis fun-plex), players in Shockline armor over their own
-Roblox avatar, Spaceman Mk2 robots as bots, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the browser game in `../src` is untouched.
+Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-for-all with the VK-3 Carbine and Mag Pistol. Not a port: the browser game in `../src` is untouched.
 
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
@@ -17,12 +17,14 @@ Roblox avatar, Spaceman Mk2 robots as bots, and Slayer with the VK-3 Carbine and
   `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
-  `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, phases), `Spawns`,
+  `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
+  `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
   swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `GunAnim` (its reload
-  and melee moves), `HeldGuns` (guns in everyone else's hands), `Tracers`, `Hud`, `Scoreboard` and
+  and melee moves), `HeldGuns` (guns in everyone else's hands), `Tracers`, `TeamMarks` (team outlines and
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
@@ -38,8 +40,9 @@ Without the imports the game still runs: you see the blue collision boxes instea
 own avatars and hold plain block guns.
 
 ### Playing another map
-Import that map's `assets/<map>_visual.glb` the same way (other maps' looks can stay; the builder puts them away) and set the `Map`
-attribute (text) on `ServerScriptService.Shockline.Main` to its name, such as `starlite`. The default is `confetti`.
+Import that map's `assets/<map>_visual.glb` the same way (other maps' looks can stay; the builder puts them away). Players
+can then vote for it between matches. To start on it, set the `Map` attribute (text) on
+`ServerScriptService.Shockline.Main` to its name, such as `starlite`. The default is `confetti`.
 
 ## Rules carried over
 - Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
@@ -51,13 +54,36 @@ attribute (text) on `ServerScriptService.Shockline.Main` to its name, such as `s
 
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
-**Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person), then the next match.
+**Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person, with a vote), then the
+next match.
 - Joining mid-match drops you straight in. Joining between matches puts you in the lobby.
-- Bots fill a match up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
-- In Team Slayer bots even out the sides, and players switch sides only between matches, if the teams are two apart.
+- Bots fill a team match up to 4v4 and a free-for-all up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
+- In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart.
 - The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
-- Settings are attributes on `ServerScriptService.Shockline.Main`: `TeamMode` (true for Ember vs Tide), `Slots`, `Bots` (the
-  most bots; 0 for none), `BotDifficulty`, `ResultsTime` and `LobbyTime`. `Config.luau` explains them.
+- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Vote`
+  (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
+  `LobbyTime`. `Config.luau` explains them.
+- Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Modes and voting
+Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
+- **Team Slayer** (`slayer`): Ember vs Tide, 4v4, first team to 50 kills.
+- **Hill Hop** (`hill`): Ember vs Tide, 4v4. Stand in the zone with no enemies inside to score a point a second, first to
+  100. The zone hops every 60 seconds to another pickup spot at least 14 m away. The first is always the one nearest the
+  middle. Spots with floor under less than half the zone are skipped, so new maps need no setup.
+- **Free-for-all** (`ffa`): first to 15 kills.
+- **Voting**: three cards in the lobby, each a different map and mode, never the match just played. Click, tap, press 1 to
+  3 or use the D-pad. A tie is drawn at random. It closes 5 seconds before the match, to load the map. Only maps whose
+  look has been imported are offered (or all of them, if none has).
+- **Telling teams apart**: team trim on the armor, an outline in the team's colour that walls hide, and names over
+  teammates that show through walls. Enemies get no name.
+- Code that needs the map must use `World.onLoad`, because `World.root` is replaced whenever the map changes.
+
+In Studio, check:
+- Outlines hug the bodies, not the unseen hitboxes, and names sit just above helmets.
+- Bots walk onto the hill and hold it on all three maps, Gunmetal's shaft included.
+- After a vote for another map, its look, lighting and jump pads are right, and nobody drops in before it has loaded.
+- The vote cards leave room to walk about on a phone.
 
 ## How players and bots look
 Players keep their own Roblox avatar and wear Shockline armor over it. Bots are Mk2 robots.

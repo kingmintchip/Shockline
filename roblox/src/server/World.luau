@@ -1,4 +1,5 @@
--- The arena: builds the map and sets how characters move and spawn. Requiring this builds it.
+-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
+-- between matches swaps it for another (World.load).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
@@ -11,23 +12,47 @@ local Guns = require(Shared.Weapons.Guns)
 local Armor = require(Shared.Characters.Armor)
 local Config = require(script.Parent.Config)
 
--- The Map attribute on the Main script names the map ("confetti", "starlite"...): the `name` in shared/Maps/*.luau.
-local function pickMap()
-	for _, m in Shared.Maps:GetChildren() do
-		local map = require(m)
-		if map.name == Config.map then
-			return map
-		end
-	end
-	warn(`[Shockline] No map called "{Config.map}" in Shared/Maps. Using Confetti.`)
-	return require(Shared.Maps.Confetti)
-end
-local MAP = pickMap()
-
 local World = {}
 
-World.map = MAP
-World.root = MapBuilder.build(MAP)
+-- Every map there is: the generated data in shared/Maps.
+World.maps = {}
+for _, m in Shared.Maps:GetChildren() do
+	table.insert(World.maps, require(m))
+end
+World.map = nil :: any -- the map in play
+World.root = nil :: any -- what MapBuilder made of it. A new folder for every map, so don't keep it: use onLoad.
+
+local onLoad = {}
+
+-- Runs `fn` for the map in play, and again each time another one is loaded.
+function World.onLoad(fn: () -> ())
+	table.insert(onLoad, fn)
+	fn()
+end
+
+-- Swaps the map. `name` is a map's `name` ("confetti", "starlite"...). Only call it while nobody is on the map.
+function World.load(name: string)
+	local pick = nil
+	for _, map in World.maps do
+		if map.name == name then
+			pick = map
+		end
+	end
+	if not pick then
+		warn(`[Shockline] No map called "{name}" in Shared/Maps. Using Confetti.`)
+		pick = require(Shared.Maps.Confetti)
+	end
+	if pick == World.map then
+		return
+	end
+	World.map = pick
+	World.root = MapBuilder.build(pick)
+	for _, fn in onLoad do
+		fn()
+	end
+end
+
+World.load(Config.map)
 
 Armor.install() -- what players wear over their own avatar (if shockline_armor was imported)
 Spaceman.install() -- bots are Mk2 robots (if spaceman_robot was imported)

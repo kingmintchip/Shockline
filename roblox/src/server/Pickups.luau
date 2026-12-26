@@ -11,8 +11,9 @@ local Pickups = {}
 
 local packs = {}
 
--- Puts a health pack on every Health marker.
-function Pickups.start()
+-- Puts a health pack on every Health marker. The old map took its packs with it.
+local function place()
+	packs = {}
 	for _, m in World.root.Markers:GetChildren() do
 		if m:GetAttribute("Kind") == "Pickup" and m:GetAttribute("Sub") == "Health" then
 			local pack = Instance.new("Part")
@@ -30,6 +31,10 @@ function Pickups.start()
 		end
 	end
 	workspace:SetAttribute("HealthPacks", #packs)
+end
+
+function Pickups.start()
+	World.onLoad(place)
 end
 
 -- Every pack back in place, for a new match.

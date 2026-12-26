@@ -3,6 +3,7 @@
 --   * a first reaction delay, and a re-reaction when the target reverses, starts, stops or jumps
 --   * a springy aim "hand" that overshoots and settles, plus a slow tremor, so opening shots often miss
 --   * strafe runs, standing shots and pushes; tap-firing at range
+--   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight
 --   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
 -- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
 local PathfindingService = game:GetService("PathfindingService")
@@ -64,6 +65,14 @@ function Bots.init(c)
 	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
 end
 
+-- The map has changed: bots forget the way round the old one.
+function Bots.setMap(root: Instance)
+	ctx.mapRoot = root
+	for _, m in bots do
+		m.pads, m.path, m.goal = nil, nil, nil
+	end
+end
+
 -- `persona` is one of Bots.NAMES: how this bot plays.
 function Bots.add(u, persona: string)
 	bots[u] = { persona = PROFILES[persona] or PROFILES.Nomad }
@@ -87,6 +96,7 @@ local function resetBrain(u)
 	m.lastSeen, m.lastSeenAt = nil, -99
 	m.stuckT, m.lastMovePos = 0, nil
 	m.aimHead = false
+	m.hillGoal, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
 end
 
 function Bots.spawned(u)
@@ -317,6 +327,20 @@ local function pickGoal(u): Vector3
 	return spots[rng:NextInteger(1, #spots)]
 end
 
+-- Somewhere inside the hill, or nil for a bot that would rather roam this time.
+local function pickHill(m): Vector3?
+	local hill = ctx.hill()
+	if not hill or rng:NextNumber() > 0.6 + m.persona.aggression * 0.3 then
+		return nil
+	end
+	m.hillGoal = hill
+	if m.pathFailed then
+		return hill -- the last try was for a spot that can't be reached; the middle always can
+	end
+	local r = T.Hill.radius * 0.6
+	return hill + Vector3.new(rand(-r, r), 0, rand(-r, r))
+end
+
 local function computePath(m, from: Vector3, to: Vector3)
 	if m.pathBusy then
 		return
@@ -328,9 +352,10 @@ local function computePath(m, from: Vector3, to: Vector3)
 			path:ComputeAsync(from, to)
 		end)
 		if ok and path.Status == Enum.PathStatus.Success then
-			m.path, m.wp = path:GetWaypoints(), 2
+			m.path, m.wp, m.pathFailed = path:GetWaypoints(), 2, false
 		else
-			m.path, m.goal = nil, nil
+			m.path, m.goal, m.pathFailed = nil, nil, true
+			m.pathWait = os.clock() + 0.3
 		end
 		m.pathBusy = false
 	end)
@@ -339,12 +364,22 @@ end
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
-	if not m.goal then
-		-- chase the last place an enemy was seen for a few seconds, otherwise wander to a hot spot
-		m.goal = if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else pickGoal(u)
+	if m.hillGoal and m.hillGoal ~= ctx.hill() then
+		m.hillGoal, m.goal, m.path, m.holdUntil = nil, nil, nil, 0 -- the hill moved: go after it
+	end
+	if now < m.holdUntil then
+		-- holding the hill: stand and look around for a moment
+		moveToward(hum, root, Vector3.zero)
+		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
+		return
+	end
+	if not m.goal and now >= m.pathWait then
+		-- the hill first; or chase the last place an enemy was seen for a few seconds; or wander to a hot spot
+		m.hillGoal = nil
+		m.goal = pickHill(m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else pickGoal(u))
 		m.path = nil
 	end
-	if not m.path and not m.pathBusy then
+	if m.goal and not m.path and not m.pathBusy then
 		computePath(m, pos, m.goal)
 	end
 	local dir = Vector3.zero
@@ -360,6 +395,9 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		dir = off
 		if not m.path[m.wp] then
 			m.goal, m.path = nil, nil -- arrived
+			if m.hillGoal and ctx.inHill(u) then
+				m.holdUntil, m.holdYaw = now + rand(1, 3), rand(-math.pi, math.pi)
+			end
 		end
 	elseif m.goal and not m.pathBusy then
 		m.goal = nil
@@ -450,6 +488,15 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	end
 	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
 		m.planDir = -m.planDir -- ran into a wall
+	end
+	-- Hill Hop: keep fighting, but work your way onto the hill while you do (if it is on this level)
+	local hill = ctx.hill()
+	if hill and P.aggression > 0.2 and not ctx.inHill(u) then
+		local way = hill - root.Position
+		local flat = Vector3.new(way.X, 0, way.Z)
+		if flat.Magnitude < 22 * S and flat.Magnitude > 0.1 and math.abs(way.Y + Hitbox.rootHeight(u.Character)) < 1.5 * S then
+			move = move * 0.4 + flat.Unit
+		end
 	end
 	moveToward(hum, root, move)
 

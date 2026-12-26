@@ -1,19 +1,20 @@
 -- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
---   TeamMode: true for Team Slayer (Ember vs Tide), otherwise free-for-all
---   Map: which map to play, by its name in shared/Maps (default confetti)
---   Slots: how many fighters a match is filled up to (default 6). Players come first; bots take what is left.
+--   Mode: the first match's mode: slayer (Team Slayer, the default), hill (Hill Hop) or ffa (free-for-all)
+--   Map: the first match's map, by its name in shared/Maps (default confetti)
+--   Vote: false to play that map and mode every time, instead of letting players vote between matches
+--   Slots: how many fighters a match is filled up to (default: the mode's own, 8 for teams and 6 for free-for-all).
+--     Players come first; bots take what is left.
 --   Bots: the most bots there may be (default: no limit beyond Slots). 0 turns them off.
 --   BotDifficulty: easy, normal or hard
 --   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
 local main = script.Parent:WaitForChild("Main")
 
-local slots = main:GetAttribute("Slots") or 6
-
 return {
-	teamMode = main:GetAttribute("TeamMode") == true,
+	mode = string.lower(main:GetAttribute("Mode") or "slayer"),
 	map = string.lower(main:GetAttribute("Map") or "confetti"),
-	slots = slots,
-	maxBots = main:GetAttribute("Bots") or slots,
+	vote = main:GetAttribute("Vote") ~= false,
+	slots = main:GetAttribute("Slots"),
+	maxBots = main:GetAttribute("Bots") or math.huge,
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,

@@ -31,20 +31,13 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 	end
 end
 
--- A new life: forget the last pad.
+-- A new life: forget the last pad, and read the pads again, since the map may have changed.
 function Movement.reset()
-	if rider then
-		rider.reset()
+	rider = nil
+	local root = workspace:WaitForChild("ShocklineMap", 30)
+	if root then
+		rider = Pads.rider(Pads.list(root))
 	end
-end
-
-function Movement.start()
-	task.spawn(function()
-		local root = workspace:WaitForChild("ShocklineMap", 30)
-		if root then
-			rider = Pads.rider(Pads.list(root))
-		end
-	end)
 end
 
 return Movement
