@@ -132,6 +132,7 @@ end
 
 function Scoreboard.start()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false) -- it would sit on the score; our bars show health
 	-- A clear button over the score in the corner (Hud's scoreText), for touch.
 	local tap = Instance.new("TextButton")
 	tap.AnchorPoint = Vector2.new(1, 0)

@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
@@ -265,6 +266,7 @@ function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
 	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.
