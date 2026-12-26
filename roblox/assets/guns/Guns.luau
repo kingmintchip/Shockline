@@ -1,0 +1,195 @@
+-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.carbine and .pistol.
+-- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns").
+-- Lives in src/shared/Weapons next to GunRig.luau once wired in.
+--
+-- Each finished model has its pivot at the grip and points down -Z:
+--   * PrimaryPart "Grip": a tiny invisible part that every piece is welded to.
+--   * Attachments on Grip: Muzzle, Sight, SupportHand, MagWell, EjectPort.
+--   * Pieces named "<piece>__<material>" with attributes Piece and Mat. The first-person hands are HandR and HandL.
+--   * Attribute View: where the grip sits from the camera in first person.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local T = require(script.Parent.Parent.Tuning)
+local RIG = require(script.Parent.GunRig)
+local S = T.S
+
+local Guns = {}
+
+local function v3(t): Vector3
+	return Vector3.new(t[1], t[2], t[3]) * S
+end
+
+function Guns.findImport(): Instance?
+	for _, place in { workspace :: Instance, ServerStorage } do
+		for _, d in place:GetDescendants() do
+			if d:IsA("Model") and string.lower(d.Name) == "shockline_guns" then
+				return d
+			end
+		end
+	end
+	return nil
+end
+
+type Match = { part: BasePart, want: Vector3 }
+
+-- The importer picks its own scale and may turn the model about the vertical axis. Compares where the pieces are with
+-- where they belong, and returns the scale and quarter turn that undo it.
+local function solve(matches: { Match }): (number, CFrame, number)
+	local midHave, midWant = Vector3.zero, Vector3.zero
+	for _, m in matches do
+		midHave += m.part.CFrame.Position / #matches
+		midWant += m.want / #matches
+	end
+	local spreadHave, spreadWant = 0, 0
+	for _, m in matches do
+		spreadHave += (m.part.CFrame.Position - midHave).Magnitude
+		spreadWant += (m.want - midWant).Magnitude
+	end
+	local scale = spreadWant / math.max(spreadHave, 1e-6)
+	local best, bestErr = CFrame.identity, math.huge
+	for quarter = 0, 3 do
+		local turn = CFrame.Angles(0, quarter * math.pi / 2, 0)
+		local err = 0
+		for _, m in matches do
+			err += (turn * ((m.part.CFrame.Position - midHave) * scale) - (m.want - midWant)).Magnitude / #matches
+		end
+		if err < bestErr then
+			best, bestErr = turn, err
+		end
+	end
+	return scale, best, bestErr
+end
+
+local function paint(p: BasePart, mat: string)
+	local c = RIG.paints[mat]
+	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
+	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+end
+
+-- Builds every gun from the import. Returns nil if a piece is missing or doesn't line up.
+function Guns.build(import: Instance): { [string]: Model }?
+	local byName: { [string]: BasePart } = {}
+	for _, d in import:GetDescendants() do
+		if d:IsA("BasePart") then
+			byName[d.Name] = d
+		end
+	end
+	local matches: { Match } = {}
+	for id, g in RIG.guns do
+		for _, pc in g.pieces do
+			local part = byName[pc.name]
+			if not part then
+				warn(`[Shockline] shockline_guns has no piece "{pc.name}" ({id}). Import roblox/assets/shockline_guns.glb again.`)
+				return nil
+			end
+			table.insert(matches, { part = part, want = v3(pc.center) + Vector3.new(g.layout * S, 0, 0) })
+		end
+	end
+	local scale, turn, err = solve(matches)
+	if err > 0.01 * S then
+		warn(`[Shockline] shockline_guns doesn't match GunRig.luau (off by {err / S} m). Run export_guns.py and import again.`)
+		return nil
+	end
+
+	local out = {}
+	for id, g in RIG.guns do
+		local model = Instance.new("Model")
+		model.Name = id
+		local grip = Instance.new("Part")
+		grip.Name = "Grip"
+		grip.Size = Vector3.new(0.05, 0.05, 0.05)
+		grip.CFrame = CFrame.identity
+		grip.Transparency = 1
+		grip.CanCollide = false
+		grip.CanQuery = false
+		grip.CanTouch = false
+		grip.Massless = true
+		grip.Parent = model
+		model.PrimaryPart = grip
+		model:SetAttribute("View", v3(g.view))
+		for name, at in g.points do
+			local a = Instance.new("Attachment")
+			a.Name = name
+			a.CFrame = CFrame.new(v3(at))
+			a.Parent = grip
+		end
+		for _, pc in g.pieces do
+			local src = byName[pc.name]
+			local p = src:Clone()
+			p:ClearAllChildren() -- drops any SurfaceAppearance or weld the importer added
+			p.Name = `{pc.piece}__{pc.mat}`
+			p.Size = src.Size * scale
+			p.CFrame = CFrame.new(v3(pc.center)) * turn * src.CFrame.Rotation
+			p.Anchored = false
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = false
+			paint(p, pc.mat)
+			p:SetAttribute("Piece", pc.piece)
+			p:SetAttribute("Mat", pc.mat)
+			p.Parent = model
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = grip
+			w.Part1 = p
+			w.Parent = p
+		end
+		out[id] = model
+	end
+	return out
+end
+
+-- Builds the guns into ReplicatedStorage.ShocklineModels and moves the import out of the arena. Call once on the server.
+function Guns.install(): boolean
+	local import = Guns.findImport()
+	if not import then
+		warn("[Shockline] No \"shockline_guns\" model found. Import roblox/assets/shockline_guns.glb with File > Import 3D. Block guns are used instead.")
+		return false
+	end
+	local built = Guns.build(import)
+	if not built then
+		return false
+	end
+	local folder = ReplicatedStorage:FindFirstChild("ShocklineModels")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "ShocklineModels"
+		folder.Parent = ReplicatedStorage
+	end
+	for id, model in built do
+		local old = folder:FindFirstChild(id)
+		if old then
+			old:Destroy()
+		end
+		model.Parent = folder
+	end
+	if import:IsDescendantOf(workspace) then
+		import.Parent = ServerStorage
+	end
+	return true
+end
+
+-- The sleeve bands take the player's colour.
+function Guns.paintTeam(model: Model, color: Color3)
+	for _, d in model:GetChildren() do
+		if d:GetAttribute("Mat") == RIG.team then
+			(d :: BasePart).Color = color
+		end
+	end
+end
+
+-- A copy without the first-person hands, for a gun carried by a character or lying on a pad.
+function Guns.withoutHands(model: Model): Model
+	local copy = model:Clone()
+	for _, d in copy:GetChildren() do
+		local piece = d:GetAttribute("Piece")
+		if piece == "HandR" or piece == "HandL" then
+			d:Destroy()
+		end
+	end
+	return copy
+end
+
+return Guns
