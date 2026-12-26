@@ -7,11 +7,10 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_guns.glb` - the real Carbine and Pistol with first-person hands, in one import (33 meshes, about
-  15,900 triangles). Not wired in yet: the game still shows block guns.
-- `assets/guns` - `GunRig.luau` (generated: piece positions, muzzle points, colours) and `Guns.luau`, which turns the
-  import into `ReplicatedStorage.ShocklineModels`. See "Real guns" below.
+  15,900 triangles).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
-  the map builder and the character builder.
+  the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
+  `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, next match), `Spawns`, `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
@@ -21,12 +20,12 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 
 ## Set up in Studio
 1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
-2. File > Import 3D: bring in `assets/confetti_visual.glb`, then `assets/spaceman_robot.glb`. Keep the default options
-   and insert both into Workspace. The scripts find them by name, scale them and line them up; nothing needs placing.
+2. File > Import 3D: bring in `assets/confetti_visual.glb`, then `assets/spaceman_robot.glb` and `assets/shockline_guns.glb`.
+   Keep the default options and insert all three into Workspace. The scripts find them by name, scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
 Without the imports the game still runs: you see the blue collision boxes instead of the map, and players keep their
-own avatars.
+own avatars and hold plain block guns.
 
 ## Rules carried over
 - Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
@@ -43,12 +42,6 @@ generated Luau from `art/export/`. `python3 tools/roblox/export_guns.py` does th
 `python3 tools/roblox/test_guns.py` (needs [lune](https://github.com/lune-org/lune)) checks that they survive Studio's
 importer changing their scale and turn and dropping their colours.
 
-## Real guns: wiring them in
-1. Move `assets/guns/*.luau` to `src/shared/Weapons/` and call `Guns.install()` from the server at start.
-2. Client (`ViewModel.luau`): `makeGun` already looks in `ReplicatedStorage.ShocklineModels`. Place the model at its `View` attribute (its
-   pivot is the grip, not the middle), start tracers from the `Muzzle` attachment, and call `Guns.paintTeam`.
-3. In Studio, File > Import 3D `assets/shockline_guns.glb` with the default options, once.
-
 ## Not in this test yet
-Grenades, power weapons and pads, the real gun models, gun sounds and ambience (each sound has to be uploaded
+Grenades, power weapons and pads, guns in other players' hands, gun sounds and ambience (each sound has to be uploaded
 to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.

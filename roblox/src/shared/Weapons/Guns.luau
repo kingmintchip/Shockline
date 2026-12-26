@@ -1,6 +1,6 @@
 -- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.carbine and .pistol.
 -- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns").
--- Lives in src/shared/Weapons next to GunRig.luau once wired in.
+-- World.luau calls Guns.install() at server start; the client's ViewModel.luau shows the result.
 --
 -- Each finished model has its pivot at the grip and points down -Z:
 --   * PrimaryPart "Grip": a tiny invisible part that every piece is welded to.

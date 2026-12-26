@@ -1,16 +1,30 @@
--- The gun you see in your hands. A placeholder block gun, or an imported one (ReplicatedStorage.ShocklineModels.<id>).
+-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
+-- shared/Weapons/Guns.luau), or a plain block gun if the guns weren't imported.
 -- Recoil only moves this model, never your aim (a standing Shockline rule).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Guns = require(Shared.Weapons.Guns)
 local S = T.S
 
+-- The block gun is placed by its middle and the real guns by their grip (their View attribute).
+local BLOCK_VIEW = Vector3.new(0.26, -0.27, -0.8) * S
+local BLOCK_MUZZLE = Vector3.new(0, 0.05, -0.3) * S
+
+local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local ViewModel = {}
 
 local gun: Model? = nil
+local place = CFrame.new(BLOCK_VIEW) -- the gun from the camera, this frame
 local kick = 0 -- decays every frame
+local raise = 0 -- 1 just after a swap, 0 once the gun is up
+local reloadStart, reloadTime = 0, 0
+local shownColor: Color3? = nil -- what the sleeve bands are painted
+local shownHidden: boolean? = nil
 
 local function makeGun(id: string): Model
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
@@ -54,10 +68,16 @@ function ViewModel.equip(id: string)
 		gun:Destroy()
 	end
 	gun = makeGun(id)
+	raise = 1
+	reloadTime = 0
+	shownColor, shownHidden = nil, nil
 end
 
+-- Where shots leave the barrel, in the world.
 function ViewModel.muzzle(): Vector3
-	return (camera.CFrame * CFrame.new(0.26 * S, -0.22 * S, -1.1 * S)).Position
+	local root = gun and gun.PrimaryPart
+	local at = root and root:FindFirstChild("Muzzle")
+	return camera.CFrame * place * (if at and at:IsA("Attachment") then at.Position else BLOCK_MUZZLE)
 end
 
 -- Kick from a shot. Shots in a row add up, to a limit.
@@ -69,22 +89,40 @@ function ViewModel.punch()
 	kick = 0.3
 end
 
--- Every frame: sits low right (centred when zoomed), kicks back on each shot, sways a little when walking.
+-- Dips and tilts the gun for as long as the reload takes. A swap cancels it.
+function ViewModel.reload(seconds: number)
+	reloadStart, reloadTime = os.clock(), seconds
+end
+
+-- Every frame: sits low right, kicks back on each shot, dips to reload, comes up after a swap, sways a little when
+-- walking. Hidden while zoomed, as in the browser game, so it never covers the target.
 function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean, zoomed: boolean)
 	if not gun or not gun.PrimaryPart then
 		return
 	end
 	kick = math.max(0, kick - dt * 1.2)
-	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 * S else 0
-	local place = CFrame.new(0.26 * S, -0.27 * S + bob, -0.8 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
-	if zoomed then
-		place = CFrame.new(0, -0.16 * S, -0.75 * S + kick * S)
-	end
+	raise = math.max(0, raise - dt * 4)
+	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 else 0
+	local dip = if reloadTime > 0 then math.sin(math.pi * math.clamp((now - reloadStart) / reloadTime, 0, 1)) else 0
+	local view = gun:GetAttribute("View") or BLOCK_VIEW
+	place = CFrame.new(view + Vector3.new(0, bob - raise * 0.3 - dip * 0.12, kick) * S)
+		* CFrame.Angles(kick * 0.6 + dip * 0.6, 0, dip * 0.3)
 	gun:PivotTo(camera.CFrame * place)
-	for _, p in gun:GetDescendants() do
-		if p:IsA("BasePart") then
-			p.LocalTransparencyModifier = if alive then 0 else 1
+
+	local hidden = zoomed or not alive
+	if hidden ~= shownHidden then
+		shownHidden = hidden
+		for _, p in gun:GetDescendants() do
+			if p:IsA("BasePart") then
+				p.LocalTransparencyModifier = if hidden then 1 else 0
+			end
 		end
+	end
+	local char = player.Character
+	local color = char and char:GetAttribute("Color")
+	if color and color ~= shownColor then
+		shownColor = color
+		Guns.paintTeam(gun, color)
 	end
 end
 

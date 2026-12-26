@@ -81,6 +81,7 @@ function Weapons.reload()
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
 	Remotes.Reload:FireServer()
+	ViewModel.reload(d.reload)
 	refreshAmmo()
 	task.delay(d.reload, refreshAmmo)
 end
