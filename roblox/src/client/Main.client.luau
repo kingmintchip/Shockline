@@ -1,5 +1,7 @@
 -- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
---   Input      keys, mouse and controller buttons
+--   Input      keys, mouse, controller and on-screen buttons
+--   Touch      the on-screen buttons themselves
+--   Aim        aim help for sticks and thumbs, and the red crosshair
 --   Weapons    ammo, firing, reload, swap, melee, grenades, zoom
 --   Projectiles  Comets, Bounce Orbs and grenades in the air
 --   Pickups    guns and grenades on their pads, the countdown to the next, and swapping
@@ -22,14 +24,18 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
+local Aim = require(script.Parent.Aim)
 local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
+local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
+local Quality = require(script.Parent.Quality)
+local Ragdolls = require(script.Parent.Ragdolls)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
 local TeamMarks = require(script.Parent.TeamMarks)
@@ -41,6 +47,7 @@ local Weapons = require(script.Parent.Weapons)
 local player = Players.LocalPlayer
 
 Input.start()
+Aim.start()
 Pickups.start()
 Scoreboard.start()
 Round.start()
@@ -49,6 +56,7 @@ Vote.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
+	Quality.step(dt)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -62,9 +70,12 @@ RunService.RenderStepped:Connect(function(dt)
 	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
 	Projectiles.step(dt)
 	Effects.step(dt, now)
+	Impacts.step(now)
+	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
+	Hud.onTarget(alive and not Round.inLobby() and Aim.onTarget())
 	Input.step(Round.inLobby())
 end)
 
@@ -96,9 +107,11 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
 	elseif kind == "hit" then
-		Hud.hit(a)
+		if a then
+			Hud.hit("kill") -- lesser hits come with HitFx
+		end
 	elseif kind == "hurt" then
-		Hud.hurt()
+		Hud.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
 	elseif kind == "center" then
@@ -112,6 +125,7 @@ Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to
 		local barrel = HeldGuns.fire(shooter) or from
 		for _, at in if typeof(to) == "table" then to else { to } do
 			Tracers.shot(T.Weapons[id], barrel, at)
+			Impacts.landed(barrel, at)
 		end
 	end
 end)
@@ -124,6 +138,13 @@ Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
+Remotes.HitFx.OnClientEvent:Connect(Impacts.hit)
+Remotes.Death.OnClientEvent:Connect(Ragdolls.fall)
+workspace.ChildRemoved:Connect(function(d)
+	if d.Name == "ShocklineMap" then
+		Ragdolls.clear() -- the floor they lay on has gone
+	end
+end)
 
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)

@@ -29,6 +29,7 @@ type Held = {
 	mags: { BasePart },
 	pitch: number,
 	kick: number,
+	flinch: number,
 	side: number, -- which side the next slash comes from
 	act: string?,
 	actStart: number,
@@ -135,7 +136,7 @@ function HeldGuns.step(dt: number, now: number)
 			if not rig then
 				continue -- still loading
 			end
-			h = { rig = rig, mags = {}, pitch = 0, kick = 0, side = 1, actStart = 0, actTime = 1 } :: any
+			h = { rig = rig, mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
@@ -151,6 +152,7 @@ function HeldGuns.step(dt: number, now: number)
 		-- Pitch arrives about ten times a second, so glide between values
 		h.pitch += ((char:GetAttribute("Pitch") or 0) - h.pitch) * math.min(1, dt * 15)
 		h.kick = math.max(0, h.kick - dt * 8)
+		h.flinch = math.max(0, h.flinch - dt * 5)
 		local t = if h.act then (now - h.actStart) / h.actTime else 1
 		if t >= 1 then
 			h.act = nil
@@ -159,7 +161,7 @@ function HeldGuns.step(dt: number, now: number)
 		local slash = if h.act == "slash" then t else nil
 		showMag(h, not (reload and reload > 0.15 and reload < 0.65))
 		GunPose.apply(h.rig, {
-			pitch = h.pitch, kick = h.kick, reload = reload, melee = if h.act == "melee" then t else nil,
+			pitch = h.pitch, kick = h.kick, flinch = h.flinch, reload = reload, melee = if h.act == "melee" then t else nil,
 			slash = slash, side = h.side, throw = if h.act == "throw" then t else nil,
 			support = h.support, magWell = h.magWell, oneHanded = T.Weapons[h.id :: string].kind == "blade",
 		})
@@ -174,6 +176,14 @@ function HeldGuns.act(char: Model?, what: string, seconds: number?)
 		if what == "slash" then
 			h.side = -h.side
 		end
+	end
+end
+
+-- Someone was hit: rocks their body back, up to 1.
+function HeldGuns.flinch(char: Model, amount: number)
+	local h = held[char]
+	if h then
+		h.flinch = math.max(h.flinch, amount)
 	end
 end
 

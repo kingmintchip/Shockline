@@ -13,6 +13,7 @@ export type Pose = { [string]: CFrame } -- "Gun" moves everything; HandL, Mag, C
 local GunAnim = {}
 
 GunAnim.meleeTime = 0.5
+GunAnim.meleeCock = 0.1 -- how far into a strike the gun is drawn back
 
 -- Reloads stretch to the weapon's reload time, so the magazine is home just before the gun can fire again.
 local RELOAD: { [string]: { [string]: { Key } } } = {
@@ -183,7 +184,7 @@ local SLASH_EASE = {
 	function(k: number): number return k * k * (3 - 2 * k) end, -- recover
 }
 
--- The hit lands on the server as you press, so both strikes connect early and spend their time coming back.
+-- The blow lands just after you press, so strikes connect early and spend their time coming back.
 local MELEE: { [string]: { [string]: { Key } } } = {
 	carbine = { -- swing the whole gun across and into them
 		Gun = {

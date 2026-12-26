@@ -25,10 +25,12 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
-- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
+- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
+  (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
-  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Tracers`, `TeamMarks` (team outlines and
+  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
+  (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
@@ -52,7 +54,8 @@ can then vote for it between matches. To start on it, set the `Map` attribute (t
 ## Rules carried over
 - Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
 - 70 shield (recharges 4.5 s after a hit) plus 45 health (health packs only). Unshielded headshots x3.3.
-- Melee bleeds through shields; from behind it kills outright. Recoil moves only the gun model, never your aim.
+- Melee breaks a full shield and leaves 43 of 45 health; from behind it kills outright. It lunges at a foe up to 4.2 m away
+  who is near the crosshair (`Tuning.meleeLunge`). Recoil moves only the gun model, never your aim.
 - Invisible collision is built from the same slabs the browser game uses: blue blocks shots and bodies, red (railings
   and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
   in the command bar shows them.
@@ -77,6 +80,22 @@ In Studio, check:
 - Grenades come to rest on floors and ramps, and yours doesn't jump when the server takes over.
 - The swap prompt, countdowns and the Rail's scope read well on a phone-sized screen.
 
+## Hits and deaths
+All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
+- **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
+  and a body hit is red with a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
+- **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
+- **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
+  yours until you respawn. Power weapons sometimes blow the body apart, and the Ion Cleaver melts it (`Tuning.Deaths`).
+- New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
+- Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
+
+In Studio, check:
+- The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
+- Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
+- Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
+- Nobody trips over a body, and you get first person back when you respawn.
+
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
 **Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person, with a vote), then the
@@ -89,6 +108,27 @@ next match.
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Controls
+Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Roblox's Input Action System.
+
+| | Keyboard and mouse | Controller | Phone or tablet |
+|---|---|---|---|
+| Fire | Left mouse | RT | FIRE (slide the same thumb to aim) |
+| Zoom | Right mouse, held | Click right stick | ZOOM |
+| Reload | R | X | RELOAD |
+| Swap guns | Q, 1, 2 or wheel | Y | SWAP |
+| Take a gun | Hold E | Hold X | Hold the prompt |
+| Melee | F | B | MELEE |
+| Throw, change grenade | G, H | LT, LB | THROW, TYPE |
+| Crouch | Hold C or Shift | Click left stick | CROUCH |
+| Scoreboard | Hold Tab | Hold View | Tap the score |
+
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.
+- Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
+  and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
+- The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
 
 ## Modes and voting
 Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.

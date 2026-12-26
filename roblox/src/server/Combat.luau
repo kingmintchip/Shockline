@@ -15,7 +15,20 @@ local state = Units.state
 
 local Combat = {}
 
-function Combat.kill(victim, killer, how: string)
+-- Tells everyone how the body falls: away from `from`, or in one of the special deaths (rollDeathFx in src/game.js). It is
+-- rolled here so that everyone sees the same.
+local function sendDeath(victim, killer, how: string, from: Vector3?)
+	local D = T.Deaths
+	local kc = killer and killer ~= victim and killer.Character
+	local weapon = string.gsub(how, " %(headshot%)$", "")
+	local special = if math.random() < (D.melt[weapon] or 0) then "melt"
+		elseif math.random() < (D.explode[weapon] or 0) then "explode"
+		else nil
+	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special)
+end
+
+-- `from`: where the blow came from, if not from the killer (a blast).
+function Combat.kill(victim, killer, how: string, from: Vector3?)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
@@ -24,6 +37,7 @@ function Combat.kill(victim, killer, how: string)
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
+		sendDeath(victim, killer, how, from) -- first, while the body still stands as it did
 		hum.Health = 0
 	end
 	if not Units.isPlayer(victim) then
@@ -57,6 +71,9 @@ export type Hit = {
 	bleed: boolean?, -- what is left when the shield breaks goes on to health; otherwise it is lost
 	kill: boolean?, -- kills outright, shield or not
 	shieldOnly: boolean?, -- never touches health
+	at: Vector3?, -- where it landed, for the sparks; the chest if left out
+	from: Vector3?, -- where a blast went off, for the way the body falls
+	heavy: boolean?, -- a melee strike: a bigger show
 }
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
@@ -85,15 +102,19 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
 	Units.setVitals(victim)
+	local kind = if not wasShielded then "body" elseif st.shield > 0 then "shield" else "pop"
+	if wasShielded or not rules.shieldOnly then
+		Remotes.HitFx:FireAllClients(victim.Character, attacker and attacker.Character, kind, rules.at, rules.heavy)
+	end
 	if attacker ~= victim then
 		Units.hud(attacker, "hit", st.health <= 0, head)
 	end
-	Units.hud(victim, "hurt")
+	Units.hud(victim, "hurt", kind)
 	if not Units.isPlayer(victim) then
 		Bots.hurt(victim, attacker)
 	end
 	if st.health <= 0 then
-		Combat.kill(victim, attacker, if head and (rules.kill or not wasShielded and headMult) then how .. " (headshot)" else how)
+		Combat.kill(victim, attacker, if head and (rules.kill or not wasShielded and headMult) then how .. " (headshot)" else how, rules.from)
 	end
 end
 

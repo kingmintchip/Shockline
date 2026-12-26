@@ -30,6 +30,7 @@ local kick = 0 -- decays every frame
 local raise = 0 -- 1 just after a swap, 0 once the gun is up
 local reloadStart, reloadTime = 0, 0
 local meleeStart = -math.huge
+local meleeUntil, stopUntil = 0, 0 -- the gun is held back during a lunge, and stops for a moment as it hits
 local throwStart = -math.huge
 local fireStart = -math.huge
 local slashStart, slashSide = -math.huge, -1
@@ -130,12 +131,20 @@ function ViewModel.setLoaded(on: boolean)
 	loaded = on
 end
 
--- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
-function ViewModel.melee()
-	local now = os.clock()
-	if now - meleeStart >= T.meleeCooldown then
-		meleeStart = now
-	end
+-- Strikes with the gun. `lunge`: seconds you may be flying at someone first, with the gun drawn back.
+function ViewModel.melee(lunge: number)
+	meleeStart = os.clock()
+	meleeUntil = meleeStart + lunge
+end
+
+-- The lunge has ended, in a hit or not: strike now.
+function ViewModel.strike()
+	meleeUntil = 0
+end
+
+-- The strike connected: hold it there for a moment, so the blow has weight (hitStop in src/game.js, but only your gun).
+function ViewModel.contact(seconds: number)
+	stopUntil = os.clock() + seconds
 end
 
 -- Swaps the magazine by hand for as long as the reload takes. A swap cancels it.
@@ -164,6 +173,11 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 				moved[name] = cf * (moved[name] or CFrame.identity)
 			end
 		end
+	end
+	if now < stopUntil then
+		meleeStart += dt
+	elseif now < meleeUntil then
+		meleeStart = math.max(meleeStart, now - GunAnim.meleeCock * GunAnim.meleeTime)
 	end
 	local strike = (now - meleeStart) / GunAnim.meleeTime
 	if strike < 1 then

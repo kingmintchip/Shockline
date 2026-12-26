@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Quality = require(script.Parent.Quality)
 local S = T.S
 
 local camera = workspace.CurrentCamera
@@ -29,6 +30,7 @@ local function ball(at: Vector3, color: Color3, size: number, seconds: number)
 	light.Color = color
 	light.Range = math.min(size * 2, 60)
 	light.Brightness = 6
+	light.Enabled = Quality.level() > 0.5
 	light.Parent = p
 	p.Parent = workspace
 	table.insert(balls, { part = p, light = light, start = os.clock(), time = seconds, size = size })
@@ -64,6 +66,11 @@ function Effects.step(dt: number, now: number)
 		end
 	end
 	shake *= math.exp(-7 * dt)
+end
+
+-- Jolts your gun: a melee strike given or taken.
+function Effects.knock(amount: number)
+	shake = math.max(shake, amount)
 end
 
 -- How far the gun in your hands is thrown about right now.

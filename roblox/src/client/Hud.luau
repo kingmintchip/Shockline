@@ -2,6 +2,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 
@@ -14,6 +15,14 @@ gui.Name = "ShocklineHud"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = player:WaitForChild("PlayerGui")
+
+-- The crosshair and the red flash ignore the notch: the crosshair must sit exactly where shots go, the middle of the view.
+local full = Instance.new("ScreenGui")
+full.Name = "ShocklineView"
+full.ResetOnSpawn = false
+full.ScreenInsets = Enum.ScreenInsets.None
+full.DisplayOrder = -1 -- the dark round a scope goes under the rest of the HUD
+full.Parent = gui.Parent
 
 local function label(parent: Instance, props): TextLabel
 	local l = Instance.new("TextLabel")
@@ -54,6 +63,18 @@ local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = 
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+local function placeAmmo()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
+	for l, up in { [ammoText] = 0, [weaponText] = 40, [grenadeText] = 64 } do
+		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
+		l.Position = at - UDim2.fromOffset(0, up)
+		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+	end
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
+placeAmmo()
 -- The swap prompt under the crosshair. It is a button, so it can be held down with a finger too.
 local prompt = Instance.new("TextButton")
 prompt.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -80,11 +101,14 @@ Hud.promptButton = prompt
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
-feed.Position = UDim2.fromOffset(20, 60)
+-- Under the score: Roblox's chat has the top left corner.
+feed.AnchorPoint = Vector2.new(1, 0)
+feed.Position = UDim2.new(1, -24, 0, 66)
 feed.Size = UDim2.fromOffset(420, 200)
 feed.Parent = gui
 local list = Instance.new("UIListLayout")
 list.SortOrder = Enum.SortOrder.LayoutOrder
+list.HorizontalAlignment = Enum.HorizontalAlignment.Right
 list.Parent = feed
 
 -- Crosshair: a small ring with a dot, Shockline cyan.
@@ -93,7 +117,7 @@ cross.AnchorPoint = Vector2.new(0.5, 0.5)
 cross.Position = UDim2.fromScale(0.5, 0.5)
 cross.Size = UDim2.fromOffset(26, 26)
 cross.BackgroundTransparency = 1
-cross.Parent = gui
+cross.Parent = full
 local ring = Instance.new("UIStroke")
 ring.Color = Color3.fromRGB(120, 240, 255)
 ring.Thickness = 2
@@ -117,7 +141,7 @@ scope.SizeConstraint = Enum.SizeConstraint.RelativeYY
 scope.BackgroundTransparency = 1
 scope.Visible = false
 scope.ZIndex = 0
-scope.Parent = gui
+scope.Parent = full
 local scopeRound = Instance.new("UICorner")
 scopeRound.CornerRadius = UDim.new(1, 0)
 scopeRound.Parent = scope
@@ -135,15 +159,24 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
 hurt.BackgroundTransparency = 1
 hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
-hurt.Parent = gui
+hurt.Parent = full
 local hitFade, hurtFade, centerUntil = 0, 0, 0
+-- The hit marker says what your shot did, and jumps out bigger the more it matters.
+local HIT = {
+	shield = { color = Color3.fromRGB(143, 248, 255), size = 40 },
+	pop = { color = Color3.fromRGB(143, 248, 255), size = 64 },
+	body = { color = Color3.fromRGB(255, 214, 90), size = 46 },
+	kill = { color = Color3.fromRGB(255, 80, 80), size = 72 },
+}
+local hitSize = 40
+local hurtMost = 0.35
 local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
 
@@ -187,7 +220,7 @@ local function inTeam(text: string, team: number?): string
 end
 
 function Hud.feed(killer: string, victim: string, how: string, killerTeam: number?, victimTeam: number?)
-	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, RichText = true,
+	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true,
 		Text = if killer ~= "" and killer ~= victim then `{inTeam(killer, killerTeam)}  [{how}]  {inTeam(victim, victimTeam)}` else `{inTeam(victim, victimTeam)} died` })
 	l.LayoutOrder = math.floor(os.clock() * 100)
 	Debris:AddItem(l, 6)
@@ -209,12 +242,6 @@ function Hud.grenades(counts: { [string]: number }, up: string)
 	grenadeText.Text = table.concat(list, "    ")
 end
 
--- The crosshair turns red when an Ion Cleaver slash would reach someone.
-function Hud.locked(on: boolean)
-	ring.Color = if on then RED else CYAN
-	dot.BackgroundColor3 = if on then RED else CYAN
-end
-
 -- Looking down the Rail's scope.
 function Hud.setScope(on: boolean)
 	scoped = on
@@ -231,21 +258,30 @@ function Hud.swapPrompt(weaponName: string?, key: string, held: number)
 	end
 end
 
--- You hit someone (red if it killed them).
-function Hud.hit(killed: boolean)
+-- You hit someone: cyan on a shield (big when it breaks), yellow on a body, red if it killed them.
+function Hud.hit(kind: string)
 	hitFade = 1
-	hitMark.TextColor3 = if killed then Color3.fromRGB(255, 80, 80) else Color3.new(1, 1, 1)
+	hitSize = HIT[kind].size
+	hitMark.TextColor3 = HIT[kind].color
 end
 
--- You were hit.
-function Hud.hurt()
+-- You were hit: cyan while your shield takes it, red when it doesn't.
+function Hud.hurt(kind: string)
 	hurtFade = 1
+	hurt.BackgroundColor3 = if kind == "shield" then Color3.fromRGB(80, 230, 255) else Color3.fromRGB(255, 40, 40)
+	hurtMost = if kind == "shield" then 0.2 else 0.35
 end
 
 -- "Ember 12 - 9 Tide", each side in its colour.
 local function teamScores(scores: string): string
 	local points = string.split(scores, " - ")
 	return `{inTeam(`Ember {points[1]}`, 1)} - {inTeam(`{points[2]} Tide`, 2)}`
+end
+
+-- The crosshair turns red while a shot, or an Ion Cleaver slash, would reach an enemy.
+function Hud.onTarget(on: boolean)
+	ring.Color = if on then RED else CYAN
+	dot.BackgroundColor3 = if on then RED else CYAN
 end
 
 -- Every frame. Shields, health, score and clock come from attributes the server sets.
@@ -267,10 +303,11 @@ function Hud.step(dt: number, now: number, char: Model?)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
-	hitFade = math.max(0, hitFade - dt * 4)
+	hitFade = math.max(0, hitFade - dt * 3.5)
+	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
 	hitMark.TextTransparency = 1 - hitFade
 	hurtFade = math.max(0, hurtFade - dt * 2)
-	hurt.BackgroundTransparency = 1 - hurtFade * 0.35
+	hurt.BackgroundTransparency = 1 - hurtFade * hurtMost
 	if now > centerUntil then
 		centerText.Text = ""
 	end
