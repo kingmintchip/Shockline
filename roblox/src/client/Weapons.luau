@@ -236,7 +236,10 @@ function Weapons.melee()
 		return
 	end
 	nextMelee = now + T.meleeCooldown
-	burstLeft = 0
+	if burstLeft > 0 then
+		burstLeft = 0
+		nextShot += weapon().cooldown - weapon().burstGap -- as on the server (Units.endBurst)
+	end
 	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
 	Remotes.Melee:FireServer(who)
 	Weapons.setZoom(false)

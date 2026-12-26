@@ -19,6 +19,11 @@ function Pads.list(root: Instance): { Pad }
 	return pads
 end
 
+-- How fast a pad throws you up. One with a Rise throws 1.2 m higher than the platform it serves.
+function Pads.speed(pad: Pad): number
+	return if pad.rise then math.sqrt(2 * T.gravity * (pad.rise + 1.2 * S)) elseif pad.lift then T.padUp * 12.2 / 11.2 else T.padUp
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.
@@ -43,11 +48,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 				end
 			end
 			if here and here ~= last then
-				-- a pad with a Rise throws 1.2 m higher than the platform it serves
-				local up = if here.rise then math.sqrt(2 * T.gravity * (here.rise + 1.2 * S))
-					elseif here.lift then T.padUp * 12.2 / 11.2
-					else T.padUp
-				hrp.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift else nil

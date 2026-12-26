@@ -25,7 +25,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
   (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
-  blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
+  blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
   (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
@@ -108,6 +108,34 @@ In Studio, check:
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
+
+## Cheat checks
+Each player's own machine moves their character and says what their shots hit, so the server checks both. The numbers are
+in `Tuning.FairPlay`.
+- **Movement** (`server/Guard.luau`): walking too fast, teleporting, flying, jumping too high, going through walls, and
+  ignoring the Chill Ray's slowing. The player goes back to where they last stood, and for a second can't hit anyone or
+  pick anything up.
+- **Shots** (`server/Weapons.luau`, `server/Rewind.luau`): faster than the gun, from somewhere the player isn't, off the
+  line of the shot, or not on the victim's body at any time in the last second. These don't count. Hitting people while
+  the body faces elsewhere, and hardly ever missing at a distance, are only logged.
+- **Messages**: a client that sends far more than a game needs is ignored.
+- **The log** (`server/Suspicion.luau`): each failed check adds to a player's score, which fades with time, since bad
+  connections fail some too. At 10 and at 30 the server log gets a line that starts with `[Fair play]`, with the player's
+  name, id, ping and what they did. In a published game it is also the custom event `FairPlay` in Roblox's analytics.
+- **Settings** on `ServerScriptService.Shockline.Main`: `CheatChecks` is `on`, `log` (movement is logged but nobody is
+  sent back) or `off`. `CheatKicks` set to true disconnects players who reach 30. It is off until real matches show how often honest
+  players get near that.
+
+When you add something:
+- Anything that moves players fast must tell `Guard` (`Guard.push`, `Guard.lunge`), or they get sent back.
+- Connect remotes that clients fire with `Suspicion.listen`, and check hits with `checkHit`.
+
+What the server can't see: aim help that turns the view itself and still misses now and then, no spread, and seeing
+through walls.
+
+In Studio, with 2 or more players (Test > Clients and Servers), check that nobody is sent back while riding pads, being
+blown up, lunging, standing on someone's head or walking Gunmetal's lanes, also with network lag simulated
+(Studio Settings > Network > Incoming Replication Lag). Then raise your own `WalkSpeed` on a client and expect to be sent back.
 
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),

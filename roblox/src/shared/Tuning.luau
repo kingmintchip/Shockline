@@ -211,6 +211,45 @@ T.Deaths = {
 	melt = { ["Ion Cleaver"] = 1 },
 }
 
+-- Cheat checks (server Guard, Rewind and Suspicion). Too tight and players on bad connections get sent back or lose hits;
+-- too loose and cheats get through. Lengths in studs, times in seconds.
+T.FairPlay = {
+	-- movement
+	speedSlack = 1.15, -- how much faster than walking is still fine
+	speedRoom = 2 * S, -- how far ahead of that anyone may get
+	stallTime = 0.75, -- after a stalled connection, this much walking may arrive at once
+	hangTime = 1.5, -- someone who hangs in the air without moving is taken for a stalled connection for this long
+	heightRoom = 1.4 * S,
+	wallStall = 0.2, -- after a stall this long, a step through a corner is not held against them
+	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
+	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
+	padSlack = 1 * S,
+	footRadius = 0.9, footSlack = 1.5,
+	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
+	-- shots
+	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.
+	fireAhead = 1.6, -- shots that come faster than the gun fires are a strike once they add up to this much time
+	swapTime = 0.25, -- between shots from two guns (client Weapons.swap)
+	rewind = 1, -- a hit counts on anywhere the victim was in this time
+	sampleEvery = 1 / 30,
+	bodySlack = 2.5, -- how far off the hitbox a hit may be
+	headSlack = 1, -- further off than this, a headshot counts as a body shot
+	lineSlack = 0.5, -- how far a hit may be from the line of the shot
+	eyeSlack = 6, eyeLead = 0.1, -- how far the shot may start from the head, plus this many seconds of movement
+	facing = 0.87, -- 30 degrees: how far the body may point away from a shot that hit
+	aimShots = 60, aimHits = 0.95, aimHeads = 0.75, aimRange = 8 * S, -- out of this many shots, more than this is not human
+	-- strikes
+	weights = {
+		speed = 3, height = 3, wall = 3, blink = 0.5, -- movement
+		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, aim = 5, -- shots
+		flood = 2,
+	},
+	strikeGap = 0.25, -- strikes of one kind closer together than this count once
+	fade = 0.1, -- how much score goes away each second
+	reportAt = 10, kickAt = 30, scoreMax = 40,
+	messageRate = 60, messageBurst = 150, -- messages a player may send, each second and at once
+}
+
 T.Teams = {
 	{ name = "Ember", color = Color3.fromRGB(255, 106, 31) },
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
