@@ -25,7 +25,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
-- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
+- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
+  (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
@@ -107,6 +108,27 @@ next match.
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Controls
+Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Roblox's Input Action System.
+
+| | Keyboard and mouse | Controller | Phone or tablet |
+|---|---|---|---|
+| Fire | Left mouse | RT | FIRE (slide the same thumb to aim) |
+| Zoom | Right mouse, held | Click right stick | ZOOM |
+| Reload | R | X | RELOAD |
+| Swap guns | Q, 1, 2 or wheel | Y | SWAP |
+| Take a gun | Hold E | Hold X | Hold the prompt |
+| Melee | F | B | MELEE |
+| Throw, change grenade | G, H | LT, LB | THROW, TYPE |
+| Crouch | Hold C or Shift | Click left stick | CROUCH |
+| Scoreboard | Hold Tab | Hold View | Tap the score |
+
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.
+- Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
+  and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
+- The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
 
 ## Modes and voting
 Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.

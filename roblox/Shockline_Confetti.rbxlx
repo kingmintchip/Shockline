@@ -842,6 +842,11 @@ function Hitbox.areFoes(a: Model?, b: Model?): boolean
 	return a ~= b and (team == nil or b == nil or b:GetAttribute("Team") ~= team)
 end
 
+-- Everyone's hitbox folder; its Parent is the character.
+function Hitbox.all(): { Instance }
+	return CollectionService:GetTagged(TAG)
+end
+
 -- What a shot can hit: the map and everyone's hitbox except the shooter's.
 function Hitbox.shotParams(shooter: Model?): RaycastParams
 	local list: { Instance } = {}
@@ -849,7 +854,7 @@ function Hitbox.shotParams(shooter: Model?): RaycastParams
 	if map then
 		table.insert(list, map:FindFirstChild("Collision") :: Instance)
 	end
-	for _, folder in CollectionService:GetTagged(TAG) do
+	for _, folder in Hitbox.all() do
 		if folder.Parent ~= shooter then
 			table.insert(list, folder)
 		end
@@ -2702,6 +2707,14 @@ local T = {
 	padDrift = 3.6 * S,
 	padRise = 3.0 * S,
 	padRadius = 1.2 * S,
+}
+
+-- Aim help for sticks and thumbs, never for a mouse (game.js aimOverEnemy and magnetize). Angles in radians.
+T.Assist = {
+	slow = 0.55, -- how fast the view turns while on an enemy
+	slowCone = 0.06, -- how close to them counts, plus half a metre at their distance
+	range = 80 * S,
+	bend = 0.035, -- shots this close to an enemy go to them, about 2 degrees
 }
 
 -- Weapons (config.js WEAPONS). Damage is per bullet. headMult only applies to an unshielded head.
@@ -6708,6 +6721,150 @@ return World
         </Properties>
         <Item class="ModuleScript" referent="50">
           <Properties>
+            <string name="Name">Aim</string>
+            <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
+--   * Slowdown: the view turns slower while the crosshair is on an enemy, and while zoomed.
+--   * Bend: a shot that would miss an enemy by about 2 degrees or less goes to them instead.
+-- Both come from the browser game's controller aiming (aimOverEnemy and magnetize in src/game.js). Neither moves your aim
+-- by itself or sees through walls.
+-- Roblox's own camera does the turning, so each player's sensitivity and invert settings keep working. This only scales
+-- how far it turned since the last frame.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Weapons = require(script.Parent.Weapons)
+local S = T.S
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local Aim = {}
+
+local JUMP_CUT = 0.6 -- radians in one frame: more than this is a camera reset (a new life), not a turn
+
+local solid = RaycastParams.new()
+solid.FilterType = Enum.RaycastFilterType.Include
+
+local function assisted(): boolean
+	local using = UserInputService.PreferredInput
+	return using == Enum.PreferredInput.Gamepad or using == Enum.PreferredInput.Touch
+end
+
+local function clearTo(from: Vector3, to: Vector3): boolean
+	local map = workspace:FindFirstChild("ShocklineMap")
+	local collision = map and map:FindFirstChild("Collision")
+	if not collision then
+		return true
+	end
+	solid.FilterDescendantsInstances = { collision }
+	return workspace:Raycast(from, to - from, solid) == nil
+end
+
+local function isFoe(char: Model): boolean
+	local mine = player.Character
+	if char == mine then
+		return false
+	end
+	local team = char:GetAttribute("Team")
+	return team == nil or mine == nil or team ~= mine:GetAttribute("Team")
+end
+
+-- Calls fn(angle from the aim, direction, distance) for the head and chest of every enemy.
+local function eachTarget(from: Vector3, look: Vector3, fn: (number, Vector3, number, Vector3) -> ())
+	for _, folder in Hitbox.all() do
+		local char = folder.Parent
+		if char and char:IsA("Model") and isFoe(char) then
+			for _, name in { "Head", "Arms" } do -- the arm box is centred on the chest
+				local part = folder:FindFirstChild(name)
+				if part and part:IsA("BasePart") then
+					local off = part.Position - from
+					local dist = off.Magnitude
+					if dist > 0.1 then
+						fn(math.acos(math.clamp(off.Unit:Dot(look), -1, 1)), off.Unit, dist, part.Position)
+					end
+				end
+			end
+		end
+	end
+end
+
+local function overEnemy(): boolean
+	local cf = camera.CFrame
+	local over = false
+	eachTarget(cf.Position, cf.LookVector, function(angle, _, dist, at)
+		if not over and dist < T.Assist.range and angle < T.Assist.slowCone + 0.5 * S / dist and clearTo(cf.Position, at) then
+			over = true
+		end
+	end)
+	return over
+end
+
+-- Where a shot aimed along `cf` should go, before spread.
+function Aim.bend(cf: CFrame): CFrame
+	if not assisted() then
+		return cf
+	end
+	local best, bestDir = T.Assist.bend, nil
+	eachTarget(cf.Position, cf.LookVector, function(angle, dir, _, at)
+		if angle < best and clearTo(cf.Position, at) then
+			best, bestDir = angle, dir
+		end
+	end)
+	return if bestDir then CFrame.lookAlong(cf.Position, bestDir) else cf
+end
+
+-- Whether a shot fired now would hit an enemy, leaving out spread. For the red crosshair, so it counts for a mouse too.
+function Aim.onTarget(): boolean
+	if Weapons.isBlade() then
+		return Weapons.isLocked()
+	end
+	local cf = Aim.bend(camera.CFrame)
+	local hit = workspace:Raycast(cf.Position, cf.LookVector * Weapons.range(), Hitbox.shotParams(player.Character))
+	local folder = hit and hit.Instance.Parent
+	local char = folder and folder.Name == "Hitbox" and folder.Parent
+	return if char and char:IsA("Model") then isFoe(char) else false
+end
+
+local lastLook: Vector3? = nil
+
+-- Just after Roblox's camera has turned: give back part of the turn.
+local function step()
+	local cf = camera.CFrame
+	local look = cf.LookVector
+	local last = lastLook
+	lastLook = look
+	if not last or not assisted() or camera.CameraType ~= Enum.CameraType.Custom or player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+		return
+	end
+	local keep = Weapons.zoomFactor() * (if overEnemy() then T.Assist.slow else 1)
+	if keep >= 1 or look:Angle(last) < 1e-5 or look:Angle(last) > JUMP_CUT then
+		return
+	end
+	-- Turn and tilt are scaled apart, so the view never rolls.
+	local yaw0, yaw1 = math.atan2(-last.X, -last.Z), math.atan2(-look.X, -look.Z)
+	local pitch0, pitch1 = math.asin(math.clamp(last.Y, -1, 1)), math.asin(math.clamp(look.Y, -1, 1))
+	local turn = (yaw1 - yaw0 + math.pi) % (2 * math.pi) - math.pi
+	local to = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(pitch0 + (pitch1 - pitch0) * keep, yaw0 + turn * keep, 0)
+	camera.CFrame = to
+	lastLook = to.LookVector
+end
+
+function Aim.start()
+	Weapons.bend = Aim.bend
+	RunService:BindToRenderStep("ShocklineAim", Enum.RenderPriority.Camera.Value + 1, step)
+end
+
+return Aim
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="51">
+          <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
 -- are close (never to your aim: a standing Shockline rule).
@@ -6799,7 +6956,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="51">
+        <Item class="ModuleScript" referent="52">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -7086,7 +7243,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="52">
+        <Item class="ModuleScript" referent="53">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -7306,7 +7463,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="53">
+        <Item class="ModuleScript" referent="54">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -7433,13 +7590,14 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="54">
+        <Item class="ModuleScript" referent="55">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 
@@ -7452,6 +7610,14 @@ gui.Name = "ShocklineHud"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = player:WaitForChild("PlayerGui")
+
+-- The crosshair and the red flash ignore the notch: the crosshair must sit exactly where shots go, the middle of the view.
+local full = Instance.new("ScreenGui")
+full.Name = "ShocklineView"
+full.ResetOnSpawn = false
+full.ScreenInsets = Enum.ScreenInsets.None
+full.DisplayOrder = -1 -- the dark round a scope goes under the rest of the HUD
+full.Parent = gui.Parent
 
 local function label(parent: Instance, props): TextLabel
 	local l = Instance.new("TextLabel")
@@ -7492,6 +7658,18 @@ local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = 
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+local function placeAmmo()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
+	for l, up in { [ammoText] = 0, [weaponText] = 40, [grenadeText] = 64 } do
+		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
+		l.Position = at - UDim2.fromOffset(0, up)
+		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+	end
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
+placeAmmo()
 -- The swap prompt under the crosshair. It is a button, so it can be held down with a finger too.
 local prompt = Instance.new("TextButton")
 prompt.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -7518,11 +7696,14 @@ Hud.promptButton = prompt
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
-feed.Position = UDim2.fromOffset(20, 60)
+-- Under the score: Roblox's chat has the top left corner.
+feed.AnchorPoint = Vector2.new(1, 0)
+feed.Position = UDim2.new(1, -24, 0, 66)
 feed.Size = UDim2.fromOffset(420, 200)
 feed.Parent = gui
 local list = Instance.new("UIListLayout")
 list.SortOrder = Enum.SortOrder.LayoutOrder
+list.HorizontalAlignment = Enum.HorizontalAlignment.Right
 list.Parent = feed
 
 -- Crosshair: a small ring with a dot, Shockline cyan.
@@ -7531,7 +7712,7 @@ cross.AnchorPoint = Vector2.new(0.5, 0.5)
 cross.Position = UDim2.fromScale(0.5, 0.5)
 cross.Size = UDim2.fromOffset(26, 26)
 cross.BackgroundTransparency = 1
-cross.Parent = gui
+cross.Parent = full
 local ring = Instance.new("UIStroke")
 ring.Color = Color3.fromRGB(120, 240, 255)
 ring.Thickness = 2
@@ -7555,7 +7736,7 @@ scope.SizeConstraint = Enum.SizeConstraint.RelativeYY
 scope.BackgroundTransparency = 1
 scope.Visible = false
 scope.ZIndex = 0
-scope.Parent = gui
+scope.Parent = full
 local scopeRound = Instance.new("UICorner")
 scopeRound.CornerRadius = UDim.new(1, 0)
 scopeRound.Parent = scope
@@ -7573,14 +7754,14 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
 hurt.BackgroundTransparency = 1
 hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
-hurt.Parent = gui
+hurt.Parent = full
 local hitFade, hurtFade, centerUntil = 0, 0, 0
 -- The hit marker says what your shot did, and jumps out bigger the more it matters.
 local HIT = {
@@ -7634,7 +7815,7 @@ local function inTeam(text: string, team: number?): string
 end
 
 function Hud.feed(killer: string, victim: string, how: string, killerTeam: number?, victimTeam: number?)
-	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, RichText = true,
+	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true,
 		Text = if killer ~= "" and killer ~= victim then `{inTeam(killer, killerTeam)}  [{how}]  {inTeam(victim, victimTeam)}` else `{inTeam(victim, victimTeam)} died` })
 	l.LayoutOrder = math.floor(os.clock() * 100)
 	Debris:AddItem(l, 6)
@@ -7654,12 +7835,6 @@ function Hud.grenades(counts: { [string]: number }, up: string)
 		table.insert(list, if kind == up then `<font color="#78F0FF">{text}</font>` else `<font transparency="0.5">{text}</font>`)
 	end
 	grenadeText.Text = table.concat(list, "    ")
-end
-
--- The crosshair turns red when an Ion Cleaver slash would reach someone.
-function Hud.locked(on: boolean)
-	ring.Color = if on then RED else CYAN
-	dot.BackgroundColor3 = if on then RED else CYAN
 end
 
 -- Looking down the Rail's scope.
@@ -7698,6 +7873,12 @@ local function teamScores(scores: string): string
 	return `{inTeam(`Ember {points[1]}`, 1)} - {inTeam(`{points[2]} Tide`, 2)}`
 end
 
+-- The crosshair turns red while a shot, or an Ion Cleaver slash, would reach an enemy.
+function Hud.onTarget(on: boolean)
+	ring.Color = if on then RED else CYAN
+	dot.BackgroundColor3 = if on then RED else CYAN
+end
+
 -- Every frame. Shields, health, score and clock come from attributes the server sets.
 function Hud.step(dt: number, now: number, char: Model?)
 	-- shields and health from the server
@@ -7731,7 +7912,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="55">
+        <Item class="ModuleScript" referent="56">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -7957,116 +8138,154 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="57">
           <Properties>
             <string name="Name">Input</string>
-            <string name="Source"><![CDATA[-- Input: turns keys, mouse and controller buttons into actions. What the actions do lives in Weapons and Movement.
+            <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
+-- Movement. Walking, jumping and looking are Roblox's own controls, so they work the way players expect.
+-- Built on Roblox's Input Action System: one action, several bindings. (Server Authority needs that too, if we ever use it.)
+--
+-- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
+-- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
+-- flips it), View for the scoreboard.
+local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
 local Input = {}
 
-local KEY_ACTIONS = {
-	[Enum.KeyCode.R] = "reload", [Enum.KeyCode.ButtonX] = "reload",
-	[Enum.KeyCode.Q] = "swap", [Enum.KeyCode.ButtonY] = "swap",
-	[Enum.KeyCode.F] = "melee", [Enum.KeyCode.ButtonB] = "melee",
-	[Enum.KeyCode.C] = "crouch", [Enum.KeyCode.LeftShift] = "crouch", [Enum.KeyCode.ButtonL3] = "crouch",
-	[Enum.KeyCode.G] = "throw", [Enum.KeyCode.ButtonL2] = "throw",
-	[Enum.KeyCode.H] = "grenade", [Enum.KeyCode.ButtonL1] = "grenade",
-	[Enum.KeyCode.E] = "take",
-	[Enum.KeyCode.ButtonR3] = "zoom", [Enum.KeyCode.One] = "slot1", [Enum.KeyCode.Two] = "slot2",
+local K = Enum.KeyCode
+
+type Action = { keys: { Enum.KeyCode }, button: string?, press: () -> (), release: (() -> ())? }
+
+local ACTIONS: { [string]: Action } = {
+	Fire = {
+		keys = { K.MouseLeftButton, K.ButtonR2 }, -- on touch, Touch.luau pulls the trigger itself
+		press = function() Weapons.setTrigger(true) end,
+		release = function() Weapons.setTrigger(false) end,
+	},
+	Reload = { keys = { K.R }, button = "Reload", press = Weapons.reload },
+	Take = {
+		keys = { K.E },
+		press = function() Pickups.setHeld(true) end,
+		release = function() Pickups.setHeld(false) end,
+	},
+	ReloadOrTake = { -- X reloads, unless there is a gun at your feet to swap for
+		keys = { K.ButtonX },
+		press = function()
+			if Pickups.offered() then
+				Pickups.setHeld(true)
+			else
+				Weapons.reload()
+			end
+		end,
+		release = function() Pickups.setHeld(false) end,
+	},
+	Throw = { keys = { K.G, K.ButtonL2 }, button = "Throw", press = Weapons.throw },
+	NextGrenade = { keys = { K.H, K.ButtonL1 }, button = "Kind", press = Weapons.nextGrenade },
+	Swap = { keys = { K.Q, K.ButtonY }, button = "Swap", press = function() Weapons.swap() end },
+	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
+	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
+	Melee = { keys = { K.F, K.ButtonB }, button = "Melee", press = Weapons.melee },
+	Zoom = {
+		keys = { K.MouseRightButton },
+		press = function() Weapons.setZoom(true) end,
+		release = function() Weapons.setZoom(false) end,
+	},
+	ZoomToggle = { keys = { K.ButtonR3 }, button = "Zoom", press = function() Weapons.setZoom(not Weapons.isZoomed()) end },
+	Crouch = {
+		keys = { K.C, K.LeftShift },
+		press = function() Movement.setCrouch(true) end,
+		release = function() Movement.setCrouch(false) end,
+	},
+	CrouchToggle = { keys = { K.ButtonL3 }, button = "Crouch", press = function() Movement.setCrouch(not Movement.isCrouched()) end },
 }
 
+local function makeContext(): InputContext
+	local context = Instance.new("InputContext")
+	context.Name = "ShocklineFight"
+	for name, a in ACTIONS do
+		local action = Instance.new("InputAction")
+		action.Name = name
+		action.Type = Enum.InputActionType.Bool
+		for _, key in a.keys do
+			local binding = Instance.new("InputBinding")
+			binding.Name = key.Name
+			binding.KeyCode = key
+			if key == K.ButtonR2 or key == K.ButtonL2 then
+				binding.PressedThreshold = 0.3 -- a light pull is enough, as in the browser game
+			end
+			binding.Parent = action
+		end
+		if a.button then
+			local binding = Instance.new("InputBinding")
+			binding.Name = "Touch"
+			binding.UIButton = Touch.buttons[a.button]
+			binding.Parent = action
+		end
+		action.Pressed:Connect(function()
+			if not UserInputService:GetFocusedTextBox() then -- not while typing in chat
+				a.press()
+			end
+		end)
+		if a.release then
+			action.Released:Connect(a.release)
+		end
+		action.Parent = context
+	end
+	return context
+end
+
 local function isScoreKey(input: InputObject): boolean
-	return input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonSelect
-end
-
-local function onBegan(input: InputObject, processed: boolean)
-	-- Roblox may count Tab as its own, so this doesn't look at `processed`.
-	if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
-		Scoreboard.setHeld(true)
-		return
-	end
-	if processed then
-		return
-	end
-	local t = input.UserInputType
-	if t == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
-		Weapons.setTrigger(true)
-	elseif t == Enum.UserInputType.MouseButton2 then
-		Weapons.setZoom(true)
-	end
-	local act = KEY_ACTIONS[input.KeyCode]
-	if act == "take" or input.KeyCode == Enum.KeyCode.ButtonX and Pickups.offered() then
-		Pickups.setHeld(true) -- X reloads, unless there is a gun at your feet to swap for
-	elseif act == "reload" then
-		Weapons.reload()
-	elseif act == "throw" then
-		Weapons.throw()
-	elseif act == "grenade" then
-		Weapons.nextGrenade()
-	elseif act == "swap" then
-		Weapons.swap()
-	elseif act == "slot1" then
-		Weapons.swap(1)
-	elseif act == "slot2" then
-		Weapons.swap(2)
-	elseif act == "melee" then
-		Weapons.melee()
-	elseif act == "crouch" then
-		Movement.setCrouch(true)
-	elseif act == "zoom" then
-		Weapons.setZoom(not Weapons.isZoomed())
-	end
-end
-
-local function onEnded(input: InputObject)
-	if isScoreKey(input) then
-		Scoreboard.setHeld(false)
-	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
-		Weapons.setTrigger(false)
-	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-		Weapons.setZoom(false)
-	end
-	if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
-		Pickups.setHeld(false)
-	end
-	if KEY_ACTIONS[input.KeyCode] == "crouch" then
-		Movement.setCrouch(false)
-	end
-end
-
-local function onChanged(input: InputObject, processed: boolean)
-	if not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
-		Weapons.swap()
-	end
+	return input.KeyCode == K.Tab or input.KeyCode == K.ButtonSelect
 end
 
 function Input.start()
-	UserInputService.InputBegan:Connect(onBegan)
-	UserInputService.InputEnded:Connect(onEnded)
-	UserInputService.InputChanged:Connect(onChanged)
+	makeContext().Parent = script.Parent
+	Touch.start(Weapons.setTrigger)
+	GuiService.AutoSelectGuiEnabled = false -- View opens our scoreboard instead of picking buttons on screen
+
+	-- The scoreboard's keys and the mouse wheel stay on UserInputService: Roblox may count Tab as its own.
+	UserInputService.InputBegan:Connect(function(input)
+		if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
+			Scoreboard.setHeld(true)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if isScoreKey(input) then
+			Scoreboard.setHeld(false)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input, processed)
+		if not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
+			Weapons.swap()
+		end
+	end)
 end
 
 -- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
 function Input.step(showPointer: boolean)
 	UserInputService.MouseIconEnabled = showPointer
+	Touch.setLit("Zoom", Weapons.isZoomed())
+	Touch.setLit("Crouch", Movement.isCrouched())
 end
 
 return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="57">
+        <Item class="LocalScript" referent="58">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
---   Input      keys, mouse and controller buttons
+--   Input      keys, mouse, controller and on-screen buttons
+--   Touch      the on-screen buttons themselves
+--   Aim        aim help for sticks and thumbs, and the red crosshair
 --   Weapons    ammo, firing, reload, swap, melee, grenades, zoom
 --   Projectiles  Comets, Bounce Orbs and grenades in the air
 --   Pickups    guns and grenades on their pads, the countdown to the next, and swapping
@@ -8089,6 +8308,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
+local Aim = require(script.Parent.Aim)
 local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
@@ -8111,6 +8331,7 @@ local Weapons = require(script.Parent.Weapons)
 local player = Players.LocalPlayer
 
 Input.start()
+Aim.start()
 Pickups.start()
 Scoreboard.start()
 Round.start()
@@ -8138,6 +8359,7 @@ RunService.RenderStepped:Connect(function(dt)
 	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
+	Hud.onTarget(alive and not Round.inLobby() and Aim.onTarget())
 	Input.step(Round.inLobby())
 end)
 
@@ -8223,7 +8445,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -8239,7 +8461,10 @@ local player = Players.LocalPlayer
 
 local Movement = {}
 
+local crouched = false
+
 function Movement.setCrouch(on: boolean)
+	crouched = on
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -8248,6 +8473,10 @@ function Movement.setCrouch(on: boolean)
 		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
 		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
 	end
+end
+
+function Movement.isCrouched(): boolean
+	return crouched
 end
 
 -- ---------------------------------------------------------------- jump pads
@@ -8342,7 +8571,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -8632,7 +8861,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -8814,7 +9043,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -8844,7 +9073,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -9191,7 +9420,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -9200,6 +9429,7 @@ local Players = game:GetService("Players")
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
 local player = Players.LocalPlayer
@@ -9233,6 +9463,7 @@ local function refresh()
 	local fighting = phase() == "Playing" and not lobby
 	Weapons.setEnabled(fighting)
 	Hud.setFighting(fighting)
+	Touch.setFighting(fighting)
 	Scoreboard.setPinned(phase() == "Results")
 end
 
@@ -9292,7 +9523,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -9451,7 +9682,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -9552,7 +9783,172 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="67">
+          <Properties>
+            <string name="Name">Touch</string>
+            <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
+-- know them; ours sit in an arc around the jump button, inside the area that clears the notch.
+-- Input.luau decides what each button does. Fire is special: the same thumb keeps turning the view while it is held, so it
+-- must not swallow the touch the way a real button does.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+
+local Touch = {}
+
+-- Middle of each button from the middle of the jump button, and its width, both in jump button widths.
+local LAYOUT = {
+	Fire = { x = -1.4, y = -0.55, size = 1.2, text = "FIRE" },
+	Zoom = { x = 0, y = -1.2, size = 0.8, text = "ZOOM" },
+	Swap = { x = 0, y = -2.15, size = 0.8, text = "SWAP" },
+	Melee = { x = -1.1, y = -1.75, size = 0.8, text = "MELEE" },
+	Reload = { x = -2.35, y = -1.3, size = 0.8, text = "RELOAD" },
+	Throw = { x = -2.2, y = -2.3, size = 0.8, text = "THROW" },
+	Kind = { x = -3.15, y = -2, size = 0.6, text = "TYPE" }, -- which grenade is next
+	Crouch = { x = -2.55, y = -0.2, size = 0.8, text = "CROUCH" },
+}
+local CYAN = Color3.fromRGB(120, 240, 255)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ShocklineTouch"
+gui.ResetOnSpawn = false
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+gui.DisplayOrder = 2
+gui.Enabled = false
+gui.Parent = playerGui
+
+Touch.buttons = {} :: { [string]: GuiButton } -- the ones that work like normal buttons
+local shapes: { [string]: GuiObject } = {}
+local fighting = true
+
+for name, b in LAYOUT do
+	local g: any = Instance.new(if name == "Fire" then "TextLabel" else "TextButton")
+	g.Name = name
+	g.AnchorPoint = Vector2.new(0.5, 0.5)
+	g.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
+	g.BackgroundTransparency = 0.55
+	g.BorderSizePixel = 0
+	g.Font = Enum.Font.GothamBold
+	g.Text = b.text
+	g.TextColor3 = Color3.new(1, 1, 1)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = g
+	local ring = Instance.new("UIStroke")
+	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ring.Color = CYAN
+	ring.Transparency = 0.3
+	ring.Thickness = 2
+	ring.Parent = g
+	if name ~= "Fire" then
+		g.Selectable = false
+		Touch.buttons[name] = g
+	end
+	g.Parent = gui
+	shapes[name] = g
+end
+
+-- Lights a button up while what it does is on (zoom, crouch, firing).
+function Touch.setLit(name: string, on: boolean)
+	shapes[name].BackgroundColor3 = if on then CYAN else Color3.fromRGB(20, 24, 40)
+end
+
+-- ---------------------------------------------------------------- layout
+local function jumpButton(): GuiObject?
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	local b = touchGui and touchGui:FindFirstChild("JumpButton", true)
+	return if b and b:IsA("GuiObject") then b else nil
+end
+
+local function layout()
+	local area, corner = gui.AbsoluteSize, gui.AbsolutePosition
+	if area.X < 1 then
+		return
+	end
+	local small = math.min(camera.ViewportSize.X, camera.ViewportSize.Y) <= 500
+	local size = if small then 70 else 120
+	local middle = area - Vector2.new(size * 0.5 + 25, size * 0.5 + 20)
+	local jump = jumpButton()
+	if jump and jump.AbsoluteSize.X > 1 then
+		size = jump.AbsoluteSize.X
+		middle = jump.AbsolutePosition + jump.AbsoluteSize / 2 - corner
+	end
+	for name, b in LAYOUT do
+		local g: any = shapes[name]
+		local w = b.size * size
+		local at = middle + Vector2.new(b.x, b.y) * size
+		at = Vector2.new(math.clamp(at.X, w / 2, area.X - w / 2), math.clamp(at.Y, w / 2, area.Y - w / 2))
+		g.Position = UDim2.fromOffset(at.X, at.Y)
+		g.Size = UDim2.fromOffset(w, w)
+		g.TextSize = math.floor(size * (if name == "Fire" then 0.24 else 0.16))
+	end
+end
+
+local function refresh()
+	gui.Enabled = fighting and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	layout()
+end
+
+-- Only shown while there is a match to fight in.
+function Touch.setFighting(on: boolean)
+	fighting = on
+	refresh()
+end
+
+-- ---------------------------------------------------------------- the fire button
+local function onFireButton(at: Vector3): boolean
+	local g = shapes.Fire
+	local off = Vector2.new(at.X, at.Y) - (g.AbsolutePosition + g.AbsoluteSize / 2)
+	return gui.Enabled and off.Magnitude <= g.AbsoluteSize.X / 2
+end
+
+-- Calls setTrigger(true) when a thumb lands on Fire and setTrigger(false) when that thumb lifts, wherever it is by then.
+function Touch.start(setTrigger: (boolean) -> ())
+	local thumb: InputObject? = nil
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if not processed and not thumb and onFireButton(input.Position) then
+			thumb = input
+			Touch.setLit("Fire", true)
+			setTrigger(true)
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(input)
+		if input == thumb then
+			thumb = nil
+			Touch.setLit("Fire", false)
+			setTrigger(false)
+		end
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	-- Roblox makes its jump button when it first needs it, and moves it when the screen turns.
+	local watched: GuiObject? = nil
+	local function watch()
+		local jump = jumpButton()
+		if jump and jump ~= watched then
+			watched = jump
+			jump:GetPropertyChangedSignal("AbsolutePosition"):Connect(layout)
+			jump:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+			layout()
+		end
+	end
+	playerGui.DescendantAdded:Connect(function(d)
+		if d.Name == "JumpButton" then
+			task.defer(watch)
+		end
+	end)
+	watch()
+	refresh()
+end
+
+return Touch
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
@@ -9604,7 +10000,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -9854,7 +10250,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -10012,7 +10408,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="69">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -10057,6 +10453,11 @@ local nextThrow = 0
 local nextMelee = 0
 local target: Model? = nil -- who an Ion Cleaver slash would go for
 
+-- Aim help for sticks and thumbs. Aim.luau sets this (it needs Weapons, so Weapons can't require it).
+Weapons.bend = function(cf: CFrame): CFrame
+	return cf
+end
+
 local function fillAmmo()
 	table.clear(ammo)
 	for _, id in carry do
@@ -10094,7 +10495,7 @@ local function shoot()
 		return false
 	end
 	a.mag -= 1
-	local eye, aim, muzzle = camera.CFrame.Position, camera.CFrame.LookVector, ViewModel.muzzle()
+	local eye, aim, muzzle = camera.CFrame.Position, Weapons.bend(camera.CFrame).LookVector, ViewModel.muzzle()
 	if d.kind == "projectile" then
 		Remotes.Launch:FireServer(Projectiles.mine(d.projectile, eye, aim, muzzle), eye, aim)
 	else
@@ -10194,7 +10595,6 @@ local function findTarget()
 	if weapon().kind == "blade" and ammo.blade.mag > 0 and map then
 		target = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map))
 	end
-	Hud.locked(target ~= nil)
 end
 
 -- Throws a grenade of the kind that is up, or the other kind if that has run out.
@@ -10291,6 +10691,24 @@ end
 
 function Weapons.isZoomed(): boolean
 	return zoomed
+end
+
+-- How much slower the view should turn than normal: 1, or less while zoomed.
+function Weapons.zoomFactor(): number
+	return if zoomed then 1 / weapon().zoom else 1
+end
+
+-- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
+function Weapons.range(): number
+	return weapon().range
+end
+
+function Weapons.isBlade(): boolean
+	return weapon().kind == "blade"
+end
+
+function Weapons.isLocked(): boolean
+	return target ~= nil
 end
 
 -- The server's count, which wins over ours.

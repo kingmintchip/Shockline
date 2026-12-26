@@ -11,7 +11,10 @@ local player = Players.LocalPlayer
 
 local Movement = {}
 
+local crouched = false
+
 function Movement.setCrouch(on: boolean)
+	crouched = on
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -20,6 +23,10 @@ function Movement.setCrouch(on: boolean)
 		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
 		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
 	end
+end
+
+function Movement.isCrouched(): boolean
+	return crouched
 end
 
 -- ---------------------------------------------------------------- jump pads

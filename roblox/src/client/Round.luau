@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
 local player = Players.LocalPlayer
@@ -37,6 +38,7 @@ local function refresh()
 	local fighting = phase() == "Playing" and not lobby
 	Weapons.setEnabled(fighting)
 	Hud.setFighting(fighting)
+	Touch.setFighting(fighting)
 	Scoreboard.setPinned(phase() == "Results")
 end
 

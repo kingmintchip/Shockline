@@ -40,6 +40,11 @@ local nextThrow = 0
 local nextMelee = 0
 local target: Model? = nil -- who an Ion Cleaver slash would go for
 
+-- Aim help for sticks and thumbs. Aim.luau sets this (it needs Weapons, so Weapons can't require it).
+Weapons.bend = function(cf: CFrame): CFrame
+	return cf
+end
+
 local function fillAmmo()
 	table.clear(ammo)
 	for _, id in carry do
@@ -77,7 +82,7 @@ local function shoot()
 		return false
 	end
 	a.mag -= 1
-	local eye, aim, muzzle = camera.CFrame.Position, camera.CFrame.LookVector, ViewModel.muzzle()
+	local eye, aim, muzzle = camera.CFrame.Position, Weapons.bend(camera.CFrame).LookVector, ViewModel.muzzle()
 	if d.kind == "projectile" then
 		Remotes.Launch:FireServer(Projectiles.mine(d.projectile, eye, aim, muzzle), eye, aim)
 	else
@@ -177,7 +182,6 @@ local function findTarget()
 	if weapon().kind == "blade" and ammo.blade.mag > 0 and map then
 		target = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map))
 	end
-	Hud.locked(target ~= nil)
 end
 
 -- Throws a grenade of the kind that is up, or the other kind if that has run out.
@@ -274,6 +278,24 @@ end
 
 function Weapons.isZoomed(): boolean
 	return zoomed
+end
+
+-- How much slower the view should turn than normal: 1, or less while zoomed.
+function Weapons.zoomFactor(): number
+	return if zoomed then 1 / weapon().zoom else 1
+end
+
+-- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
+function Weapons.range(): number
+	return weapon().range
+end
+
+function Weapons.isBlade(): boolean
+	return weapon().kind == "blade"
+end
+
+function Weapons.isLocked(): boolean
+	return target ~= nil
 end
 
 -- The server's count, which wins over ours.
