@@ -23,16 +23,17 @@ local EYE = 1.62 * S -- height of the camera above the feet, as in the browser g
 local MAX_WIDTH = 1.15 * S -- outside of one arm to the outside of the other
 local CAMERA_ABOVE_ROOT = 2 -- where Roblox puts the camera above the root when AutomaticScalingEnabled is off
 
+-- AccessoryType names. By name because older lune versions, which run the tests, can't look enum items up in a table.
 local STRIP = {
-	[Enum.AccessoryType.Hat] = true,
-	[Enum.AccessoryType.Hair] = true,
-	[Enum.AccessoryType.Face] = true,
-	[Enum.AccessoryType.Eyebrow] = true,
-	[Enum.AccessoryType.Eyelash] = true,
-	[Enum.AccessoryType.Neck] = true,
-	[Enum.AccessoryType.Shoulder] = true,
-	[Enum.AccessoryType.Back] = true,
-	[Enum.AccessoryType.Unknown] = true,
+	Hat = true,
+	Hair = true,
+	Face = true,
+	Eyebrow = true,
+	Eyelash = true,
+	Neck = true,
+	Shoulder = true,
+	Back = true,
+	Unknown = true,
 }
 
 local SHIELD = RIG.paints.ShieldGlow.color
@@ -174,7 +175,7 @@ end
 
 local function strip(char: Model)
 	for _, d in char:GetChildren() do
-		if d:IsA("Accessory") and STRIP[(d :: Accessory).AccessoryType] then
+		if d:IsA("Accessory") and STRIP[(d :: Accessory).AccessoryType.Name] then
 			d:Destroy()
 		end
 	end
