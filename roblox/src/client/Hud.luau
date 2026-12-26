@@ -49,7 +49,7 @@ local healthBar, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
 
 local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -20), Size = UDim2.fromOffset(300, 40), TextSize = 34, TextXAlignment = Enum.TextXAlignment.Right })
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
-local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top })
+local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, RichText = true })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
@@ -76,6 +76,8 @@ promptFill.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 promptFill.BorderSizePixel = 0
 promptFill.Parent = prompt
 Hud.promptButton = prompt
+-- Hill Hop: how your hold on the hill is going, while you stand in it.
+local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
 feed.Position = UDim2.fromOffset(20, 60)
@@ -146,15 +148,16 @@ local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
 
 -- Big text in the middle of the screen, for a few seconds.
-function Hud.center(text: string, seconds: number)
+function Hud.center(text: string, seconds: number, color: Color3?)
 	centerText.Text = text
+	centerText.TextColor3 = color or Color3.new(1, 1, 1)
 	centerUntil = os.clock() + seconds
 end
 
 -- Shows or hides what you only need in a fight.
 function Hud.setFighting(on: boolean)
 	fighting = on
-	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText } do
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
 		g.Visible = on
 	end
 	cross.Visible = on and not scoped
@@ -172,9 +175,20 @@ local function bannerText(left: number): string
 	return workspace:GetAttribute("Result") or ""
 end
 
-function Hud.feed(killer: string, victim: string, how: string)
-	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
-		Text = if killer ~= "" and killer ~= victim then `{killer}  [{how}]  {victim}` else `{victim} died` })
+function Hud.hill(text: string, color: Color3)
+	hillText.Text = text
+	hillText.TextColor3 = color
+end
+
+-- `text` in a team's colour, for RichText labels. Names can hold any characters, so the ones RichText reads are escaped.
+local function inTeam(text: string, team: number?): string
+	local safe = string.gsub(text, "[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" })
+	return if team then `<font color="#{T.Teams[team].color:ToHex()}">{safe}</font>` else safe
+end
+
+function Hud.feed(killer: string, victim: string, how: string, killerTeam: number?, victimTeam: number?)
+	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, RichText = true,
+		Text = if killer ~= "" and killer ~= victim then `{inTeam(killer, killerTeam)}  [{how}]  {inTeam(victim, victimTeam)}` else `{inTeam(victim, victimTeam)} died` })
 	l.LayoutOrder = math.floor(os.clock() * 100)
 	Debris:AddItem(l, 6)
 end
@@ -228,6 +242,12 @@ function Hud.hurt()
 	hurtFade = 1
 end
 
+-- "Ember 12 - 9 Tide", each side in its colour.
+local function teamScores(scores: string): string
+	local points = string.split(scores, " - ")
+	return `{inTeam(`Ember {points[1]}`, 1)} - {inTeam(`{points[2]} Tide`, 2)}`
+end
+
 -- Every frame. Shields, health, score and clock come from attributes the server sets.
 function Hud.step(dt: number, now: number, char: Model?)
 	-- shields and health from the server
@@ -245,7 +265,7 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local ts = workspace:GetAttribute("TeamScore")
 	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
-		.. (if ts then `Ember {ts} Tide` elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
+		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
 	hitFade = math.max(0, hitFade - dt * 4)
 	hitMark.TextTransparency = 1 - hitFade

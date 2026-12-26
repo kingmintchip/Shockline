@@ -22,6 +22,7 @@ local Remotes = {
 	Throw = remote("Throw"), -- client -> server: a grenade
 	Slash = remote("Slash"), -- client -> server: the Ion Cleaver, and who it locked on to
 	Take = remote("Take"), -- client -> server: swap for this gun
+	Vote = remote("Vote"), -- client -> server: which of the choices for the next match
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
 	Act = remote("Act"), -- server -> everyone: a character started a "reload", "melee", "slash" or "throw"
 	Projectile = remote("Projectile"), -- server -> everyone: something started flying

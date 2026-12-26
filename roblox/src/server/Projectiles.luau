@@ -20,7 +20,7 @@ local RADIUS = 0.4 * S
 type Live = { id: number, owner: any, flight: Flight.Flight }
 local live: { Live } = {}
 local nextId = 0
-local mapParams = Flight.mapParams(World.root)
+local mapParams: RaycastParams
 
 local function feetOf(u): Vector3?
 	local char = u.Character
@@ -137,6 +137,11 @@ function Projectiles.clear()
 	end
 	table.clear(live)
 end
+
+World.onLoad(function()
+	mapParams = Flight.mapParams(World.root)
+	Projectiles.clear()
+end)
 
 -- A grenade close to `at` that isn't theirs, for bots to run from.
 function Projectiles.threat(u, at: Vector3): Vector3?

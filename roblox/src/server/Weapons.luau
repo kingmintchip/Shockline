@@ -19,7 +19,9 @@ local Weapons = {}
 
 local solidParams = RaycastParams.new()
 solidParams.FilterType = Enum.RaycastFilterType.Include
-solidParams.FilterDescendantsInstances = { World.root.Collision }
+World.onLoad(function()
+	solidParams.FilterDescendantsInstances = { World.root.Collision }
+end)
 
 local function headOf(u): Vector3?
 	local c = u.Character

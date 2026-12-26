@@ -43,8 +43,8 @@ rows.Position = UDim2.fromOffset(12, 10)
 rows.Size = UDim2.new(1, -24, 1, -20)
 rows.Parent = panel
 
--- One line: text on the left, then the kills and deaths columns.
-local function addRow(i: number, name: string, kills: string, deaths: string, color: Color3, mine: boolean?)
+-- One line: text on the left, then the points (Hill Hop's seconds on the hill), kills and deaths columns.
+local function addRow(i: number, name: string, points: string, kills: string, deaths: string, color: Color3, mine: boolean?)
 	local row = Instance.new("Frame")
 	row.Position = UDim2.fromOffset(0, (i - 1) * ROW)
 	row.Size = UDim2.new(1, 0, 0, ROW - 2)
@@ -52,7 +52,8 @@ local function addRow(i: number, name: string, kills: string, deaths: string, co
 	row.BackgroundTransparency = if mine then 0.85 else 1
 	row.BorderSizePixel = 0
 	row.Parent = rows
-	for _, cell in { { name, 0, 0.64, Enum.TextXAlignment.Left }, { kills, 0.64, 0.18, Enum.TextXAlignment.Center }, { deaths, 0.82, 0.18, Enum.TextXAlignment.Center } } do
+	local center = Enum.TextXAlignment.Center
+	for _, cell in { { name, 0, 0.55, Enum.TextXAlignment.Left }, { points, 0.55, 0.15, center }, { kills, 0.7, 0.15, center }, { deaths, 0.85, 0.15, center } } do
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
 		l.Position = UDim2.new(cell[2], if cell[2] == 0 then 8 else 0, 0, 0)
@@ -80,17 +81,18 @@ local function draw()
 	end
 	local grey, white = Color3.fromRGB(170, 176, 200), Color3.new(1, 1, 1)
 	local n = 1
-	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, "Kills", "Deaths", grey)
+	local hill = board[1] ~= nil and board[1].hill ~= nil
+	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then "Hill" else "", "Kills", "Deaths", grey)
 	local function addUnit(s, place: number)
 		n += 1
-		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)
+		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)
 	end
 	local scores = workspace:GetAttribute("TeamScore")
 	if scores then
 		local points = string.split(scores, " - ")
 		for i, team in T.Teams do
 			n += 1
-			addRow(n, team.name, points[i], "", team.color)
+			addRow(n, team.name, if hill then points[i] else "", if hill then "" else points[i], "", team.color)
 			local place = 0
 			for _, s in board do
 				if s.team == i then

@@ -167,15 +167,32 @@ local function drop(part: Instance)
 	end
 end
 
+-- Shows what lies on `map`, in place of what lay on the last one.
+local function watch(map: Instance)
+	local folder = map:WaitForChild("Pickups", 30)
+	if not folder or map.Parent ~= workspace then
+		return
+	end
+	for part in table.clone(shown) do
+		drop(part)
+	end
+	folder.ChildAdded:Connect(add)
+	folder.ChildRemoved:Connect(drop)
+	for _, part in folder:GetChildren() do
+		add(part)
+	end
+end
+
 function Pickups.start()
-	task.spawn(function()
-		local folder = workspace:WaitForChild("ShocklineMap"):WaitForChild("Pickups")
-		folder.ChildAdded:Connect(add)
-		folder.ChildRemoved:Connect(drop)
-		for _, part in folder:GetChildren() do
-			add(part)
+	workspace.ChildAdded:Connect(function(c: Instance)
+		if c.Name == "ShocklineMap" then
+			watch(c)
 		end
 	end)
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if map then
+		task.spawn(watch, map)
+	end
 	Hud.promptButton.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			Pickups.setHeld(true)

@@ -8,7 +8,7 @@ local Teams = game:GetService("Teams")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Armor = require(Shared.Characters.Armor)
-local Config = require(script.Parent.Config)
+local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
 export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
@@ -26,6 +26,7 @@ export type UState = {
 	nextMelee: number,
 	kills: number,
 	deaths: number,
+	hill: number, -- seconds spent holding the hill
 }
 
 local Units = {}
@@ -36,15 +37,13 @@ local byChar: { [Model]: any } = {} -- character model -> unit
 Units.byChar = byChar
 
 local teamObjs = {}
-if Config.teamMode then
-	for i, t in T.Teams do
-		local team = Instance.new("Team")
-		team.Name = t.name
-		team.TeamColor = BrickColor.new(t.color)
-		team.AutoAssignable = false -- Roster picks, so bots count too
-		team.Parent = Teams
-		teamObjs[i] = team
-	end
+for i, t in T.Teams do
+	local team = Instance.new("Team")
+	team.Name = t.name
+	team.TeamColor = BrickColor.new(t.color)
+	team.AutoAssignable = false -- Roster picks, so bots count too
+	team.Parent = Teams
+	teamObjs[i] = team
 end
 
 function Units.isPlayer(u): boolean
@@ -89,7 +88,7 @@ end
 function Units.add(u)
 	local st = {
 		shield = T.maxShield, health = T.maxHealth, lastHit = 0,
-		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0,
+		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0, hill = 0,
 	}
 	Units.arm(st)
 	state[u] = st :: any
@@ -113,8 +112,9 @@ function Units.removeCharacter(u)
 end
 
 -- ---------------------------------------------------------------- teams
+-- 1 for Ember, 2 for Tide, nil in free-for-all.
 function Units.teamIndex(u): number?
-	if not Config.teamMode then
+	if not Modes.now.team then
 		return nil
 	end
 	if not Units.isPlayer(u) then
@@ -128,8 +128,13 @@ function Units.teamIndex(u): number?
 	return nil
 end
 
-function Units.setTeam(p: Player, team: number)
-	p.Team = teamObjs[team]
+-- `team` is nil for no team (free-for-all).
+function Units.setTeam(u, team: number?)
+	if Units.isPlayer(u) then
+		u.Team = if team then teamObjs[team] else nil
+	else
+		u.TeamIndex = team
+	end
 end
 
 function Units.isFoe(a, b): boolean
@@ -218,14 +223,16 @@ function Units.addLeaderstats(p: Player)
 	ls.Parent = p
 end
 
--- Everyone, best first: most kills, then fewest deaths.
+-- Everyone, best first: most time on the hill (in Hill Hop), then most kills, then fewest deaths.
 function Units.standings()
 	local list = {}
 	for u, st in state do
-		table.insert(list, { unit = u, kills = st.kills, deaths = st.deaths })
+		table.insert(list, { unit = u, kills = st.kills, deaths = st.deaths, hill = math.floor(st.hill) })
 	end
 	table.sort(list, function(a, b)
-		if a.kills ~= b.kills then
+		if a.hill ~= b.hill then
+			return a.hill > b.hill
+		elseif a.kills ~= b.kills then
 			return a.kills > b.kills
 		elseif a.deaths ~= b.deaths then
 			return a.deaths < b.deaths
@@ -240,7 +247,10 @@ function Units.syncBoard()
 	local board = {}
 	for i, s in Units.standings() do
 		local u = s.unit
-		board[i] = { id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u) }
+		board[i] = {
+			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u),
+			hill = if Modes.now.points == "hill" then s.hill else nil,
+		}
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
 end

@@ -22,7 +22,10 @@ local Cleaver = {}
 
 type Cut = { target: any, at: number, ends: number, lunge: boolean }
 local cuts: { [any]: Cut } = {} -- by who swings
-local mapParams = Flight.mapParams(World.root)
+local mapParams: RaycastParams
+World.onLoad(function()
+	mapParams = Flight.mapParams(World.root)
+end)
 
 local function rootOf(u): BasePart?
 	return u.Character and u.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

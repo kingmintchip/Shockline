@@ -33,10 +33,8 @@ type Pickup = {
 local all: { Pickup } = {}
 local byPart: { [Instance]: Pickup } = {}
 
-local folder = Instance.new("Folder")
-folder.Name = "Pickups"
-folder.Parent = World.root
-local mapParams = Projectiles.mapParams(World.root)
+local folder: Folder -- on the map in play, as are the pickups
+local mapParams: RaycastParams
 
 local function item(p: Pickup): string
 	return p.items[(p.turn - 1) % math.max(1, #p.items) + 1]
@@ -82,7 +80,14 @@ local function remove(p: Pickup)
 	p.part:Destroy()
 end
 
-function Pickups.start()
+-- Fills the pads of the map in play. The old map took its pickups with it.
+local function place()
+	table.clear(all)
+	table.clear(byPart)
+	mapParams = Projectiles.mapParams(World.root)
+	folder = Instance.new("Folder")
+	folder.Name = "Pickups"
+	folder.Parent = World.root
 	local health = 0
 	for _, pad in PickupPads.list(World.map) do
 		local p = add(pad.kind, pad.pos, pad.items, pad.respawn)
@@ -91,6 +96,10 @@ function Pickups.start()
 		health += if pad.kind == "health" then 1 else 0
 	end
 	workspace:SetAttribute("HealthPacks", health)
+end
+
+function Pickups.start()
+	World.onLoad(place)
 	Remotes.Take.OnServerEvent:Connect(Pickups.take)
 end
 

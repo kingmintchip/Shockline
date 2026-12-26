@@ -6,6 +6,7 @@ local Combat = require(script.Parent.Combat)
 local Config = require(script.Parent.Config)
 local Lobby = require(script.Parent.Lobby)
 local Match = require(script.Parent.Match)
+local Modes = require(script.Parent.Modes)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
 
@@ -44,7 +45,7 @@ local function addBot()
 	end
 	local base = Bots.NAMES[(i - 1) % #Bots.NAMES + 1]
 	local name = if i > #Bots.NAMES then `{base} {(i - 1) // #Bots.NAMES + 1}` else base
-	local team = if Config.teamMode then (if emberLead() > 0 then 2 else 1) else nil
+	local team = if Modes.now.team then (if emberLead() > 0 then 2 else 1) else nil
 	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = team }
 	bots[i] = u
 	Units.add(u)
@@ -72,15 +73,15 @@ end
 
 -- Brings the number of bots, and the teams, back in line with who is here.
 local function fill()
-	local want = math.clamp(Config.slots - #humans, 0, Config.maxBots)
+	local want = math.clamp(Modes.slots() - #humans, 0, Config.maxBots)
 	while botCount() > want do
-		removeBot(if not Config.teamMode then nil elseif emberLead() >= 0 then 1 else 2)
+		removeBot(if not Modes.now.team then nil elseif emberLead() >= 0 then 1 else 2)
 	end
 	while botCount() < want do
 		addBot()
 	end
 	-- Uneven teams: a bot leaves the bigger side and another joins the smaller one.
-	while Config.teamMode do
+	while Modes.now.team do
 		local lead = emberLead()
 		local big = if lead > 0 then 1 else 2
 		if math.abs(lead) < 2 or teamSize(bots, big) == 0 then
@@ -100,7 +101,7 @@ local function join(p: Player)
 	if Units.state[p] then
 		return
 	end
-	if Config.teamMode then
+	if Modes.now.team then
 		Units.setTeam(p, smallerTeam())
 	end
 	Units.add(p)
@@ -135,10 +136,22 @@ local function leave(p: Player)
 	fill()
 end
 
--- Between matches: if players have left one team short, whoever joined last switches sides.
-function Roster.balance()
-	if not Config.teamMode then
+-- As a match starts: everyone gets a side (or none, in free-for-all). Players keep theirs from one team match to the
+-- next, unless others leaving put the sides two apart; then whoever joined last switches.
+function Roster.newMatch()
+	if not Modes.now.team then
+		for _, list in { humans, bots } do
+			for _, u in list do
+				Units.setTeam(u, nil)
+			end
+		end
+		fill()
 		return
+	end
+	for _, p in humans do
+		if not Units.teamIndex(p) then
+			Units.setTeam(p, smallerTeam())
+		end
 	end
 	while math.abs(teamSize(humans, 1) - teamSize(humans, 2)) >= 2 do
 		local small = smallerTeam()
@@ -147,6 +160,11 @@ function Roster.balance()
 				Units.setTeam(humans[i], small)
 				break
 			end
+		end
+	end
+	for _, u in bots do
+		if not Units.teamIndex(u) then
+			Units.setTeam(u, if emberLead() > 0 then 2 else 1)
 		end
 	end
 	fill()

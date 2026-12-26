@@ -77,7 +77,6 @@ function Spawns.paint(u, char: Model)
 	end
 	Hitbox.attach(char)
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
-	char:SetAttribute("Team", ti) -- so a client knows who the Ion Cleaver can lock on to (client Weapons.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
@@ -110,6 +109,10 @@ function Spawns.spawn(u)
 	end
 	char:WaitForChild("Humanoid")
 	Spawns.paint(u, char)
+	char:SetAttribute("Team", Units.teamIndex(u)) -- client TeamMarks.luau outlines both teams and names your side; Weapons.luau locks the
+	-- Ion Cleaver on to the other one
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Roblox's name tags would give enemies away
 	local pos = pickSpawn(u)
 	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then

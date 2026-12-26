@@ -108,10 +108,10 @@ class Hand:
     def box(self, mat, size, r, at, seg=1):  # in the grip's own leaning frame
         self.put(mat, rbox(size, r, seg), self.R, self.R @ np.array(at) + self.centre * self.flip)
 
-    def arm(self, wrist, towards):
+    def arm(self, wrist, towards, length=0.95):  # long, so a melee, throw or slash never shows its end
         R, w = aim(towards), self.R @ np.array(wrist) + self.centre * self.flip
         for mat, size, r, along in (("Rib", (0.076, 0.076, 0.09), 0.034, 0.02), ("Team", (0.104, 0.104, 0.034), 0.014, 0.068),
-                                    ("Shell", (0.112, 0.112, 0.60), 0.04, 0.375)):  # long, so a melee never shows its end
+                                    ("Shell", (0.112, 0.112, length), 0.04, 0.075 + length / 2)):
             self.put(mat, rbox(size, r, 2), R, w + R[:, 2] * along)
 
 
@@ -144,7 +144,7 @@ def hands(gun):
         right.arm((hx + 0.012, -0.066, 0.006), (0.30, -0.62, 0.72))
     else:
         fist(right, hx, hz, trigger - 0.0285, trigger)
-        right.arm((hx - 0.004, -0.004, hz + 0.03), (0.16, -0.42, 0.9))
+        right.arm((hx - 0.004, -0.004, hz + 0.03), (0.16, -0.42, 0.9), 0.6)
     if not spec:
         return {"HandR": right.mesh}
     if spec[0] == "fore":

@@ -20,10 +20,13 @@ type Shown = { flight: Flight.Flight, model: Model, offset: Vector3, since: numb
 local shown: { [string]: Shown } = {} -- by the server's id, or by our own token until it answers
 local nextToken = 0
 local params: RaycastParams? = nil
+local paramsMap: Instance? = nil -- the map they are for: each match may bring a new one
 
 local function mapParams(): RaycastParams
-	if not params then
-		params = Flight.mapParams(workspace:WaitForChild("ShocklineMap"))
+	if not params or not paramsMap or paramsMap.Parent ~= workspace then
+		local map = workspace:WaitForChild("ShocklineMap")
+		map:WaitForChild("Collision")
+		params, paramsMap = Flight.mapParams(map), map
 	end
 	return params :: RaycastParams
 end

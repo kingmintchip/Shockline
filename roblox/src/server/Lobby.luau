@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Match = require(script.Parent.Match)
+local Modes = require(script.Parent.Modes)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
 local S = T.S
@@ -76,7 +77,8 @@ local function showScores()
 	local top = Units.standings()
 	for i, row in rows do
 		local s = top[i]
-		row.Text = if s then `{i}.  {s.unit.DisplayName}   {s.kills} / {s.deaths}` else ""
+		local hill = if Modes.now.points == "hill" and s then `{s.hill} s on the hill   ` else ""
+		row.Text = if s then `{i}.  {s.unit.DisplayName}   {hill}{s.kills} / {s.deaths}` else ""
 	end
 end
 
