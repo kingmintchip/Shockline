@@ -45,7 +45,7 @@ importer changing their scale and turn and dropping their colours.
 
 ## Real guns: wiring them in
 1. Move `assets/guns/*.luau` to `src/shared/Weapons/` and call `Guns.install()` from the server at start.
-2. Client: `makeGun` already looks in `ReplicatedStorage.ShocklineModels`. Place the model at its `View` attribute (its
+2. Client (`ViewModel.luau`): `makeGun` already looks in `ReplicatedStorage.ShocklineModels`. Place the model at its `View` attribute (its
    pivot is the grip, not the middle), start tracers from the `Muzzle` attachment, and call `Guns.paintTeam`.
 3. In Studio, File > Import 3D `assets/shockline_guns.glb` with the default options, once.
 
