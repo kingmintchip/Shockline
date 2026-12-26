@@ -13,6 +13,10 @@ export type Pose = {
 	pitch: number, -- up is positive, radians
 	reload: number?, -- 0 to 1 through a reload
 	melee: number?, -- 0 to 1 through a strike
+	slash: number?, -- 0 to 1 through a swing of the Ion Cleaver
+	side: number?, -- 1 for a forehand slash, -1 for a backhand
+	throw: number?, -- 0 to 1 through throwing a grenade, with the left hand
+	oneHanded: boolean?, -- the left hand stays off the gun
 	kick: number?, -- recoil, 0 to 1
 	support: Vector3?, -- where the left hand holds the gun, from its grip
 	magWell: Vector3?, -- where the magazine goes in
@@ -110,6 +114,19 @@ local function ease(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
+-- How far a slash has swung at t (0 to 1): back to -1 as it cocks, through to 1, and home. Same timing as the first-person
+-- one in client GunAnim.luau.
+local function swing(t: number): number
+	if t < 0.14 then
+		return -ease(t / 0.14)
+	elseif t < 0.35 then
+		return -1 + 2 * ease((t - 0.14) / 0.21)
+	elseif t < 0.5 then
+		return 1
+	end
+	return 1 - ease((t - 0.5) / 0.5)
+end
+
 local function solve(joint: Joint, parent: CFrame, part: CFrame)
 	joint.inst.Transform = joint.c0:Inverse() * (parent:Inverse() * part) * joint.c1
 end
@@ -127,7 +144,8 @@ function GunPose.apply(rig, pose: Pose): CFrame
 	local tilt = if r then ease(r / 0.15) * (1 - ease((r - 0.85) / 0.15)) else 0
 
 	-- Side-on, left shoulder forward, so the left hand reaches the barrel. A strike swings the shoulders round.
-	local twist = math.rad(-38 + 60 * strike)
+	local cut = if pose.slash then swing(pose.slash) * (pose.side or 1) else 0
+	local twist = math.rad((if pose.oneHanded then -10 else -38) + 60 * strike + 35 * cut)
 	local waistAt = lower * J.Waist.c0
 	local upright = CFrame.new(waistAt.Position)
 	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25, 0, 0)
@@ -148,6 +166,9 @@ function GunPose.apply(rig, pose: Pose): CFrame
 		* CFrame.new(Vector3.new(0.15, -0.10, -0.33 + 0.05 * (pose.kick or 0)) * S * size)
 		* CFrame.new(Vector3.new(-0.12, 0.06, -0.20) * S * strike)
 		* CFrame.new(Vector3.new(-0.04, -0.03, 0.05) * S * tilt)
+		-- the Cleaver is carried point up, and a slash sweeps it flat across from one shoulder to the other
+		* (if pose.oneHanded then CFrame.new(Vector3.new(-0.16 * cut, 0.02 - 0.08 * cut, -0.06 * math.abs(cut)) * S * size)
+			* CFrame.Angles(0.5 - 0.45 * math.abs(cut), 0.15 + 1.0 * cut, -0.4 + 0.9 * cut) else CFrame.identity)
 		* CFrame.Angles(0.45 * tilt + 0.05 * (pose.kick or 0), 1.15 * strike, -0.6 * tilt)
 
 	local function hand(name: string, wrist: Joint, handCf: CFrame, out: Vector3): CFrame
@@ -175,6 +196,21 @@ function GunPose.apply(rig, pose: Pose): CFrame
 			hold = belt:Lerp(well, ease((r - 0.4) / 0.25))
 		else
 			hold = well:Lerp(hold, ease((r - 0.75) / 0.2))
+		end
+	end
+	if pose.oneHanded then -- held out to balance
+		hold = aim * CFrame.new(Vector3.new(-0.24, -0.26, -0.22 + 0.10 * cut) * S * size)
+	end
+	if pose.throw then -- back past the ear, over the top, and away
+		local t = pose.throw
+		local back = aim * CFrame.new(Vector3.new(-0.30, 0.22, 0.05) * S * size) * CFrame.Angles(0.9, 0, 0)
+		local away = aim * CFrame.new(Vector3.new(-0.12, 0.12, -0.50) * S * size) * CFrame.Angles(-0.4, 0, 0)
+		if t < 0.3 then
+			hold = hold:Lerp(back, ease(t / 0.3))
+		elseif t < 0.55 then
+			hold = back:Lerp(away, ease((t - 0.3) / 0.25))
+		else
+			hold = away:Lerp(hold, ease((t - 0.55) / 0.45))
 		end
 	end
 	hand("Left", J.LeftWrist, hold * CFrame.new(0, -rig.lift, 0) * HAND_TO_GUN:Inverse() * CFrame.new(-rig.gripL), Vector3.new(-0.5, -1, 0.2))

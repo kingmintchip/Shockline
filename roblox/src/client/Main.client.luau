@@ -1,13 +1,16 @@
 -- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
 --   Input      keys, mouse, controller and on-screen buttons
 --   Touch      the on-screen buttons themselves
---   Aim        aim help for sticks and thumbs
---   Weapons    ammo, firing, reload, swap, melee, zoom
---   Movement   crouch and jump pads
+--   Aim        aim help for sticks and thumbs, and the red crosshair
+--   Weapons    ammo, firing, reload, swap, melee, grenades, zoom
+--   Projectiles  Comets, Bounce Orbs and grenades in the air
+--   Pickups    guns and grenades on their pads, the countdown to the next, and swapping
+--   Movement   crouch, jump pads, blasts that throw you, the Cleaver's lunge
 --   ViewModel  the gun in your hands
 --   GunAnim    its reload and melee moves
 --   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
 --   Tracers    shot lines
+--   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Vote       choosing the next map and mode in the lobby
@@ -22,11 +25,14 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
+local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
+local Pickups = require(script.Parent.Pickups)
+local Projectiles = require(script.Parent.Projectiles)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
 local TeamMarks = require(script.Parent.TeamMarks)
@@ -39,6 +45,7 @@ local player = Players.LocalPlayer
 
 Input.start()
 Aim.start()
+Pickups.start()
 Scoreboard.start()
 Round.start()
 TeamMarks.start()
@@ -56,6 +63,9 @@ RunService.RenderStepped:Connect(function(dt)
 			Movement.step(hum :: Humanoid, hrp)
 		end
 	end
+	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
+	Projectiles.step(dt)
+	Effects.step(dt, now)
 	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
@@ -84,6 +94,12 @@ end)
 Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	if kind == "ammo" then
 		Weapons.setAmmo(a, b, c)
+	elseif kind == "carry" then
+		Weapons.setCarry(a, b, c)
+	elseif kind == "grenades" then
+		Weapons.setGrenades(a)
+	elseif kind == "got" then
+		Hud.center(a, 1.5)
 	elseif kind == "hit" then
 		Hud.hit(a)
 	elseif kind == "hurt" then
@@ -95,12 +111,22 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	end
 end)
 
-Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: Vector3, id: string)
+-- `to` is where the shot ended, a list of ends for pellets, or nil for something that flies (it has its own message).
+Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: any, id: string)
 	if shooter == nil or shooter ~= player.Character then
-		local d = T.Weapons[id]
-		Tracers.show(HeldGuns.fire(shooter) or from, to, if d then d.tracer else Color3.new(1, 1, 1))
+		local barrel = HeldGuns.fire(shooter) or from
+		for _, at in if typeof(to) == "table" then to else { to } do
+			Tracers.shot(T.Weapons[id], barrel, at)
+		end
 	end
 end)
+
+Remotes.Projectile.OnClientEvent:Connect(function(id: number, kind: string, shooter: Model?, token: number?, pos: Vector3, vel: Vector3)
+	local from = if T.Grenades.max[kind] then HeldGuns.hand(shooter) else HeldGuns.muzzle(shooter)
+	Projectiles.started(id, kind, shooter, token, pos, vel, from)
+end)
+Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
+Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
 

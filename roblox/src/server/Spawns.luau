@@ -103,8 +103,7 @@ function Spawns.spawn(u)
 	if Match.over or (Units.isPlayer(u) and not u.Parent) or not st then
 		return
 	end
-	st.weapons = Units.freshWeapons()
-	st.slot = 1
+	Units.arm(st)
 	st.shield, st.health = T.maxShield, T.maxHealth
 	st.lastAttacker = nil
 	local old = u.Character
@@ -128,7 +127,8 @@ function Spawns.spawn(u)
 	end
 	char:WaitForChild("Humanoid")
 	Spawns.paint(u, char)
-	char:SetAttribute("Team", Units.teamIndex(u)) -- client TeamMarks.luau outlines both teams and names your side
+	char:SetAttribute("Team", Units.teamIndex(u)) -- client TeamMarks.luau outlines both teams and names your side; Weapons.luau locks the
+	-- Ion Cleaver on to the other one
 	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Roblox's name tags would give enemies away
 	local pos = pickSpawn(u)
@@ -143,7 +143,8 @@ function Spawns.spawn(u)
 	st.alive = true
 	Units.showGun(u)
 	Units.setVitals(u)
-	Units.sendAmmo(u)
+	Units.sendCarry(u)
+	Units.sendGrenades(u)
 end
 
 -- Everyone at once, for the start of a match.

@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
+local Pickups = require(script.Parent.Pickups)
 local Remotes = require(script.Parent.Remotes)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
@@ -35,6 +36,7 @@ function Combat.kill(victim, killer, how: string)
 	if Match.over then
 		return -- fell or reset after the final whistle: no score, and no respawn until the lobby
 	end
+	Pickups.drop(victim)
 	st.deaths += 1
 	if killer and killer ~= victim and state[killer] then
 		Match.addKill(killer)
@@ -51,43 +53,47 @@ function Combat.kill(victim, killer, how: string)
 	end)
 end
 
+export type Hit = {
+	bleed: boolean?, -- what is left when the shield breaks goes on to health; otherwise it is lost
+	kill: boolean?, -- kills outright, shield or not
+	shieldOnly: boolean?, -- never touches health
+}
+
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
-function Combat.damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
+-- The same sums as applyDamage in src/game.js. You can hurt yourself, but not your team.
+function Combat.damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, hit: Hit?)
 	local st = state[victim]
-	if Match.over or not st or not st.alive then
+	if Match.over or not st or not st.alive or (attacker ~= victim and not Units.isFoe(attacker, victim)) then
 		return
 	end
+	local rules: Hit = hit or {}
 	local wasShielded = st.shield > 0
-	local dealt = amount
-	if bleed then
-		-- melee: bleeds through shields
-		st.health -= amount
-		st.shield = math.max(0, st.shield - amount)
-	elseif st.shield > 0 then
-		if head and headMult then
-			dealt = amount * T.headShieldMult
-		end
-		local left = st.shield - dealt
-		st.shield = math.max(0, left)
-		if left < 0 then
-			st.health += left -- spill over, without the head multiplier
-		end
-	else
-		if head and headMult then
-			dealt = amount * headMult
-		end
-		st.health -= dealt
+	local left = amount
+	if rules.kill then
+		st.shield, left = 0, 999
+	elseif wasShielded then
+		local mult = if head and headMult then T.headShieldMult else 1
+		local over = amount * mult - st.shield
+		st.shield = math.max(0, -over)
+		left = if over > 0 and rules.bleed then over / mult else 0
+	elseif head and headMult then
+		left = amount * headMult
+	end
+	if not rules.shieldOnly then
+		st.health -= left
 	end
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
 	Units.setVitals(victim)
-	Units.hud(attacker, "hit", st.health <= 0, head)
+	if attacker ~= victim then
+		Units.hud(attacker, "hit", st.health <= 0, head)
+	end
 	Units.hud(victim, "hurt")
 	if not Units.isPlayer(victim) then
 		Bots.hurt(victim, attacker)
 	end
 	if st.health <= 0 then
-		Combat.kill(victim, attacker, if head and not wasShielded and headMult then how .. " (headshot)" else how)
+		Combat.kill(victim, attacker, if head and (rules.kill or not wasShielded and headMult) then how .. " (headshot)" else how)
 	end
 end
 

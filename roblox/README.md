@@ -1,7 +1,8 @@
 # Shockline on Roblox: test build (Confetti)
 
 A feel test of Shockline on Roblox: the Confetti map (Memphis fun-plex), players in Shockline armor over their own
-Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-for-all with the VK-3 Carbine and Mag Pistol. Not a port: the browser game in `../src` is untouched.
+Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-for-all.
+Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights over five power weapons. Not a port: the browser game in `../src` is untouched.
 
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
@@ -10,20 +11,25 @@ Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-f
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
-- `assets/shockline_guns.glb` - the real Carbine and Pistol with first-person hands, in one import (33 meshes, about
-  15,900 triangles).
+- `assets/shockline_guns.glb` - all seven guns with first-person hands, both grenades and the Comet, in one import (119
+  meshes, about 5,000 to 9,000 triangles a gun).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
   the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
   `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
+  `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
+  `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
-  (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
-- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
-  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `GunAnim` (its reload
-  and melee moves), `HeldGuns` (guns in everyone else's hands), `Tracers`, `TeamMarks` (team outlines and
+  (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
+  blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
+- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
+  (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
+  swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
+  (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
+  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
@@ -52,6 +58,26 @@ can then vote for it between matches. To start on it, set the `Map` attribute (t
   and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
   in the command bar shows them.
 
+## Power weapons and grenades
+Numbers are in `Tuning.luau` (`Weapons`, `Projectiles`, `Grenades`), copied from `src/config.js` and `src/game.js`.
+- **On the pads**: Rail, Scatter, Comet, Orb and Cleaver, two to a pad, taking turns. An empty pad shows a ghost of the
+  next gun and counts down to it (45 s for the Scatter, 60 s for the rest, and a shared pad takes the longer).
+  `PickupPads.luau` has the layouts. Pads for guns that aren't built yet (Arc, Chill Ray, Marksman, Saucer) stay empty.
+- **Picking up**: hold E, or X on a controller, to swap the gun in your hand. Walking over a gun you already have takes
+  its ammo. A gun you swap away or die with stays on the floor for 30 s.
+- **Grenades**: G or L2 throws, H or L1 changes kind. You start with 2 Frags. Grenade pads alternate Frag and Pulse.
+- **Pulse**: the browser game only has its model, so its rules are new here: it empties shields and never touches health.
+- **Ion Cleaver**: the crosshair turns red when a foe is in reach. Fire or melee then lunges at them, and a hit kills.
+- **Who decides**: your own shots and throws show at once. The server flies the real projectile and decides every hit, and
+  each client flies its own copy of the same path.
+
+In Studio, check:
+- Hold positions, reloads and the Cleaver's swing, for you and for bots. Shots and throws leave the barrel or the hand.
+- A Comet at your feet while jumping lifts you, and costs shields and some health.
+- A lunge stops at the victim, and doesn't snap back with a real connection (Test > Clients and Servers, with lag).
+- Grenades come to rest on floors and ramps, and yours doesn't jump when the server takes over.
+- The swap prompt, countdowns and the Rail's scope read well on a phone-sized screen.
+
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
 **Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person, with a vote), then the
@@ -64,6 +90,27 @@ next match.
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Controls
+Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Roblox's Input Action System.
+
+| | Keyboard and mouse | Controller | Phone or tablet |
+|---|---|---|---|
+| Fire | Left mouse | RT | FIRE (slide the same thumb to aim) |
+| Zoom | Right mouse, held | Click right stick | ZOOM |
+| Reload | R | X | RELOAD |
+| Swap guns | Q, 1, 2 or wheel | Y | SWAP |
+| Take a gun | Hold E | Hold X | Hold the prompt |
+| Melee | F | B | MELEE |
+| Throw, change grenade | G, H | LT, LB | THROW, TYPE |
+| Crouch | Hold C or Shift | Click left stick | CROUCH |
+| Scoreboard | Hold Tab | Hold View | Tap the score |
+
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.
+- Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
+  and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
+- The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
 
 ## Modes and voting
 Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
@@ -123,8 +170,9 @@ Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on 
 generated Luau from `art/export/`. `python3 tools/roblox/export_guns.py` does the same for the guns, `python3 tools/roblox/export_armor.py` for the armor.
 `python3 tools/roblox/test_armor.py` fits the armor, hitbox and guns to six very different body shapes, and
 `python3 tools/roblox/test_guns.py` (needs [lune](https://github.com/lune-org/lune)) checks that they survive Studio's
-importer changing their scale and turn and dropping their colours.
+importer changing their scale and turn and dropping their colours. `python3 tools/roblox/preview_guns.py` (needs lune
+and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
 
 ## Not in this test yet
-Grenades, power weapons and pads, gun sounds and ambience (each sound has to be uploaded
+The rest of the guns (Arc, Chill Ray, Marksman, Saucer, Swarm Pod), gun sounds and ambience (each sound has to be uploaded
 to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.

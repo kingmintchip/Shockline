@@ -18,6 +18,8 @@ local LAYOUT = {
 	Swap = { x = 0, y = -2.15, size = 0.8, text = "SWAP" },
 	Melee = { x = -1.1, y = -1.75, size = 0.8, text = "MELEE" },
 	Reload = { x = -2.35, y = -1.3, size = 0.8, text = "RELOAD" },
+	Throw = { x = -2.2, y = -2.3, size = 0.8, text = "THROW" },
+	Kind = { x = -3.15, y = -2, size = 0.6, text = "TYPE" }, -- which grenade is next
 	Crouch = { x = -2.55, y = -0.2, size = 0.8, text = "CROUCH" },
 }
 local CYAN = Color3.fromRGB(120, 240, 255)

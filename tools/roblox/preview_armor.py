@@ -121,7 +121,7 @@ def main():
     scene = json.load(open(os.path.join(OUT, "scene.json")))
     get = lambda shape, gun, pose: next(f for f in scene if (f["shape"], f["gun"], f["pose"]) == (shape, gun, pose))
     shapes = list(dict.fromkeys(f["shape"] for f in scene))
-    want = sys.argv[2:] or ["shapes", "backs", "poses", "far"]
+    want = sys.argv[2:] or ["shapes", "backs", "poses", "weapons", "far"]
     # the models face -Z in Roblox, which is +Y in Blender; the camera looks along +Y, so turn them round
     row = lambda turn: [(get(s, "carbine" if i % 2 == 0 else "pistol", "aim"), ((i - 2.5) * 1.55, 0, 0), turn) for i, s in enumerate(shapes)]
     if "shapes" in want:
@@ -132,6 +132,10 @@ def main():
         figs = [(get(s, g, p), ((k - 2.5) * 1.6, r * 3.2, 0), (0.6 if p in ("hurt", "broken") else math.pi / 2 + 0.75)) for r, (s, g) in enumerate((("classic", "carbine"), ("tall", "pistol")))
                 for k, p in enumerate(("aim", "down", "mag", "strike", "hurt", "broken"))]
         shot("poses", figs, (0, -13, 5.2), (0, 1.4, 0.7), 42, (1800, 1000))
+    if "weapons" in want:
+        figs = [(get("classic", g, p), ((k % 4 - 1.5) * 1.9, -(k // 4) * 2.6, 0), math.pi / 2 + 0.75) for k, (g, p) in enumerate((
+            ("rail", "aim"), ("scatter", "aim"), ("rocket", "aim"), ("orb", "aim"), ("carbine", "throw"), ("carbine", "thrown"), ("blade", "aim"), ("blade", "slash")))]
+        shot("weapons", figs, (0, -13, 4.6), (0, -1.2, 0.8), 42, (1800, 1000))
     if "far" in want:  # the browser game's 78 degree view, 25 m away on a 1080p screen, cropped
         shot("far", [(f, (x * 1.2, 0, 0), t) for (f, (x, _, _), t) in row(math.pi - 0.45)], (0, -25, 1.62), (0, 0, 1.0), 25, (960, 300))
 

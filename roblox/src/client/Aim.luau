@@ -96,6 +96,9 @@ end
 
 -- Whether a shot fired now would hit an enemy, leaving out spread. For the red crosshair, so it counts for a mouse too.
 function Aim.onTarget(): boolean
+	if Weapons.isBlade() then
+		return Weapons.isLocked()
+	end
 	local cf = Aim.bend(camera.CFrame)
 	local hit = workspace:Raycast(cf.Position, cf.LookVector * Weapons.range(), Hitbox.shotParams(player.Character))
 	local folder = hit and hit.Instance.Parent

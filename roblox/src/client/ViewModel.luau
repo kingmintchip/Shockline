@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Guns = require(Shared.Weapons.Guns)
+local Effects = require(script.Parent.Effects)
 local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
 
@@ -29,6 +30,11 @@ local kick = 0 -- decays every frame
 local raise = 0 -- 1 just after a swap, 0 once the gun is up
 local reloadStart, reloadTime = 0, 0
 local meleeStart = -math.huge
+local throwStart = -math.huge
+local fireStart = -math.huge
+local slashStart, slashSide = -math.huge, -1
+local lungeUntil = 0 -- the blade stays cocked while you fly at someone
+local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
 
@@ -41,7 +47,7 @@ local function makeGun(id: string): Model
 	else
 		m = Instance.new("Model")
 		local body = Instance.new("Part")
-		body.Size = if id == "carbine" then Vector3.new(0.07, 0.11, 0.6) * S else Vector3.new(0.05, 0.11, 0.24) * S
+		body.Size = if id == "pistol" then Vector3.new(0.05, 0.11, 0.24) * S else Vector3.new(0.07, 0.11, 0.6) * S
 		body.Color = Color3.fromRGB(235, 232, 225)
 		body.Material = Enum.Material.SmoothPlastic
 		body.Parent = m
@@ -86,6 +92,8 @@ function ViewModel.equip(id: string)
 	end
 	raise = 1
 	reloadTime = 0
+	fireStart, throwStart, slashStart, lungeUntil = -math.huge, -math.huge, -math.huge, 0
+	loaded = true
 	shownColor, shownHidden = nil, nil
 end
 
@@ -99,6 +107,27 @@ end
 -- Kick from a shot. Shots in a row add up, to a limit.
 function ViewModel.recoil(amount: number)
 	kick = math.min(kick + amount * 0.04, 0.25)
+	fireStart = os.clock()
+end
+
+-- Swings the Ion Cleaver, from the other side each time. `lunge`: seconds you may be flying at someone first.
+function ViewModel.slash(lunge: number)
+	slashStart, slashSide = os.clock(), -slashSide
+	lungeUntil = slashStart + lunge
+end
+
+-- The lunge has ended, in a hit or not: cut now.
+function ViewModel.cut()
+	lungeUntil = 0
+end
+
+function ViewModel.throw()
+	throwStart = os.clock()
+end
+
+-- Whether a round shows in the gun (the Comet in its bell, the Orb in its chamber).
+function ViewModel.setLoaded(on: boolean)
+	loaded = on
 end
 
 -- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
@@ -140,19 +169,46 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 	if strike < 1 then
 		play(GunAnim.melee(gunId, strike))
 	end
+	local throwing = (now - throwStart) / GunAnim.throwTime
+	if throwing < 1 then
+		play(GunAnim.throw(throwing))
+	end
+	local working = (now - fireStart) / GunAnim.fireTime
+	local work = if working < 1 then GunAnim.fire(gunId, working) else nil
+	if work then
+		play(work)
+	end
+	local slashing = now - slashStart
+	if now < lungeUntil and slashing > GunAnim.cock then
+		slashStart = now - GunAnim.cock
+		slashing = GunAnim.cock
+	end
+	if slashing < GunAnim.slashTime then
+		place *= GunAnim.slash(slashing, slashSide)
+	end
+	local reloaded = 0
 	if reloadTime > 0 then
 		local t = (now - reloadStart) / reloadTime
+		reloaded = t
 		if t < 1 then
 			play(GunAnim.reload(gunId, t))
 		else
 			reloadTime = 0
 		end
 	end
+	place *= Effects.jolt()
+	place *= gun:GetAttribute("Turn") or CFrame.identity
 	local root = camera.CFrame * place
 	local to = table.create(#parts)
 	for i, rest in rests do
 		local off = moved[pieces[i]]
 		to[i] = root * (if off then off * rest else rest)
+	end
+	for i, p in parts do
+		local from = GunAnim.loads[pieces[i]]
+		if from then
+			Guns.hide(p, not loaded and reloaded < from)
+		end
 	end
 	workspace:BulkMoveTo(parts, to, Enum.BulkMoveMode.FireCFrameChanged)
 

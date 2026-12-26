@@ -2,12 +2,14 @@
 -- Movement. Walking, jumping and looking are Roblox's own controls, so they work the way players expect.
 -- Built on Roblox's Input Action System: one action, several bindings. (Server Authority needs that too, if we ever use it.)
 --
--- The controller layout is the browser game's: RT fire, X reload, Y swap, B melee, A jump, click the left stick to crouch and
--- the right stick to zoom (each press flips it), View for the scoreboard. LB and LT are kept free for grenades.
+-- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
+-- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
+-- flips it), View for the scoreboard.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
+local Pickups = require(script.Parent.Pickups)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
@@ -24,7 +26,25 @@ local ACTIONS: { [string]: Action } = {
 		press = function() Weapons.setTrigger(true) end,
 		release = function() Weapons.setTrigger(false) end,
 	},
-	Reload = { keys = { K.R, K.ButtonX }, button = "Reload", press = Weapons.reload },
+	Reload = { keys = { K.R }, button = "Reload", press = Weapons.reload },
+	Take = {
+		keys = { K.E },
+		press = function() Pickups.setHeld(true) end,
+		release = function() Pickups.setHeld(false) end,
+	},
+	ReloadOrTake = { -- X reloads, unless there is a gun at your feet to swap for
+		keys = { K.ButtonX },
+		press = function()
+			if Pickups.offered() then
+				Pickups.setHeld(true)
+			else
+				Weapons.reload()
+			end
+		end,
+		release = function() Pickups.setHeld(false) end,
+	},
+	Throw = { keys = { K.G, K.ButtonL2 }, button = "Throw", press = Weapons.throw },
+	NextGrenade = { keys = { K.H, K.ButtonL1 }, button = "Kind", press = Weapons.nextGrenade },
 	Swap = { keys = { K.Q, K.ButtonY }, button = "Swap", press = function() Weapons.swap() end },
 	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
 	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
@@ -54,8 +74,8 @@ local function makeContext(): InputContext
 			local binding = Instance.new("InputBinding")
 			binding.Name = key.Name
 			binding.KeyCode = key
-			if key == K.ButtonR2 then
-				binding.PressedThreshold = 0.3 -- a light pull fires, as in the browser game
+			if key == K.ButtonR2 or key == K.ButtonL2 then
+				binding.PressedThreshold = 0.3 -- a light pull is enough, as in the browser game
 			end
 			binding.Parent = action
 		end
