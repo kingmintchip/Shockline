@@ -30,6 +30,17 @@ function World.onLoad(fn: () -> ())
 	fn()
 end
 
+-- The maps worth offering: those whose look has been imported, or all of them (as plain boxes) if none has.
+function World.playable(): { any }
+	local maps = {}
+	for _, map in World.maps do
+		if MapBuilder.hasVisual(map) then
+			table.insert(maps, map)
+		end
+	end
+	return if #maps > 0 then maps else table.clone(World.maps)
+end
+
 -- Swaps the map. `name` is a map's `name` ("confetti", "starlite"...). Only call it while nobody is on the map.
 function World.load(name: string)
 	local pick = nil

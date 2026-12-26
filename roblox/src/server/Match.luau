@@ -119,6 +119,18 @@ function Match.checkWin(killer)
 	end
 end
 
+-- Ends the match with no winner and goes straight to the lobby.
+function Match.skip()
+	if Match.phase ~= "Playing" then
+		return
+	end
+	workspace:SetAttribute("Result", "Next match")
+	workspace:SetAttribute("WinnerId", nil)
+	Units.syncBoard()
+	setPhase("Lobby", Config.lobbyTime)
+	Match.onLobby()
+end
+
 -- Every frame: the clock, and the next phase when it runs out.
 function Match.step(now: number)
 	local left = math.max(0, math.ceil(phaseEnds - now))
