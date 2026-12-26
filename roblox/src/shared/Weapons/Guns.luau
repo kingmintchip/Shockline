@@ -1,4 +1,5 @@
--- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.carbine and .pistol.
+-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
+-- in Tuning and for the frag, pulse and comet that fly.
 -- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns").
 -- World.luau calls Guns.install() at server start; the client's ViewModel.luau shows the result.
 --
@@ -6,7 +7,7 @@
 --   * PrimaryPart "Grip": a tiny invisible part that every piece is welded to.
 --   * Attachments on Grip: Muzzle, Sight, SupportHand, MagWell, EjectPort.
 --   * Pieces named "<piece>__<material>" with attributes Piece and Mat. The first-person hands are HandR and HandL.
---   * Attribute View: where the grip sits from the camera in first person.
+--   * Attribute View: where the grip sits from the camera in first person. Attribute Turn: how it is tilted there.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -65,10 +66,12 @@ end
 local function paint(p: BasePart, mat: string)
 	local c = RIG.paints[mat]
 	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
+	p.Transparency = if c.alpha then 1 - c.alpha else 0
 	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 end
 
--- Builds every gun from the import. Returns nil if a piece is missing or doesn't line up.
+-- Builds every gun that the import has. An older import without the newer guns still gives the ones it has.
+-- Returns nil if nothing can be built or the pieces don't line up.
 function Guns.build(import: Instance): { [string]: Model }?
 	local byName: { [string]: BasePart } = {}
 	for _, d in import:GetDescendants() do
@@ -77,15 +80,27 @@ function Guns.build(import: Instance): { [string]: Model }?
 		end
 	end
 	local matches: { Match } = {}
+	local whole = {} -- the guns with every piece there
 	for id, g in RIG.guns do
+		local found: { Match } = {}
+		local missing = nil
 		for _, pc in g.pieces do
 			local part = byName[pc.name]
-			if not part then
-				warn(`[Shockline] shockline_guns has no piece "{pc.name}" ({id}). Import roblox/assets/shockline_guns.glb again.`)
-				return nil
+			if part then
+				table.insert(found, { part = part, want = v3(pc.center) + Vector3.new(g.layout * S, 0, 0) })
+			else
+				missing = missing or pc.name
 			end
-			table.insert(matches, { part = part, want = v3(pc.center) + Vector3.new(g.layout * S, 0, 0) })
 		end
+		if missing then
+			warn(`[Shockline] shockline_guns has no piece "{missing}", so "{id}" is a plain block. Import roblox/assets/shockline_guns.glb again.`)
+		else
+			whole[id] = g
+			table.move(found, 1, #found, #matches + 1, matches)
+		end
+	end
+	if #matches == 0 then
+		return nil
 	end
 	local scale, turn, err = Guns.solveImport(matches)
 	if err > 0.01 * S then
@@ -94,7 +109,7 @@ function Guns.build(import: Instance): { [string]: Model }?
 	end
 
 	local out = {}
-	for id, g in RIG.guns do
+	for id, g in whole do
 		local model = Instance.new("Model")
 		model.Name = id
 		local grip = Instance.new("Part")
@@ -109,6 +124,9 @@ function Guns.build(import: Instance): { [string]: Model }?
 		grip.Parent = model
 		model.PrimaryPart = grip
 		model:SetAttribute("View", v3(g.view))
+		if g.turn then
+			model:SetAttribute("Turn", CFrame.Angles(math.rad(g.turn[1]), math.rad(g.turn[2]), math.rad(g.turn[3])))
+		end
 		for name, at in g.points do
 			local a = Instance.new("Attachment")
 			a.Name = name
@@ -170,6 +188,16 @@ function Guns.install(): boolean
 		import.Parent = ServerStorage
 	end
 	return true
+end
+
+-- Hides or shows a piece without losing how see-through it is meant to be.
+function Guns.hide(p: BasePart, hidden: boolean)
+	local rest = p:GetAttribute("Rest")
+	if not rest then
+		rest = p.Transparency
+		p:SetAttribute("Rest", rest)
+	end
+	p.Transparency = if hidden then 1 else rest
 end
 
 -- The sleeve bands take the player's colour.

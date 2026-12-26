@@ -2,6 +2,7 @@
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
+local Pickups = require(script.Parent.Pickups)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Weapons = require(script.Parent.Weapons)
 
@@ -12,6 +13,9 @@ local KEY_ACTIONS = {
 	[Enum.KeyCode.Q] = "swap", [Enum.KeyCode.ButtonY] = "swap",
 	[Enum.KeyCode.F] = "melee", [Enum.KeyCode.ButtonB] = "melee",
 	[Enum.KeyCode.C] = "crouch", [Enum.KeyCode.LeftShift] = "crouch", [Enum.KeyCode.ButtonL3] = "crouch",
+	[Enum.KeyCode.G] = "throw", [Enum.KeyCode.ButtonL2] = "throw",
+	[Enum.KeyCode.H] = "grenade", [Enum.KeyCode.ButtonL1] = "grenade",
+	[Enum.KeyCode.E] = "take",
 	[Enum.KeyCode.ButtonR3] = "zoom", [Enum.KeyCode.One] = "slot1", [Enum.KeyCode.Two] = "slot2",
 }
 
@@ -35,8 +39,14 @@ local function onBegan(input: InputObject, processed: boolean)
 		Weapons.setZoom(true)
 	end
 	local act = KEY_ACTIONS[input.KeyCode]
-	if act == "reload" then
+	if act == "take" or input.KeyCode == Enum.KeyCode.ButtonX and Pickups.offered() then
+		Pickups.setHeld(true) -- X reloads, unless there is a gun at your feet to swap for
+	elseif act == "reload" then
 		Weapons.reload()
+	elseif act == "throw" then
+		Weapons.throw()
+	elseif act == "grenade" then
+		Weapons.nextGrenade()
 	elseif act == "swap" then
 		Weapons.swap()
 	elseif act == "slot1" then
@@ -60,6 +70,9 @@ local function onEnded(input: InputObject)
 		Weapons.setTrigger(false)
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
 		Weapons.setZoom(false)
+	end
+	if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
+		Pickups.setHeld(false)
 	end
 	if KEY_ACTIONS[input.KeyCode] == "crouch" then
 		Movement.setCrouch(false)

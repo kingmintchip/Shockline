@@ -1,13 +1,20 @@
--- Your weapons: ammo, firing, reloading, swapping, melee and zoom. Input.luau decides when; this decides what happens.
+-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
+-- happens.
 -- Shots are raycast here, so hits feel instant; the server re-checks every hit before it counts (server Weapons.luau).
 local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local bladeLock = require(Shared.BladeLock)
+local Flight = require(Shared.Projectiles)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
+local Movement = require(script.Parent.Movement)
+local Projectiles = require(script.Parent.Projectiles)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 
@@ -16,6 +23,7 @@ local camera = workspace.CurrentCamera
 
 local Weapons = {}
 
+local carry = table.clone(T.Loadout) -- your two guns
 local slot = 1
 local ammo = {} -- [id] = { mag, reserve }, predicted here, corrected by the server
 local firing = false
@@ -25,9 +33,14 @@ local burstLeft = 0
 local reloadingUntil = 0
 local zoomed = false
 local enabled = true -- off between matches
+local grenades = table.clone(T.Grenades.start)
+local grenade = T.Grenades.order[1] -- the kind you throw next
+local nextThrow = 0
+local target: Model? = nil -- who an Ion Cleaver slash would go for
 
 local function fillAmmo()
-	for _, id in T.Loadout do
+	table.clear(ammo)
+	for _, id in carry do
 		local d = T.Weapons[id]
 		ammo[id] = { mag = d.mag, reserve = d.reserve }
 	end
@@ -35,17 +48,22 @@ end
 fillAmmo()
 
 local function weapon()
-	return T.Weapons[T.Loadout[slot]]
+	return T.Weapons[carry[slot]]
 end
 
 local function refreshAmmo()
 	local d = weapon()
 	local a = ammo[d.id]
-	Hud.ammo(d.name, a.mag, a.reserve, os.clock() < reloadingUntil)
+	Hud.ammo(d.name, a.mag, if d.kind == "blade" then nil else a.reserve, os.clock() < reloadingUntil)
+	ViewModel.setLoaded(a.mag > 0)
+end
+
+local function refreshGrenades()
+	Hud.grenades(grenades, grenade)
 end
 
 local function equip()
-	ViewModel.equip(T.Loadout[slot])
+	ViewModel.equip(carry[slot])
 	refreshAmmo()
 end
 
@@ -57,15 +75,27 @@ local function shoot()
 		return false
 	end
 	a.mag -= 1
-	local cf = camera.CFrame
-	-- random spread inside a cone of d.spread radians
-	local ang = math.random() * math.pi * 2
-	local r = math.sqrt(math.random()) * d.spread
-	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local res = workspace:Raycast(cf.Position, dir * d.range, Hitbox.shotParams(char))
-	local hitPos = if res then res.Position else cf.Position + dir * d.range
-	Remotes.Fire:FireServer(cf.Position, dir, res and res.Instance, hitPos)
-	Tracers.show(ViewModel.muzzle(), hitPos, d.tracer)
+	local eye, aim, muzzle = camera.CFrame.Position, camera.CFrame.LookVector, ViewModel.muzzle()
+	if d.kind == "projectile" then
+		Remotes.Launch:FireServer(Projectiles.mine(d.projectile, eye, aim, muzzle), eye, aim)
+	else
+		local spread = if zoomed then d.spread else d.hipSpread or d.spread
+		local params = Hitbox.shotParams(char)
+		local pellets = {}
+		for i = 1, d.pellets or 1 do
+			local dir = Spread.cone(aim, spread)
+			local res = workspace:Raycast(eye, dir * d.range, params)
+			local hitPos = if res then res.Position else eye + dir * d.range
+			pellets[i] = { hitPos, res and res.Instance }
+			Tracers.shot(d, muzzle, hitPos)
+			if not d.pellets then
+				Remotes.Fire:FireServer(eye, dir, res and res.Instance, hitPos)
+			end
+		end
+		if d.pellets then
+			Remotes.Pellets:FireServer(eye, aim, pellets)
+		end
+	end
 	ViewModel.recoil(d.kick)
 	refreshAmmo()
 	return true
@@ -94,7 +124,11 @@ function Weapons.swap(to: number?)
 	if not enabled then
 		return
 	end
-	slot = to or (slot % #T.Loadout) + 1
+	to = to or 3 - slot
+	if to == slot then
+		return
+	end
+	slot = to :: number
 	burstLeft = 0
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
@@ -103,8 +137,88 @@ function Weapons.swap(to: number?)
 	equip()
 end
 
+-- The Ion Cleaver: flies at whoever the crosshair has locked on to, or cuts the air.
+local function slash()
+	local d = weapon()
+	local a = ammo[d.id]
+	local now = os.clock()
+	if a.mag <= 0 or now < nextShot then
+		return
+	end
+	a.mag -= 1
+	nextShot = now + d.cooldown
+	Remotes.Slash:FireServer(target)
+	local far = false
+	if target then
+		far = Movement.lunge(target, ViewModel.cut)
+	end
+	ViewModel.slash(if far then d.lungeTime else 0)
+	refreshAmmo()
+end
+
+-- Everyone you could hurt.
+local function foes(): { Model }
+	local mine = player.Character
+	local team = mine and mine:GetAttribute("Team")
+	local list = {}
+	for _, char in CollectionService:GetTagged("ShocklineUnit") do
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if char ~= mine and hum and hum.Health > 0 and (team == nil or char:GetAttribute("Team") ~= team) then
+			table.insert(list, char :: Model)
+		end
+	end
+	return list
+end
+
+local function findTarget()
+	target = nil
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if weapon().kind == "blade" and ammo.blade.mag > 0 and map then
+		target = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map))
+	end
+	Hud.locked(target ~= nil)
+end
+
+-- Throws a grenade of the kind that is up, or the other kind if that has run out.
+function Weapons.throw()
+	local now = os.clock()
+	local char = player.Character
+	if grenades[grenade] <= 0 then
+		Weapons.nextGrenade()
+	end
+	if not enabled or not char or grenades[grenade] <= 0 or now < nextThrow then
+		return
+	end
+	nextThrow = now + T.Grenades.cooldown
+	grenades[grenade] -= 1
+	local cf = camera.CFrame
+	local hand = (cf * CFrame.new(Vector3.new(-0.2, 0, -0.5) * T.S)).Position
+	Remotes.Throw:FireServer(Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
+	Weapons.setZoom(false)
+	ViewModel.throw()
+	refreshGrenades()
+end
+
+-- Brings up the next kind you have any of.
+function Weapons.nextGrenade()
+	local order = T.Grenades.order
+	local at = table.find(order, grenade) :: number
+	for i = 1, #order - 1 do
+		local kind = order[(at + i - 1) % #order + 1]
+		if grenades[kind] > 0 then
+			grenade = kind
+			break
+		end
+	end
+	refreshGrenades()
+end
+
 function Weapons.melee()
 	if not enabled then
+		return
+	end
+	if weapon().kind == "blade" and ammo.blade.mag > 0 then
+		slash()
 		return
 	end
 	Remotes.Melee:FireServer()
@@ -121,7 +235,8 @@ function Weapons.setTrigger(on: boolean)
 end
 
 function Weapons.setZoom(on: boolean)
-	zoomed = on and enabled
+	zoomed = on and enabled and weapon().zoom > 1
+	Hud.setScope(zoomed and weapon().scope == true)
 	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
 end
 
@@ -140,16 +255,50 @@ end
 
 -- The server's count, which wins over ours.
 function Weapons.setAmmo(id: string, mag: number, reserve: number)
-	ammo[id] = { mag = mag, reserve = reserve }
-	refreshAmmo()
+	if ammo[id] then
+		ammo[id] = { mag = mag, reserve = reserve }
+		refreshAmmo()
+	end
 end
 
--- Every frame while alive: bursts for the Carbine, one shot per pull for the Pistol.
+-- Your guns have changed: picked one up, or a new life.
+function Weapons.setCarry(guns: { string }, up: number, counts)
+	local was = carry[slot]
+	carry, slot, ammo = guns, up, counts
+	if carry[slot] ~= was then
+		burstLeft, reloadingUntil = 0, 0
+		nextShot = os.clock() + 0.3
+		firing = false
+		Weapons.setZoom(false)
+		equip()
+	else
+		refreshAmmo()
+	end
+end
+
+function Weapons.setGrenades(counts)
+	grenades = counts
+	refreshGrenades()
+end
+
+function Weapons.has(id: string): boolean
+	return ammo[id] ~= nil
+end
+
+-- Every frame while alive: bursts for the Carbine, one shot per pull for most others.
 function Weapons.step(now: number)
 	if not enabled then
 		return
 	end
+	findTarget()
 	local d = weapon()
+	if d.kind == "blade" then
+		if firing and triggerFresh and now >= nextShot then
+			triggerFresh = false
+			slash()
+		end
+		return
+	end
 	if burstLeft > 0 and now >= nextShot then
 		if shoot() then
 			burstLeft -= 1
@@ -170,8 +319,11 @@ end
 
 -- A new life: full ammo and the first weapon. Call `equip` once the character is ready.
 function Weapons.reset()
-	slot = 1
+	carry, slot = table.clone(T.Loadout), 1
+	grenades, grenade = table.clone(T.Grenades.start), T.Grenades.order[1]
+	nextThrow = 0
 	fillAmmo()
+	refreshGrenades()
 	burstLeft, reloadingUntil, nextShot = 0, 0, 0
 	Weapons.setZoom(false)
 end

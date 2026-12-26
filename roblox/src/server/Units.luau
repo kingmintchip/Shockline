@@ -13,7 +13,10 @@ local Remotes = require(script.Parent.Remotes)
 
 export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
 export type UState = {
-	slot: number,
+	slot: number, -- which of the two guns is in hand
+	carry: { string }, -- the two guns, by id
+	grenades: { [string]: number },
+	nextThrow: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
@@ -48,21 +51,48 @@ function Units.isPlayer(u): boolean
 	return typeof(u) == "Instance"
 end
 
-function Units.freshWeapons(): { [string]: WeaponState }
-	local w = {}
-	for _, id in T.Loadout do
-		local d = T.Weapons[id]
-		w[id] = { mag = d.mag, reserve = d.reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+function Units.newWeapon(mag: number, reserve: number): WeaponState
+	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+end
+
+-- What everyone starts a life with.
+function Units.arm(st)
+	st.slot = 1
+	st.carry = table.clone(T.Loadout)
+	st.weapons = {}
+	for _, id in st.carry do
+		st.weapons[id] = Units.newWeapon(T.Weapons[id].mag, T.Weapons[id].reserve)
 	end
-	return w
+	st.grenades = table.clone(T.Grenades.start)
+	st.nextThrow = 0
+end
+
+-- The gun in hand: its definition and its ammo.
+function Units.held(u): (any, WeaponState)
+	local st = state[u]
+	local id = st.carry[st.slot]
+	return T.Weapons[id], st.weapons[id]
+end
+
+-- Puts another gun in hand. A reload that was under way is lost.
+function Units.setSlot(u, slot: number)
+	local st = state[u]
+	local _, old = Units.held(u)
+	old.reloadDone, old.burstLeft = 0, 0
+	st.slot = slot
+	local _, new = Units.held(u)
+	new.burstLeft = 0
+	Units.showGun(u)
 end
 
 -- Starts tracking a unit. It is not alive until Spawns.spawn puts it on the map.
 function Units.add(u)
-	state[u] = {
-		slot = 1, weapons = Units.freshWeapons(), shield = T.maxShield, health = T.maxHealth, lastHit = 0,
+	local st = {
+		shield = T.maxShield, health = T.maxHealth, lastHit = 0,
 		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0,
 	}
+	Units.arm(st)
+	state[u] = st :: any
 end
 
 function Units.remove(u)
@@ -133,9 +163,29 @@ function Units.sendAmmo(u)
 	if not st or not Units.isPlayer(u) then
 		return
 	end
-	local id = T.Loadout[st.slot]
+	local id = st.carry[st.slot]
 	local w = st.weapons[id]
 	Remotes.Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
+end
+
+-- Which guns a player has, which one is up, and all their ammo.
+function Units.sendCarry(u)
+	local st = state[u]
+	if not st or not Units.isPlayer(u) then
+		return
+	end
+	local ammo = {}
+	for id, w in st.weapons do
+		ammo[id] = { mag = w.mag, reserve = w.reserve }
+	end
+	Remotes.Hud:FireClient(u, "carry", st.carry, st.slot, ammo)
+end
+
+function Units.sendGrenades(u)
+	local st = state[u]
+	if st and Units.isPlayer(u) then
+		Remotes.Hud:FireClient(u, "grenades", st.grenades)
+	end
 end
 
 function Units.setVitals(u)
@@ -152,7 +202,7 @@ end
 function Units.showGun(u)
 	local st = state[u]
 	if st and u.Character then
-		u.Character:SetAttribute("Gun", T.Loadout[st.slot])
+		u.Character:SetAttribute("Gun", st.carry[st.slot])
 	end
 end
 

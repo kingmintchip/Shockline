@@ -17,8 +17,16 @@ local Remotes = {
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
 	Melee = remote("Melee"), -- client -> server
+	Pellets = remote("Pellets"), -- client -> server: a Scatter Cannon shot, with every pellet's hit
+	Launch = remote("Launch"), -- client -> server: fired something that flies
+	Throw = remote("Throw"), -- client -> server: a grenade
+	Slash = remote("Slash"), -- client -> server: the Ion Cleaver, and who it locked on to
+	Take = remote("Take"), -- client -> server: swap for this gun
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
-	Act = remote("Act"), -- server -> everyone: a character started a "reload" or "melee"
+	Act = remote("Act"), -- server -> everyone: a character started a "reload", "melee", "slash" or "throw"
+	Projectile = remote("Projectile"), -- server -> everyone: something started flying
+	Boom = remote("Boom"), -- server -> everyone: something burst
+	Push = remote("Push"), -- server -> one client: a blast throws you
 	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }

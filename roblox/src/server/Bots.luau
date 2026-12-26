@@ -30,11 +30,11 @@ local PROFILES = {
 
 local DIFFICULTY = {
 	easy = { perceive = 0.30, react = { 0.8, 1.1 }, surprise = 0.35, aimFreq = 9, aimDamp = 0.48, aimMaxSpeed = 7,
-		tremor = 0.07, fireCone = 0.14, vision = 1.57, headChance = 0.05, lead = 0, spread = 0.025, strafe = 0.25, jumpChance = 0.04 },
+		tremor = 0.07, fireCone = 0.14, vision = 1.57, headChance = 0.05, lead = 0, spread = 0.025, semiDelay = 0.4, grenadeChance = 0.12, swapDelay = { 4, 7 }, strafe = 0.25, jumpChance = 0.04 },
 	normal = { perceive = 0.22, react = { 0.5, 0.7 }, surprise = 0.22, aimFreq = 13, aimDamp = 0.53, aimMaxSpeed = 10,
-		tremor = 0.04, fireCone = 0.105, vision = 1.75, headChance = 0.12, lead = 0.3, spread = 0.012, strafe = 0.5, jumpChance = 0.08 },
+		tremor = 0.04, fireCone = 0.105, vision = 1.75, headChance = 0.12, lead = 0.3, spread = 0.012, semiDelay = 0.2, grenadeChance = 0.25, swapDelay = { 3, 5 }, strafe = 0.5, jumpChance = 0.08 },
 	hard = { perceive = 0.15, react = { 0.3, 0.45 }, surprise = 0.12, aimFreq = 18, aimDamp = 0.62, aimMaxSpeed = 14,
-		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, strafe = 0.7, jumpChance = 0.12 },
+		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
@@ -82,7 +82,8 @@ local function resetBrain(u)
 	m.think, m.tremT, m.tremYaw, m.tremPitch, m.tremYawT, m.tremPitchT = 0, 0, 0, 0, 0, 0
 	m.plan, m.planUntil, m.planDir, m.planStart = "strafe", 0, 1, 0
 	m.frozenUntil, m.lastVel, m.lastPos = 0, Vector3.zero, Vector3.zero
-	m.burstUntil, m.pauseUntil, m.nextSemi = 0, 0, 0
+	m.burstUntil, m.pauseUntil, m.nextShot = 0, 0, 0
+	m.nextSwap, m.nextGrenade = 0, os.clock() + rand(2, 6)
 	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
 	m.lastSeen, m.lastSeenAt = nil, -99
 	m.stuckT, m.lastMovePos = 0, nil
@@ -254,29 +255,74 @@ local function aimSpring(m, wantYaw: number, wantPitch: number, dt: number)
 end
 
 -- ---------------------------------------------------------------- shooting
-local function shoot(u, m, eye: Vector3)
-	local def = ctx.takeShot(u)
-	if not def then
-		local st = ctx.state[u]
-		local w = st and st.weapons[T.Loadout[st.slot]]
-		if w and w.mag <= 0 then
-			ctx.reload(u)
-		end
+-- Pulls the trigger if the gun in hand suits the distance to the target.
+local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
+	local now = os.clock()
+	local def, w = ctx.held(u)
+	if now < m.nextShot then
 		return
 	end
-	local spread = D.spread + def.spread
-	local ang = rng:NextNumber() * math.pi * 2
-	local r = math.sqrt(rng:NextNumber()) * spread
-	local dir = (CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local res = workspace:Raycast(eye, dir * def.range, Hitbox.shotParams(u.Character))
-	local hitPos = if res then res.Position else eye + dir * def.range
-	ctx.shotFx(u, eye + dir * 2, hitPos, def.id)
-	if res then
-		local victim = ctx.unitFromPart(res.Instance)
-		if victim and ctx.isFoe(u, victim) then
-			ctx.damage(victim, u, def.damage, res.Instance.Name == "Head", def.headMult, def.name)
-		end
+	if w.mag <= 0 then
+		ctx.reload(u)
+		return
 	end
+	local aim = aimDir(m)
+	if def.kind == "blade" then
+		if dist <= def.lungeRange then
+			ctx.slash(u, eye, aim)
+		end
+		return
+	elseif def.projectile == "comet" then
+		if dist < 4 * S then
+			return -- nobody fires a Comet at their own feet
+		end
+		-- at the floor under them, as people do, unless the aim is well off
+		local low = (targetFeet + Vector3.new(0, 0.3 * S, 0) - eye).Unit
+		aim = if low:Dot(aim) > 0.97 then low else aim
+	elseif def.projectile == "orb" then
+		aim = (aim + Vector3.new(0, math.clamp(dist / S * 0.008, 0.02, 0.2), 0)).Unit
+	end
+	if ctx.fire(u, eye, aim, D.spread) and def.power then
+		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- the big guns get a human pause between shots
+	end
+end
+
+-- People swap late, and only when the gun in hand is clearly wrong.
+local function chooseGun(u, m, dist: number)
+	local now = os.clock()
+	local st = ctx.state[u]
+	local def, w = ctx.held(u)
+	local slot = 3 - st.slot
+	local other = T.Weapons[st.carry[slot]]
+	local spare = st.weapons[st.carry[slot]]
+	local loaded = spare.mag + spare.reserve > 0
+	local empty = w.mag + w.reserve <= 0
+	if not loaded or (now < m.nextSwap and not empty) then
+		return
+	end
+	m.nextSwap = now + rand(D.swapDelay[1], D.swapDelay[2])
+	local fits = dist >= other.botRange[1] and dist <= other.botRange[2]
+	if empty or (fits and (dist < def.botRange[1] * 0.7 or dist > def.botRange[2] * 1.3)) then
+		ctx.setSlot(u, slot)
+		m.nextShot = now + 0.45
+	end
+end
+
+-- Now and then, at someone a fair way off: lobbed higher the further away they are.
+local function throwGrenade(u, m, eye: Vector3, dist: number)
+	local now = os.clock()
+	if now < m.nextGrenade or dist < 8 * S or dist > 24 * S then
+		return
+	end
+	m.nextGrenade = now + rand(4, 8)
+	if rng:NextNumber() > D.grenadeChance * (0.6 + m.persona.aggression * 0.8) then
+		return
+	end
+	local st = ctx.state[u]
+	local shielded = ctx.state[m.target].shield > 0
+	local kind = if st.grenades.pulse > 0 and (shielded or st.grenades.frag == 0) then "pulse" else "frag"
+	local up = math.clamp(dist / S * 0.012, 0.05, 0.35)
+	ctx.throw(u, kind, eye, CFrame.fromEulerAnglesYXZ(m.pitch + up, m.yaw, 0).LookVector)
 end
 
 -- ---------------------------------------------------------------- moving
@@ -341,7 +387,8 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local pos = root.Position
 	if not m.goal then
 		-- chase the last place an enemy was seen for a few seconds, otherwise wander to a hot spot
-		m.goal = if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else pickGoal(u)
+		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
+		m.goal = if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u)
 		m.path = nil
 	end
 	if not m.path and not m.pathBusy then
@@ -437,10 +484,12 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	toT = if toT.Magnitude > 0.01 then toT.Unit else Vector3.zero
 	local side = Vector3.new(-toT.Z, 0, toT.X)
 	local move = Vector3.zero
-	local lo, hi = 6 * S * P.range, 45 * S * math.min(1, P.range)
+	chooseGun(u, m, dist)
+	local def = ctx.held(u)
+	local lo, hi = def.botRange[1] * P.range, def.botRange[2] * math.min(1, P.range)
 	if m.plan == "strafe" then
 		move += side * m.planDir
-	elseif m.plan == "push" and dist > lo * 1.3 then
+	elseif m.plan == "push" and dist > math.max(lo, 4 * S) * 1.3 then
 		move += toT * 0.8
 	end
 	if dist > hi then
@@ -451,24 +500,31 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
 		m.planDir = -m.planDir -- ran into a wall
 	end
+	local danger = ctx.threat(u, root.Position)
+	if danger then -- a grenade at your feet: get away from it
+		local away = root.Position - danger
+		move = Vector3.new(away.X, 0, away.Z)
+	end
 	moveToward(hum, root, move)
 
 	-- shooting: start once the aim is close, not perfect, so the opening shots often miss
-	if err < D.fireCone and dist < 60 * S and now >= m.pauseUntil then
-		if dist > 10 * S then
+	if err < D.fireCone and dist < math.min(80 * S, def.botRange[2] * 1.4) and now >= m.pauseUntil then
+		local targetFeet = Vector3.new(p.X, p.Y - feet, p.Z)
+		if dist > 10 * S and not def.power then -- tap-fire at range instead of holding the trigger
 			if m.burstUntil == 0 then
 				m.burstUntil = now + rand(0.35, 0.8)
 			end
 			if now < m.burstUntil then
-				shoot(u, m, eye)
+				shoot(u, m, eye, dist, targetFeet)
 			else
 				m.burstUntil, m.pauseUntil = 0, now + rand(0.15, 0.35)
 			end
 		else
-			shoot(u, m, eye)
+			shoot(u, m, eye, dist, targetFeet)
 		end
 	end
-	if dist < T.meleeRange + 0.5 * S then
+	throwGrenade(u, m, eye, dist)
+	if dist < T.meleeRange + 0.5 * S and def.kind ~= "blade" then
 		ctx.melee(u)
 	end
 end

@@ -77,6 +77,7 @@ function Spawns.paint(u, char: Model)
 	end
 	Hitbox.attach(char)
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
+	char:SetAttribute("Team", ti) -- so a client knows who the Ion Cleaver can lock on to (client Weapons.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
@@ -85,8 +86,7 @@ function Spawns.spawn(u)
 	if Match.over or (Units.isPlayer(u) and not u.Parent) or not st then
 		return
 	end
-	st.weapons = Units.freshWeapons()
-	st.slot = 1
+	Units.arm(st)
 	st.shield, st.health = T.maxShield, T.maxHealth
 	st.lastAttacker = nil
 	local old = u.Character
@@ -122,7 +122,8 @@ function Spawns.spawn(u)
 	st.alive = true
 	Units.showGun(u)
 	Units.setVitals(u)
-	Units.sendAmmo(u)
+	Units.sendCarry(u)
+	Units.sendGrenades(u)
 end
 
 -- Everyone at once, for the start of a match.

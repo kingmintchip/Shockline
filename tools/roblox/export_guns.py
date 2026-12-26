@@ -1,4 +1,4 @@
-"""Export the start weapons (VK-3 Carbine, Mag Pistol) with first-person hands for the Roblox version.
+"""Export the guns with first-person hands, the grenades and the Comet round for the Roblox version.
 
 The guns come straight from art/export/godot/weapons/. The Mk2's own glove is one rounded block with no fingers, so the
 hands that hold the guns are built here, in the Mk2's glove, shell and team colours. Writes:
@@ -9,7 +9,7 @@ hands that hold the guns are built here, in the Mk2's glove, shell and team colo
 roblox/src/shared/Weapons/Guns.luau turns the import into ready models from that data.
 Usage: python3 tools/roblox/export_guns.py
 """
-import json, os, struct
+import json, math, os, struct
 import numpy as np
 
 from export_map import paint, read_glb
@@ -25,10 +25,27 @@ MAX_TRIS = 20000  # Roblox's cap per mesh
 # view: where the grip sits from the eye in first person (vmRoot in src/game.js).
 # grip: the gun's grip box in build_carbine.py / build_weapons.py: centre, half width, half depth, lean.
 # trigger: height of the trigger finger on that grip.
+# turn: how the gun is held in first person (degrees: pitch, yaw, roll), if not straight ahead.
+# left: the left hand. "grip" wraps the right hand, "fore" holds a grip under the barrel, "under" cups the barrel from
+#   below (then centre, half height, half width). None leaves the gun one-handed.
 SPEC = {
-    "carbine": {"layout": 0.0, "view": [0.22, -0.22, -0.48], "grip": ((0, -0.07, 0.02), 0.0225, 0.03, -0.25), "trigger": 0.054},
-    "pistol": {"layout": 0.7, "view": [0.22, -0.22, -0.48], "grip": ((0, -0.04, 0.01), 0.0225, 0.0275, -0.25), "trigger": 0.037},
+    "carbine": {"layout": 0.0, "view": [0.22, -0.22, -0.48], "grip": ((0, -0.07, 0.02), 0.0225, 0.03, -0.25), "trigger": 0.054,
+                "left": ("fore", (0, -0.045, -0.4), 0.019, 0.0225, 0.022)},
+    "pistol": {"layout": 0.7, "view": [0.22, -0.22, -0.48], "grip": ((0, -0.04, 0.01), 0.0225, 0.0275, -0.25), "trigger": 0.037,
+               "left": ("grip",)},
+    "rail": {"layout": 1.4, "view": [0.22, -0.22, -0.48], "grip": ((0, -0.07, 0.07), 0.0225, 0.03, -0.25), "trigger": 0.048,
+             "left": ("under", (0, 0.04, -0.35), 0.05, 0.025)},
+    "scatter": {"layout": 2.1, "view": [0.22, -0.22, -0.50], "grip": ((0, -0.06, 0.07), 0.025, 0.03, -0.25), "trigger": 0.040,
+                "left": ("under", (0, -0.05, -0.28), 0.035, 0.045)},
+    "rocket": {"layout": 2.8, "view": [0.30, -0.34, -0.56], "grip": ((0, -0.03, 0.0), 0.025, 0.03, -0.25), "trigger": 0.040,
+               "left": ("fore", (0, -0.02, -0.36), 0.025, 0.03, 0.022)},
+    "orb": {"layout": 3.5, "view": [0.28, -0.34, -0.56], "grip": ((0, -0.10, 0.0), 0.025, 0.03, -0.25), "trigger": 0.045,
+            "left": ("fore", (0, -0.09, -0.27), 0.025, 0.03, 0.022)},
+    "blade": {"layout": 4.2, "view": [0.27, -0.30, -0.42], "turn": [28, 9, -28], "grip": ((0, 0, 0.02), 0.024, 0.024, -math.pi / 2),
+              "trigger": None, "left": None},
 }
+# Things that fly, from the same folder: file, and where they sit in the GLB. No hands, all one piece.
+ITEMS = {"frag": ("grenade_frag", 4.8), "pulse": ("grenade_pulse", 5.1), "comet": ("rocket_round", 5.4)}
 
 
 # ------------------------------------------------------------------ small mesh kit
@@ -69,11 +86,15 @@ def rbox(size, r, seg=1):
     return np.array(P), np.array(N), np.array(I)
 
 
+# A hand on its back: what was the grip's up is forward, and the palm faces up.
+UNDER = np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]], float) @ rot_x(-math.pi / 2)
+
+
 class Hand:
     """One glove and forearm, collected per material in gun space (-Z forward, +X right)."""
 
     def __init__(self, centre, lean, left):
-        self.centre, self.R = np.array(centre, float), rot_x(lean)
+        self.centre, self.R = np.array(centre, float), rot_x(lean) if np.isscalar(lean) else lean
         self.flip = np.array([-1.0 if left else 1.0, 1, 1])  # built as a right hand, mirrored for the left
         self.mesh = {}
 
@@ -116,13 +137,24 @@ def fist(hand, hx, hz, top, trigger=None, fingers=3):
 
 def hands(gun):
     centre, hx, hz, lean = SPEC[gun]["grip"]
+    trigger, spec = SPEC[gun]["trigger"], SPEC[gun]["left"]
     right = Hand(centre, lean, False)
-    fist(right, hx, hz, SPEC[gun]["trigger"] - 0.0285, SPEC[gun]["trigger"])
-    right.arm((hx - 0.004, -0.004, hz + 0.03), (0.16, -0.42, 0.9))
-    if gun == "carbine":  # on the foregrip
-        left = Hand((0, -0.045, -0.4), 0.15, True)
-        fist(left, 0.019, 0.0225, 0.022, fingers=4)
-        left.arm((0.026, -0.018, 0.05), (0.42, -0.62, 0.66))
+    if trigger is None:  # a hilt: all four fingers round it
+        fist(right, hx, hz, 0.036, fingers=4)
+        right.arm((hx + 0.012, -0.066, 0.006), (0.30, -0.62, 0.72))
+    else:
+        fist(right, hx, hz, trigger - 0.0285, trigger)
+        right.arm((hx - 0.004, -0.004, hz + 0.03), (0.16, -0.42, 0.9))
+    if not spec:
+        return {"HandR": right.mesh}
+    if spec[0] == "fore":
+        left = Hand(spec[1], 0.15, True)
+        fist(left, spec[2], spec[3], spec[4], fingers=4)
+        left.arm((spec[2] + 0.007, -0.018, spec[3] + 0.0275), (0.42, -0.62, 0.66))
+    elif spec[0] == "under":  # palm up below the barrel, fingers up the far side
+        left = Hand(spec[1], UNDER, True)
+        fist(left, spec[2], spec[3], 0.043, fingers=4)
+        left.arm((spec[2] + 0.02, -0.04, spec[3] + 0.02), (0.42, -0.62, 0.66))
     else:  # wrapped over the right hand, low enough to clear the ring magazine
         left = Hand(centre, lean, True)
         fist(left, hx + 0.026, hz + 0.024, -0.012)
@@ -131,14 +163,14 @@ def hands(gun):
 
 
 # ------------------------------------------------------------------ export
-def gun_pieces(gun):
+def gun_pieces(file):
     """The gun's own meshes and sockets, turned to face -Z with the grip at the origin."""
-    j, binc = read_glb(os.path.join(GUNS, f"{gun}.glb"))
+    j, binc = read_glb(os.path.join(GUNS, f"{file}.glb"))
     W = worlds(j)
     pieces, points = {}, {}
     for n, M in zip(j["nodes"], W):
         if n["name"].startswith("Socket_"):
-            points[n["name"][7:]] = M[:3, 3] @ TURN.T
+            points[n["name"][7:].split(".")[0]] = M[:3, 3] @ TURN.T
         if "mesh" not in n:
             continue
         piece = n["name"].split("_")[1] if "_" in n["name"] else "Body"
@@ -175,7 +207,7 @@ def main():
                 merged[piece, material(body_mats[mat])] = (
                     np.vstack([p[0] for p in parts]), np.vstack([p[1] for p in parts]),
                     np.vstack([p[2] + b for p, b in zip(parts, base)]))
-        if "SupportHand" not in points:
+        if "SupportHand" not in points and spec["left"]:
             points["SupportHand"] = np.array(spec["grip"][0], float)
         placed, tris = [], 0
         for (piece, mat), (P, N, I) in sorted(merged.items()):
@@ -184,8 +216,17 @@ def main():
             out.mesh(name, P + [spec["layout"], 0, 0], N, I, index[mat])
             placed.append((name, piece, mat, (P.min(0) + P.max(0)) / 2))
             tris += len(I)
-        rig[gun] = (placed, points)
+        rig[gun] = (placed, points, spec)
         print(f"{gun}: {len(placed)} pieces, {tris} triangles")
+    for item, (file, layout) in ITEMS.items():
+        gmats, pieces, _ = gun_pieces(file)
+        placed = []
+        for (_, m), (P, N, I) in sorted(pieces.items()):
+            mat = material(gmats[m])
+            name = f"{item}__Body__{mat}"
+            out.mesh(name, P + [layout, 0, 0], N, I, index[mat])
+            placed.append((name, "Body", mat, (P.min(0) + P.max(0)) / 2))
+        rig[item] = (placed, {}, {"layout": layout, "view": [0, 0, 0]})
 
     gj = {"asset": {"version": "2.0", "generator": "Shockline export_guns.py"}, "scene": 0,
           "scenes": [{"name": "shockline_guns", "nodes": list(range(len(out.nodes)))}],
@@ -201,18 +242,22 @@ def main():
     L = ["-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.",
          "-- Metres in each gun's own space: grip at the origin, -Z out of the barrel, +X right, +Y up.",
          "-- layout: how far to the side the gun sits in shockline_guns.glb. view: the grip's place from the eye in first person.",
+         "-- turn: how it is held in first person, degrees of pitch, yaw and roll. frag, pulse and comet are thrown or fired.",
          "-- pieces: centre of each imported mesh. points: Muzzle, Sight, SupportHand, MagWell, EjectPort.",
          "return {", "\tguns = {"]
-    for gun, (placed, points) in rig.items():
-        L += [f"\t\t{gun} = {{", f"\t\t\tlayout = {SPEC[gun]['layout']},", f"\t\t\tview = {vec(SPEC[gun]['view'])},", "\t\t\tpoints = {"]
+    for gun, (placed, points, spec) in rig.items():
+        L += [f"\t\t{gun} = {{", f"\t\t\tlayout = {spec['layout']},", f"\t\t\tview = {vec(spec['view'])},"]
+        L += [f"\t\t\tturn = {vec(spec['turn'])},"] if "turn" in spec else []
+        L += ["\t\t\tpoints = {"]
         L += [f"\t\t\t\t{k} = {vec(points[k])}," for k in sorted(points)]
         L += ["\t\t\t},", "\t\t\tpieces = {"]
         L += [f"\t\t\t\t{{ name = \"{n}\", piece = \"{p}\", mat = \"{m}\", center = {vec(c)} }}," for n, p, m, c in placed]
         L += ["\t\t\t},", "\t\t},"]
-    L += ["\t},", "\t-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.", "\tpaints = {"]
+    L += ["\t},", "\t-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: see-through.", "\tpaints = {"]
     for m in mats:
         p = paint(m)
-        L.append(f"\t\t{m['name'][2:]} = {{ color = {{{', '.join(map(str, p['color']))}}}, neon = {str(p['neon']).lower()}, metal = {str(p['metal']).lower()} }},")
+        L.append(f"\t\t{m['name'][2:]} = {{ color = {{{', '.join(map(str, p['color']))}}}, neon = {str(p['neon']).lower()}, metal = {str(p['metal']).lower()}"
+                 + (f", alpha = {p['alpha']}" if "alpha" in p else "") + " },")
     L += ["\t},", "\tteam = \"Team\", -- the material that takes the player's colour", "}"]
     os.makedirs(os.path.dirname(OUT_RIG), exist_ok=True)
     with open(OUT_RIG, "w") as f:
