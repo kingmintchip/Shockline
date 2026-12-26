@@ -5,6 +5,7 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
+- `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_guns.glb` - the real Carbine and Pistol with first-person hands, in one import (33 meshes, about
   15,900 triangles). Not wired in yet: the game still shows block guns.
@@ -28,6 +29,10 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 Without the imports the game still runs: you see the blue collision boxes instead of the map, and players keep their
 own avatars.
 
+### Playing another map
+Import that map's `assets/<map>_visual.glb` the same way, remove the other map's look from Workspace, and set the `Map`
+attribute (text) on `ServerScriptService.Shockline.Main` to its name, such as `starlite`. The default is `confetti`.
+
 ## Rules carried over
 - Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
 - 70 shield (recharges 4.5 s after a hit) plus 45 health (health packs only). Unshielded headshots x3.3.
@@ -36,6 +41,12 @@ own avatars.
   and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
   in the command bar shows them.
 - Set the `TeamMode` attribute on `ServerScriptService.Shockline.Main` to true for Team Slayer (Ember vs Tide).
+
+## Check a map
+`python3 tools/roblox/check_map.py starlite` (needs [lune](https://github.com/lune-org/lune) and numpy) builds the map
+with the real `MapBuilder` outside Studio. It fails on spots a player can enter but not leave, blocked spawns, pickups
+out of reach, broken jump pads, an import left turned the wrong way, or a look too heavy for phones. Run it before
+importing a map.
 
 ## Regenerate
 `python3 tools/roblox/export_map.py confetti` and `python3 tools/roblox/export_spaceman.py` rebuild the assets and the

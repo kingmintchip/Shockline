@@ -16,12 +16,25 @@ RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as R
 LOOKS = {
     "confetti": {"sky": 0xfff4fa, "ground": 0xe8d4e0, "sun": 0xfff6ea, "fog": [0xf2ecfa, 70, 190],
                  "skyGrad": [0x6cc4f0, 0xbfe4f8, 0xfbdcec]},
+    "starlite": {"sky": 0xffb48a, "ground": 0x4a3058, "sun": 0xffa070, "fog": [0x6a3a6e, 55, 170],
+                 "skyGrad": [0x1c1840, 0x7a3a78, 0xf2a65a]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
 # lighting, atmosphere, grade and bloom hold Roblox property values (a colour is [r, g, b], 0 to 255). backdrop is a
 # colour for an unlit shell that hides the sky. lights are lamps: pos and range in metres.
 LIGHTING = {
+    # Late dusk: a low warm sun, and a thick magenta haze in place of the browser's painted sky. GUESS: tune in Studio.
+    # Lamps are the browser's three: ember and tide glow over the motel wings, pink under the rocket.
+    "starlite": {
+        "lighting": {"ClockTime": 16.2, "Brightness": 2.2, "ExposureCompensation": 0, "Ambient": [90, 63, 102],
+                     "OutdoorAmbient": [138, 95, 134], "ColorShift_Top": [120, 70, 45]},
+        "atmosphere": {"Density": 0.3, "Haze": 2, "Glare": 0.3, "Color": [168, 88, 143], "Decay": [58, 36, 88]},
+        "grade": {"Saturation": 0.2, "TintColor": [255, 238, 244]},
+        "bloom": {"Intensity": 0.5, "Size": 24, "Threshold": 1.6},
+        "lights": [{"pos": [-23, 6.4, 0], "range": 16, "color": [255, 122, 61], "brightness": 1.5},
+                   {"pos": [23, 6.4, 0], "range": 16, "color": [43, 179, 177], "brightness": 1.5},
+                   {"pos": [0, 6.4, 0], "range": 16, "color": [242, 123, 165], "brightness": 1.5}]},
 }
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js (metres, seconds, dir is x, z).
