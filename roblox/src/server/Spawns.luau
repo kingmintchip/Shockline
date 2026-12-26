@@ -1,10 +1,12 @@
 -- Spawning: where a unit comes in, and setting up its character.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterPlayer = game:GetService("StarterPlayer")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Armor = require(Shared.Characters.Armor)
+local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
@@ -44,18 +46,13 @@ local function pickSpawn(u): Vector3
 end
 
 local function makeBotCharacter(u): Model?
-	local sc = StarterPlayer:FindFirstChild("StarterCharacter")
-	local char: Model
-	if sc then
-		char = sc:Clone()
-	else
-		char = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
-	end
+	local char = Spaceman.new()
+		or Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
 	char.Name = u.DisplayName
 	return char
 end
 
--- Sets a new character's movement and stands it at `pos`, looking toward `look`.
+-- Sets a new character's movement and stands it at `pos`, looking toward `look`. Paint it first: armor changes its height.
 function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	local hum = char:WaitForChild("Humanoid") :: Humanoid
 	hum.WalkSpeed = T.walkSpeed
@@ -63,16 +60,24 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	hum.JumpPower = T.jumpVel
 	hum.MaxHealth = 100
 	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
+	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
 	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
 end
 
--- How a unit is dressed: the colour of its trim.
+-- Colours, armor, hitbox. Bots are Mk2 robots; players wear armor over their own avatar.
 function Spawns.paint(u, char: Model)
 	local ti = Units.teamIndex(u)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	local color = if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1]
+	if char:FindFirstChild("Skin") then
+		Spaceman.paint(char, color)
+	else
+		Armor.dress(char, color)
+	end
+	Hitbox.attach(char)
+	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
+	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
 function Spawns.spawn(u)
@@ -103,6 +108,8 @@ function Spawns.spawn(u)
 	if not char then
 		return
 	end
+	char:WaitForChild("Humanoid")
+	Spawns.paint(u, char)
 	local pos = pickSpawn(u)
 	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then
@@ -113,7 +120,7 @@ function Spawns.spawn(u)
 	end
 	Units.byChar[char] = u
 	st.alive = true
-	Spawns.paint(u, char)
+	Units.showGun(u)
 	Units.setVitals(u)
 	Units.sendAmmo(u)
 end

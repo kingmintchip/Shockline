@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
 local S = T.S
 
 local Bots = {}
@@ -266,12 +267,9 @@ local function shoot(u, m, eye: Vector3)
 	local ang = rng:NextNumber() * math.pi * 2
 	local r = math.sqrt(rng:NextNumber()) * spread
 	local dir = (CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { u.Character }
-	local res = workspace:Raycast(eye, dir * def.range, params)
+	local res = workspace:Raycast(eye, dir * def.range, Hitbox.shotParams(u.Character))
 	local hitPos = if res then res.Position else eye + dir * def.range
-	ctx.shotFx(eye + dir * 2, hitPos, def.id)
+	ctx.shotFx(u, eye + dir * 2, hitPos, def.id)
 	if res then
 		local victim = ctx.unitFromPart(res.Instance)
 		if victim and ctx.isFoe(u, victim) then
@@ -414,7 +412,8 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	end
 	local tst = ctx.state[t]
 	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
-	aim += Vector3.new(0, if m.aimHead and tst and tst.shield <= 0 then 1.1 * S else 0.35 * S, 0)
+	local feet = Hitbox.rootHeight(t.Character) -- positions are the root part's, and its height varies between avatars
+	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.HEAD else Hitbox.CHEST) - feet, 0)
 	local off = aim - eye
 	local hd = Vector2.new(off.X, off.Z).Magnitude
 	local dist = off.Magnitude
@@ -511,7 +510,10 @@ local function step(u, m, dt: number)
 	else
 		roam(u, m, hum, root, dt)
 	end
-	-- face the aim direction (the body turns with the yaw; the head pitch is not shown)
+	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
+	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
+		char:SetAttribute("Pitch", m.pitch)
+	end
 	root.CFrame = CFrame.new(root.Position) * CFrame.fromEulerAnglesYXZ(0, m.yaw, 0)
 	playAnim(m, hum)
 end

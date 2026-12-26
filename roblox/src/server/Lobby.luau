@@ -97,8 +97,9 @@ function Lobby.send(p: Player)
 		return -- left, or the match started while the character loaded
 	end
 	local spot = Vector3.new((math.random() - 0.5) * HALF_X, 0, (math.random() * 0.5 + 0.1) * HALF_Z)
-	Spawns.place(char, CENTER + spot, CENTER - Vector3.new(0, 0, HALF_Z)) -- facing the scores
+	char:WaitForChild("Humanoid")
 	Spawns.paint(p, char)
+	Spawns.place(char, CENTER + spot, CENTER - Vector3.new(0, 0, HALF_Z)) -- facing the scores
 end
 
 -- The match is over and the scores have been seen: players to the lobby, bots off the map.
