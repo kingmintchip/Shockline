@@ -164,7 +164,15 @@ function MapBuilder.fitVisual(map, model: Model)
 	end
 end
 
+-- Lays a map's own values over an instance's properties. {r, g, b} is a colour.
+local function override(inst: Instance, props)
+	for k, v in props or {} do
+		(inst :: any)[k] = if type(v) == "table" then Color3.fromRGB(v[1], v[2], v[3]) else v
+	end
+end
+
 function MapBuilder.applyLighting(map)
+	-- The defaults here are Confetti's; a map changes them with its `lighting` table (LIGHTING in export_map.py).
 	-- Tuned by eye in Studio against the browser build: Roblox's defaults wash Confetti's whites out.
 	local look = map.look or {}
 	workspace.Gravity = T.gravity
@@ -196,6 +204,51 @@ function MapBuilder.applyLighting(map)
 	bloom.Size = 18
 	bloom.Threshold = 2.2
 	bloom.Parent = Lighting
+	local own = map.lighting or {}
+	override(Lighting, own.lighting)
+	override(atmo, own.atmosphere)
+	override(cc, own.grade)
+	override(bloom, own.bloom)
+end
+
+-- An unlit box round the whole map in one colour, for maps with no sky. Neon ignores the lighting.
+local function addBackdrop(parent: Instance, color: { number })
+	local half, t = 160, 4 -- studs from the middle; far enough that fog and walls hide the corners
+	for _, side in { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis } do
+		local p = Instance.new("Part")
+		p.Name = "Backdrop"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(color[1], color[2], color[3])
+		p.Size = Vector3.one * 2 * half - side:Abs() * (2 * half - t)
+		p.Position = side * half
+		p.Parent = parent
+	end
+end
+
+local function addLights(parent: Instance, lights)
+	for _, l in lights do
+		local p = Instance.new("Part")
+		p.Name = "Lamp"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Transparency = 1
+		p.Size = Vector3.one
+		p.Position = v3(l.pos)
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(l.color[1], l.color[2], l.color[3])
+		light.Brightness = l.brightness
+		light.Range = math.min(l.range * S, 60) -- Roblox's limit
+		light.Shadows = false -- too slow for phones
+		light.Parent = p
+		p.Parent = parent
+	end
 end
 
 -- Builds everything. Returns the Map folder: Map/Collision, Map/Spawns (Ember, Tide, Any), Map/Pads, Map/Health.
@@ -233,8 +286,19 @@ function MapBuilder.build(map): Folder
 		if m.push then
 			a:SetAttribute("Push", Vector3.new(m.push[1], 0, m.push[2]))
 		end
+		if m.rise then
+			a:SetAttribute("Rise", m.rise * S)
+		end
 		a.Parent = markers
 	end
+	local dressing = Instance.new("Folder")
+	dressing.Name = "Dressing"
+	dressing.Parent = root
+	local own = map.lighting or {}
+	if own.backdrop then
+		addBackdrop(dressing, own.backdrop)
+	end
+	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 
 	local visual = MapBuilder.findVisual(map)

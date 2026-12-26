@@ -7,7 +7,7 @@ Writes two things from art/export/:
 The Roblox scripts build invisible collision parts from the slabs, so the imported meshes are only for looks.
 Usage: python3 tools/roblox/export_map.py confetti
 """
-import json, struct, sys, os, re
+import io, json, struct, sys, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as RAILING in src/config.js
@@ -16,6 +16,16 @@ RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as R
 LOOKS = {
     "confetti": {"sky": 0xfff4fa, "ground": 0xe8d4e0, "sun": 0xfff6ea, "fog": [0xf2ecfa, 70, 190],
                  "skyGrad": [0x6cc4f0, 0xbfe4f8, 0xfbdcec]},
+}
+
+# Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
+# lighting, atmosphere, grade and bloom hold Roblox property values (a colour is [r, g, b], 0 to 255). backdrop is a
+# colour for an unlit shell that hides the sky. lights are lamps: pos and range in metres.
+LIGHTING = {
+}
+
+# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js (metres, seconds, dir is x, z).
+LANES = {
 }
 
 
@@ -73,6 +83,29 @@ def paint(mat):
     return {"color": [srgb(c) for c in col], "neon": glow, "metal": pbr.get("metallicFactor", 0) > 0.5}
 
 
+def bake_glow(j, binchunk):
+    """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
+    for mat in j["materials"]:
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "emissiveTexture" not in mat or "baseColorTexture" not in pbr:
+            continue
+        from PIL import Image, ImageChops  # only needed for maps with glow textures
+        pics = []
+        for t in (pbr["baseColorTexture"], mat["emissiveTexture"]):
+            bv = j["bufferViews"][j["images"][j["textures"][t["index"]]["source"]]["bufferView"]]
+            at = bv.get("byteOffset", 0)
+            pics.append(Image.open(io.BytesIO(binchunk[at:at + bv["byteLength"]])).convert("RGB"))
+        out = io.BytesIO()
+        ImageChops.lighter(pics[0], pics[1].resize(pics[0].size)).save(out, "JPEG", quality=90)
+        binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
+        img = j["images"][j["textures"][pbr["baseColorTexture"]["index"]]["source"]]
+        j["bufferViews"].append({"buffer": 0, "byteOffset": len(binchunk), "byteLength": len(out.getvalue())})
+        img["bufferView"], img["mimeType"] = len(j["bufferViews"]) - 1, "image/jpeg"
+        binchunk += out.getvalue()
+    j["buffers"][0]["byteLength"] = len(binchunk)
+    return binchunk
+
+
 def lua(v, ind=""):
     if v is None:
         return "nil"
@@ -107,6 +140,7 @@ def main(name):
         n.pop("children", None)
     j["scenes"] = [{"name": f"{name}_visual", "nodes": list(range(len(keep)))}]
     j["scene"] = 0
+    binchunk = bake_glow(j, binchunk)
     out_glb = os.path.join(ROOT, "roblox/assets", f"{name}_visual.glb")
     write_glb(out_glb, j, binchunk)
     lo, hi = bounds(j)
@@ -116,6 +150,9 @@ def main(name):
         role = "rail" if RAILING.search(c["part"]) else "solid"
         cols.append([c["x0"], c["z0"], c["x1"], c["z1"], c["b"]] + c["tops"] + [role])
     markers = [{"kind": m["kind"], "sub": m["sub"], "pos": [m["x"], m["y"], m["z"]], "push": m.get("push")} for m in level["markers"]]
+    for m, src in zip(markers, level["markers"]):
+        if src.get("rise"):
+            m["rise"] = src["rise"]  # a jump pad that throws higher than usual: how far up its platform is
     zones = [{"name": z["name"], "min": z["min"], "max": z["max"]} for z in level.get("zones") or []]
     look = LOOKS.get(name, {})
 
@@ -131,13 +168,18 @@ def main(name):
             paints[m["name"] + (str(k + 1) if k else "")] = paint(mat)
 
     # Probes: where a few off-centre pieces should end up, so the scripts can undo the importer's turn of the model.
+    # Pieces off both axes are best; a map that looks the same turned 180 degrees may only have some off one axis.
     probes = []
-    for m in j["meshes"]:
-        for k, prim in enumerate(m["primitives"]):
-            a = j["accessors"][prim["attributes"]["POSITION"]]
-            c = [(a["min"][i] + a["max"][i]) / 2 for i in range(3)]
-            if abs(c[0]) > 3 and abs(c[2]) > 3 and len(probes) < 3:
-                probes.append({"name": m["name"] + (str(k + 1) if k else ""), "center": [round(v, 3) for v in c]})
+    for far in (lambda c: abs(c[0]) > 3 and abs(c[2]) > 3, lambda c: abs(c[0]) > 3 or abs(c[2]) > 3):
+        if probes:
+            break
+        for m in j["meshes"]:
+            for k, prim in enumerate(m["primitives"]):
+                a = j["accessors"][prim["attributes"]["POSITION"]]
+                c = [(a["min"][i] + a["max"][i]) / 2 for i in range(3)]
+                if far(c) and len(probes) < 3:
+                    probes.append({"name": m["name"] + (str(k + 1) if k else ""), "center": [round(v, 3) for v in c]})
+    assert probes, "no off-centre piece to tell which way round the import is"
 
     title = level.get("title") or name.title()
     L = []
@@ -150,6 +192,10 @@ def main(name):
     L.append(f"\t-- bounding box of {name}_visual.glb, used to fit the imported model onto the collision")
     L.append(f"\tvisualMin = {lua([round(x, 4) for x in lo])}, visualMax = {lua([round(x, 4) for x in hi])},")
     L.append(f"\tlook = {lua(look)},")
+    if name in LIGHTING:
+        L.append(f"\tlighting = {lua(LIGHTING[name])},")
+    if name in LANES:
+        L.append(f"\tlanes = {lua(LANES[name])},")
     L.append(f"\tprobes = {lua(probes)},")
     L.append(f"\tzones = {lua(zones)},")
     L.append("\t-- colours for the untextured pieces of the imported look (the importer drops them)")
