@@ -1,16 +1,36 @@
--- The gun you see in your hands. A placeholder block gun, or an imported one (ReplicatedStorage.ShocklineModels.<id>).
+-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
+-- shared/Weapons/Guns.luau), or a plain block gun if the guns weren't imported.
 -- Recoil only moves this model, never your aim (a standing Shockline rule).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Guns = require(Shared.Weapons.Guns)
+local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
 
+-- The block gun is placed by its middle and the real guns by their grip (their View attribute).
+local BLOCK_VIEW = Vector3.new(0.26, -0.27, -0.8) * S
+local BLOCK_MUZZLE = Vector3.new(0, 0.05, -0.3) * S
+
+local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local ViewModel = {}
 
 local gun: Model? = nil
+local gunId = ""
+local parts: { BasePart } = {} -- every part of the gun, where it rests on the gun, and the piece it belongs to
+local rests: { CFrame } = {}
+local pieces: { string } = {}
+local place = CFrame.new(BLOCK_VIEW) -- the gun from the camera, this frame
 local kick = 0 -- decays every frame
+local raise = 0 -- 1 just after a swap, 0 once the gun is up
+local reloadStart, reloadTime = 0, 0
+local meleeStart = -math.huge
+local shownColor: Color3? = nil -- what the sleeve bands are painted
+local shownHidden: boolean? = nil
 
 local function makeGun(id: string): Model
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
@@ -53,11 +73,27 @@ function ViewModel.equip(id: string)
 	if gun then
 		gun:Destroy()
 	end
-	gun = makeGun(id)
+	local new = makeGun(id)
+	gun, gunId = new, id
+	parts, rests, pieces = {}, {}, {}
+	local root = (new.PrimaryPart :: BasePart).CFrame
+	for _, p in new:GetDescendants() do
+		if p:IsA("BasePart") then
+			table.insert(parts, p)
+			table.insert(rests, root:ToObjectSpace(p.CFrame))
+			table.insert(pieces, p:GetAttribute("Piece") or "")
+		end
+	end
+	raise = 1
+	reloadTime = 0
+	shownColor, shownHidden = nil, nil
 end
 
+-- Where shots leave the barrel, in the world.
 function ViewModel.muzzle(): Vector3
-	return (camera.CFrame * CFrame.new(0.26 * S, -0.22 * S, -1.1 * S)).Position
+	local root = gun and gun.PrimaryPart
+	local at = root and root:FindFirstChild("Muzzle")
+	return camera.CFrame * place * (if at and at:IsA("Attachment") then at.Position else BLOCK_MUZZLE)
 end
 
 -- Kick from a shot. Shots in a row add up, to a limit.
@@ -65,26 +101,73 @@ function ViewModel.recoil(amount: number)
 	kick = math.min(kick + amount * 0.04, 0.25)
 end
 
-function ViewModel.punch()
-	kick = 0.3
+-- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
+function ViewModel.melee()
+	local now = os.clock()
+	if now - meleeStart >= T.meleeCooldown then
+		meleeStart = now
+	end
 end
 
--- Every frame: sits low right (centred when zoomed), kicks back on each shot, sways a little when walking.
+-- Swaps the magazine by hand for as long as the reload takes. A swap cancels it.
+function ViewModel.reload(seconds: number)
+	reloadStart, reloadTime = os.clock(), seconds
+end
+
+-- Every frame: sits low right, kicks back on each shot, plays reloads and melee, comes up after a swap, sways a little
+-- when walking. Hidden while zoomed, as in the browser game, so it never covers the target.
 function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean, zoomed: boolean)
-	if not gun or not gun.PrimaryPart then
+	if not gun then
 		return
 	end
 	kick = math.max(0, kick - dt * 1.2)
-	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 * S else 0
-	local place = CFrame.new(0.26 * S, -0.27 * S + bob, -0.8 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
-	if zoomed then
-		place = CFrame.new(0, -0.16 * S, -0.75 * S + kick * S)
-	end
-	gun:PivotTo(camera.CFrame * place)
-	for _, p in gun:GetDescendants() do
-		if p:IsA("BasePart") then
-			p.LocalTransparencyModifier = if alive then 0 else 1
+	raise = math.max(0, raise - dt * 4)
+	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 else 0
+	local view = gun:GetAttribute("View") or BLOCK_VIEW
+	place = CFrame.new(view + Vector3.new(0, bob - raise * 0.3, kick) * S) * CFrame.Angles(kick * 0.6, 0, 0)
+
+	local moved: GunAnim.Pose = {} -- how far each piece is from its rest
+	local function play(pose: GunAnim.Pose)
+		for name, cf in pose do
+			if name == "Gun" then
+				place *= cf
+			else
+				moved[name] = cf * (moved[name] or CFrame.identity)
+			end
 		end
+	end
+	local strike = (now - meleeStart) / GunAnim.meleeTime
+	if strike < 1 then
+		play(GunAnim.melee(gunId, strike))
+	end
+	if reloadTime > 0 then
+		local t = (now - reloadStart) / reloadTime
+		if t < 1 then
+			play(GunAnim.reload(gunId, t))
+		else
+			reloadTime = 0
+		end
+	end
+	local root = camera.CFrame * place
+	local to = table.create(#parts)
+	for i, rest in rests do
+		local off = moved[pieces[i]]
+		to[i] = root * (if off then off * rest else rest)
+	end
+	workspace:BulkMoveTo(parts, to, Enum.BulkMoveMode.FireCFrameChanged)
+
+	local hidden = zoomed or not alive
+	if hidden ~= shownHidden then
+		shownHidden = hidden
+		for _, p in parts do
+			p.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+	local char = player.Character
+	local color = char and char:GetAttribute("Color")
+	if color and color ~= shownColor then
+		shownColor = color
+		Guns.paintTeam(gun, color)
 	end
 end
 

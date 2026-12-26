@@ -3,6 +3,8 @@
 --   Weapons    ammo, firing, reload, swap, melee, zoom
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
+--   GunAnim    its reload and melee moves
+--   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
 --   Tracers    shot lines
 --   Hud        everything drawn on screen
 local Players = game:GetService("Players")
@@ -12,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
+local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
@@ -41,6 +44,23 @@ RunService.RenderStepped:Connect(function(dt)
 	Input.step()
 end)
 
+RunService.PreSimulation:Connect(function(dt)
+	HeldGuns.step(dt, os.clock())
+end)
+
+-- Tell the others how far up or down we look, ten times a second when it changes.
+task.spawn(function()
+	local sent = 0
+	while true do
+		task.wait(0.1)
+		local pitch = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -1, 1))
+		if math.abs(pitch - sent) > 0.02 then
+			sent = pitch
+			Remotes.Look:FireServer(pitch)
+		end
+	end
+end)
+
 -- ---------------------------------------------------------------- messages from the server
 Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
 	if kind == "ammo" then
@@ -56,12 +76,14 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
 	end
 end)
 
-Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Player, from: Vector3, to: Vector3, id: string)
-	if shooter ~= player then
+Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: Vector3, id: string)
+	if shooter == nil or shooter ~= player.Character then
 		local d = T.Weapons[id]
-		Tracers.show(from, to, if d then d.tracer else Color3.new(1, 1, 1))
+		Tracers.show(HeldGuns.fire(shooter) or from, to, if d then d.tracer else Color3.new(1, 1, 1))
 	end
 end)
+
+Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
 
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
