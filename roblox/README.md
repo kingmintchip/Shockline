@@ -22,7 +22,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
+  (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -121,6 +122,17 @@ next match.
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
 
+## Saved data
+Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, with room
+for levels (`xp`), currency, owned items and what is equipped. `src/server/Profile.luau` explains the rules at the top.
+- Read or change it with `Profile.get(player)`. It is nil until the data has loaded, so don't sell or grant anything then.
+  To confirm a purchase, change the data and wait for `Profile.save(player)` to return true.
+- To add a field, give it a starting value in `START`. Older saves get it when they load.
+- Players get the attributes `NewPlayer` (never finished a match before this visit) and `MatchesPlayed` once loaded.
+- To save while testing in Studio, publish the place and turn on Studio's access to API services in its security settings.
+  Studio uses its own store, `PlayersStudio`, so tests can't touch real players. Without access you play with a blank record.
+- `lune run tools/roblox/test_profile.luau` tests it against a pretend data store: quick rejoins, crashes, outages, shutdowns.
+
 ## Controls
 Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
 Roblox's Input Action System.
@@ -172,7 +184,8 @@ Players keep their own Roblox avatar and wear Shockline armor over it. Bots are 
 - `client/HeldGuns.luau` and `Characters/GunPose.luau` put the gun in everyone else's hands and pose the arms: aiming,
   reloading, striking. There are no animation assets to upload.
 - The collar and shoulder lights turn red when a shield breaks, and the backpack's three lights show how much is left.
-- In Studio, set Avatar Settings > Movement > Collision to Single Collider, so wide avatars fit through the same gaps.
+- `server/Spawns.luau` gives every player's avatar the same collision box (Roblox's Single Collider), so wide avatars fit
+  through the same gaps. It replaces Studio's Avatar Settings, so nothing needs setting there.
 
 ## Check a map
 `python3 tools/roblox/check_map.py starlite` (needs [lune](https://github.com/lune-org/lune) and numpy) builds the map
