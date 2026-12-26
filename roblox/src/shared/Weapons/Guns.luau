@@ -31,11 +31,12 @@ function Guns.findImport(): Instance?
 	return nil
 end
 
-type Match = { part: BasePart, want: Vector3 }
+export type Match = { part: BasePart, want: Vector3 }
 
 -- The importer picks its own scale and may turn the model about the vertical axis. Compares where the pieces are with
--- where they belong, and returns the scale and quarter turn that undo it.
-local function solve(matches: { Match }): (number, CFrame, number)
+-- where they belong, and returns the scale and quarter turn that undo it, and how far off the pieces still are.
+-- Characters/Armor.luau uses it too.
+function Guns.solveImport(matches: { Match }): (number, CFrame, number)
 	local midHave, midWant = Vector3.zero, Vector3.zero
 	for _, m in matches do
 		midHave += m.part.CFrame.Position / #matches
@@ -86,7 +87,7 @@ function Guns.build(import: Instance): { [string]: Model }?
 			table.insert(matches, { part = part, want = v3(pc.center) + Vector3.new(g.layout * S, 0, 0) })
 		end
 	end
-	local scale, turn, err = solve(matches)
+	local scale, turn, err = Guns.solveImport(matches)
 	if err > 0.01 * S then
 		warn(`[Shockline] shockline_guns doesn't match GunRig.luau (off by {err / S} m). Run export_guns.py and import again.`)
 		return nil

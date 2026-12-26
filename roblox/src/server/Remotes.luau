@@ -17,7 +17,9 @@ local Remotes = {
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
 	Melee = remote("Melee"), -- client -> server
-	ShotFx = remote("ShotFx", true), -- server -> everyone: tracer from a muzzle
+	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
+	Act = remote("Act"), -- server -> everyone: a character started a "reload" or "melee"
+	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }
 folder.Parent = Shared

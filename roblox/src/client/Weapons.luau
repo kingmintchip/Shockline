@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
 local Tracers = require(script.Parent.Tracers)
@@ -60,10 +61,7 @@ local function shoot()
 	local ang = math.random() * math.pi * 2
 	local r = math.sqrt(math.random()) * d.spread
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { char, camera }
-	local res = workspace:Raycast(cf.Position, dir * d.range, params)
+	local res = workspace:Raycast(cf.Position, dir * d.range, Hitbox.shotParams(char))
 	local hitPos = if res then res.Position else cf.Position + dir * d.range
 	Remotes.Fire:FireServer(cf.Position, dir, res and res.Instance, hitPos)
 	Tracers.show(ViewModel.muzzle(), hitPos, d.tracer)

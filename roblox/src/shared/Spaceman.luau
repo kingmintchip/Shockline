@@ -1,11 +1,12 @@
--- Builds StarterPlayer.StarterCharacter from the Spaceman Mk2 (the robot), so every player spawns as one.
+-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
+-- (Characters/Armor.luau).
 -- Needs roblox/assets/spaceman_robot.glb brought in with File > Import 3D (a model named "spaceman_robot").
 --
 -- The character is a standard R15 rig, so Roblox's own walk, jump and fall animations play on it:
---   * 15 invisible body parts sized to the Mk2's limbs. They are the hitboxes (cosmetics never change the hitbox).
+--   * 15 invisible body parts sized to the Mk2's limbs. Shots hit the boxes from Characters/Hitbox.luau instead.
 --   * Motor6D joints placed at the Mk2's real shoulders, elbows, hips and so on.
 --   * The imported Mk2 pieces are welded onto the parts they belong to (each is named "<R15 part>__<material>").
-local StarterPlayer = game:GetService("StarterPlayer")
+local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
 local RIG = require(script.Parent.Characters.SpacemanRig)
@@ -13,6 +14,8 @@ local MapBuilder = require(script.Parent.MapBuilder)
 local S = T.S
 
 local Spaceman = {}
+
+local robot: Model? = nil
 
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
@@ -45,7 +48,7 @@ end
 -- Builds the character model, feet at y = 0, facing -Z. Returns it (not yet parented).
 function Spaceman.build(import: Model): Model
 	local char = Instance.new("Model")
-	char.Name = "StarterCharacter"
+	char.Name = "Spaceman"
 
 	-- HumanoidRootPart: the Humanoid holds it HipHeight above the ground.
 	local rootPivot: Vector3 = v3(RIG.joints[1].pivot)
@@ -69,7 +72,7 @@ function Spaceman.build(import: Model): Model
 		p.CFrame = CFrame.new((lo + hi) / 2)
 		p.Transparency = 1
 		p.CanCollide = false
-		p.CanQuery = true -- hitbox
+		p.CanQuery = false
 		p.CanTouch = false
 		p.Massless = true
 		p.Parent = char
@@ -148,23 +151,23 @@ function Spaceman.build(import: Model): Model
 	return char
 end
 
--- Builds and installs StarterPlayer.StarterCharacter. Returns true if it worked.
+-- Builds the robot once, for Spaceman.new to copy. Returns true if it worked.
 function Spaceman.install(): boolean
 	local import = Spaceman.findImport()
 	if not import then
-		warn("[Shockline] No \"spaceman_robot\" model found. Import roblox/assets/spaceman_robot.glb with File > Import 3D. Players keep their own avatars.")
+		warn("[Shockline] No \"spaceman_robot\" model found. Import roblox/assets/spaceman_robot.glb with File > Import 3D. Bots use plain avatars.")
 		return false
 	end
-	local old = StarterPlayer:FindFirstChild("StarterCharacter")
-	if old then
-		old:Destroy()
-	end
-	local char = Spaceman.build(import)
-	char.Parent = StarterPlayer
+	robot = Spaceman.build(import)
 	if import:IsDescendantOf(workspace) then
-		import.Parent = game:GetService("ServerStorage") -- keep the source, out of the arena
+		import.Parent = ServerStorage -- keep the source, out of the arena
 	end
 	return true
+end
+
+-- A new robot, or nil if spaceman_robot wasn't imported.
+function Spaceman.new(): Model?
+	return if robot then robot:Clone() else nil
 end
 
 -- Paints a spawned character: the team-coloured trim.
