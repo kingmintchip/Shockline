@@ -1,8 +1,9 @@
 """Render the first-person guns as ViewModel.luau poses them, frame by frame, to check hands and animations before Studio.
 Runs the real GunAnim.luau in lune. Roblox's own lighting looks different. Needs lune and Blender's Python module
 (pip install bpy) and Pillow.
-Usage: python3 tools/roblox/preview_guns.py LUNE OUT.jpg GUN MOVE [TIMES]
+Usage: python3 tools/roblox/preview_guns.py LUNE OUT.jpg GUN MOVE [TIMES] [WIDTH]
   MOVE is rest, reload, fire, melee, throw, slash or backslash. TIMES are fractions of the move, such as 0,0.25,0.5.
+  WIDTH is the width of each frame in pixels, 640 if left out.
 """
 import json, math, os, subprocess, sys, tempfile
 
@@ -60,6 +61,8 @@ def lin(c):
 def main():
     lune, out, gun, move = sys.argv[1:5]
     times = sys.argv[5] if len(sys.argv) > 5 else "0"
+    width = int(sys.argv[6]) if len(sys.argv) > 6 else 640
+    height = width * 9 // 16
     with tempfile.NamedTemporaryFile("w", suffix=".luau") as f:
         f.write(LUAU); f.flush()
         data = json.loads(subprocess.run([lune, "run", f.name, ROOT, gun, move, times], check=True, capture_output=True, text=True).stdout)
@@ -101,7 +104,7 @@ def main():
     sc.camera = cam
     sc.render.engine, sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.max_bounces = "CYCLES", 12, True, 3
     sc.view_settings.view_transform = "Standard"
-    sc.render.resolution_x, sc.render.resolution_y = 640, 360
+    sc.render.resolution_x, sc.render.resolution_y = width, height
     sc.render.image_settings.file_format = "PNG"
     shots = []
     with tempfile.TemporaryDirectory() as d:
@@ -114,9 +117,9 @@ def main():
             bpy.ops.render.render(write_still=True)
             shots.append(Image.open(sc.render.filepath).convert("RGB"))
     wide = min(3, len(shots))
-    sheet = Image.new("RGB", (640 * wide, 360 * math.ceil(len(shots) / wide)))
+    sheet = Image.new("RGB", (width * wide, height * math.ceil(len(shots) / wide)))
     for i, s in enumerate(shots):
-        sheet.paste(s, (640 * (i % wide), 360 * (i // wide)))
+        sheet.paste(s, (width * (i % wide), height * (i // wide)))
     sheet.save(out, quality=88)
 
 
