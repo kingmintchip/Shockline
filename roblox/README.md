@@ -6,6 +6,10 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
+- `assets/shockline_guns.glb` - the real Carbine and Pistol with first-person hands, in one import (33 meshes, about
+  15,900 triangles). Not wired in yet: the game still shows block guns.
+- `assets/guns` - `GunRig.luau` (generated: piece positions, muzzle points, colours) and `Guns.luau`, which turns the
+  import into `ReplicatedStorage.ShocklineModels`. See "Real guns" below.
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
   the map builder and the character builder.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -35,7 +39,15 @@ own avatars.
 
 ## Regenerate
 `python3 tools/roblox/export_map.py confetti` and `python3 tools/roblox/export_spaceman.py` rebuild the assets and the
-generated Luau from `art/export/`.
+generated Luau from `art/export/`. `python3 tools/roblox/export_guns.py` does the same for the guns, and
+`python3 tools/roblox/test_guns.py` (needs [lune](https://github.com/lune-org/lune)) checks that they survive Studio's
+importer changing their scale and turn and dropping their colours.
+
+## Real guns: wiring them in
+1. Move `assets/guns/*.luau` to `src/shared/Weapons/` and call `Guns.install()` from the server at start.
+2. Client: `makeGun` already looks in `ReplicatedStorage.ShocklineModels`. Place the model at its `View` attribute (its
+   pivot is the grip, not the middle), start tracers from the `Muzzle` attachment, and call `Guns.paintTeam`.
+3. In Studio, File > Import 3D `assets/shockline_guns.glb` with the default options, once.
 
 ## Not in this test yet
 Grenades, power weapons and pads, the real gun models, gun sounds and ambience (each sound has to be uploaded
