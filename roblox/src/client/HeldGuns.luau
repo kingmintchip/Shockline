@@ -1,7 +1,7 @@
 -- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
 -- and their shots start at its barrel. Everything here is drawn on this client only. The server says what to show:
 --   attributes on the character   Gun (weapon id), Pitch (how far up they look), Color
---   Remotes.Act                   someone started a reload or a melee strike
+--   Remotes.Act                   someone started a reload, a melee strike, a slash or a throw
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,7 +15,7 @@ local S = T.S
 local HeldGuns = {}
 
 local MELEE_TIME = 0.45
-local MAG = { Mag = true, RingMag = true }
+local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true }
 local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
 local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
 
@@ -29,6 +29,7 @@ type Held = {
 	mags: { BasePart },
 	pitch: number,
 	kick: number,
+	side: number, -- which side the next slash comes from
 	act: string?,
 	actStart: number,
 	actTime: number,
@@ -40,7 +41,7 @@ local function blockGun(id: string): Model
 	local m = Instance.new("Model")
 	local p = Instance.new("Part")
 	p.Name = "Grip"
-	local len = if id == "carbine" then 0.6 else 0.24
+	local len = if id == "pistol" then 0.24 else 0.6
 	p.Size = Vector3.new(0.05, 0.11, len) * S
 	p.Color = Color3.fromRGB(235, 232, 225)
 	p.Material = Enum.Material.SmoothPlastic
@@ -101,7 +102,7 @@ end
 
 local function showMag(h: Held, on: boolean)
 	for _, p in h.mags do
-		p.Transparency = if on then 0 else 1
+		Guns.hide(p, not on)
 	end
 end
 
@@ -134,7 +135,7 @@ function HeldGuns.step(dt: number, now: number)
 			if not rig then
 				continue -- still loading
 			end
-			h = { rig = rig, mags = {}, pitch = 0, kick = 0, actStart = 0, actTime = 1 } :: any
+			h = { rig = rig, mags = {}, pitch = 0, kick = 0, side = 1, actStart = 0, actTime = 1 } :: any
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
@@ -155,30 +156,49 @@ function HeldGuns.step(dt: number, now: number)
 			h.act = nil
 		end
 		local reload = if h.act == "reload" then t else nil
+		local slash = if h.act == "slash" then t else nil
 		showMag(h, not (reload and reload > 0.15 and reload < 0.65))
 		GunPose.apply(h.rig, {
 			pitch = h.pitch, kick = h.kick, reload = reload, melee = if h.act == "melee" then t else nil,
-			support = h.support, magWell = h.magWell,
+			slash = slash, side = h.side, throw = if h.act == "throw" then t else nil,
+			support = h.support, magWell = h.magWell, oneHanded = T.Weapons[h.id :: string].kind == "blade",
 		})
 	end
 end
 
--- Someone started a reload or a melee strike.
+-- Someone started a reload, a melee strike, a slash or a throw.
 function HeldGuns.act(char: Model?, what: string, seconds: number?)
 	local h = char and held[char]
 	if h then
 		h.act, h.actStart, h.actTime = what, os.clock(), seconds or MELEE_TIME
+		if what == "slash" then
+			h.side = -h.side
+		end
 	end
 end
 
--- Someone fired: returns where their barrel ends, or nil if we can't see their gun.
-function HeldGuns.fire(char: Model?): Vector3?
+-- Where someone's barrel ends, or nil if we can't see their gun.
+function HeldGuns.muzzle(char: Model?): Vector3?
 	local h = char and held[char]
 	if not h or not h.muzzle then
 		return nil
 	end
-	h.kick = 1
 	return ((h.muzzle.Parent :: BasePart).CFrame * h.muzzle.CFrame).Position
+end
+
+-- Their left hand, which throws the grenades.
+function HeldGuns.hand(char: Model?): Vector3?
+	local hand = char and char:FindFirstChild("LeftHand") :: BasePart?
+	return hand and hand.CFrame.Position
+end
+
+-- Someone fired: kicks their gun and returns where their barrel ends.
+function HeldGuns.fire(char: Model?): Vector3?
+	local at = HeldGuns.muzzle(char)
+	if at then
+		held[char :: Model].kick = 1
+	end
+	return at
 end
 
 return HeldGuns

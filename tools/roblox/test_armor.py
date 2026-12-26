@@ -227,12 +227,15 @@ print("ok: the armor comes out the same over 24 import variations")
 local POSES = {
 	{ name = "aim", pitch = 0 }, { name = "up", pitch = 0.9 }, { name = "down", pitch = -0.9 },
 	{ name = "mag", pitch = 0, reload = 0.42 }, { name = "load", pitch = 0, reload = 0.74 }, { name = "strike", pitch = 0, melee = 0.3 },
+	{ name = "throw", pitch = 0, throw = 0.3 }, { name = "thrown", pitch = 0, throw = 0.55 },
+	{ name = "cock", pitch = 0, slash = 0.14 }, { name = "slash", pitch = 0, slash = 0.35 }, { name = "backslash", pitch = 0, slash = 0.35, side = -1 },
 	{ name = "hurt", pitch = 0, shield = 0.5 }, { name = "broken", pitch = 0, shield = 0 },
 }
+local GUN_IDS = { "carbine", "pistol", "rail", "scatter", "rocket", "orb", "blade" }
 local box = nil
 local scene = {}
 for i, shape in SHAPES do
-	for _, gunId in { "carbine", "pistol" } do
+	for _, gunId in GUN_IDS do
 		local char = avatar(shape)
 		local hum, hrp = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
 		local color = if i % 2 == 1 then Color3.fromRGB(255, 106, 31) else Color3.fromRGB(47, 164, 217)
@@ -282,10 +285,15 @@ for i, shape in SHAPES do
 		gun.Parent = char
 		local pts = GUNS.guns[gunId].points
 		local function pt(n) return Vector3.new(pts[n][1], pts[n][2], pts[n][3]) * S * 1.2 end
-		local support = pt("SupportHand")
+		local blade = gunId == "blade"
+		local support = if blade then V3.zero else pt("SupportHand")
 		support = Vector3.new(support.X, support.Y, math.max(support.Z, -0.27 * S))
 		for _, pose in POSES do
-			local at = GunPose.apply(rig, { pitch = pose.pitch, reload = pose.reload, melee = pose.melee, support = support, magWell = pt("MagWell") })
+			if blade ~= (pose.slash ~= nil) and (pose.slash or pose.reload or pose.melee) then
+				continue -- only the Cleaver slashes, and it does nothing else
+			end
+			local at = GunPose.apply(rig, { pitch = pose.pitch, reload = pose.reload, melee = pose.melee, support = support,
+				magWell = if pts.MagWell then pt("MagWell") else nil, slash = pose.slash, side = pose.side, throw = pose.throw, oneHanded = blade })
 			Armor.showShield(char, pose.shield or 1)
 			settle(char, transforms)
 			settle(char, transforms) -- the gun hangs off the hand
@@ -293,7 +301,7 @@ for i, shape in SHAPES do
 			for n, t in transforms do
 				assert(t.Position.Magnitude < 1e-3 * S, `{shape.name} {pose.name}: {n} comes apart by {t.Position.Magnitude / S} m`)
 			end
-			if not pose.reload and not pose.melee then
+			if not pose.reload and not pose.melee and not pose.throw and not blade then
 				local want = hrp.CFrame.Rotation * CFrame.Angles(pose.pitch, 0, 0)
 				assert((grip.CFrame.LookVector - want.LookVector).Magnitude < 1e-3, `{shape.name} {pose.name}: the gun doesn't point along the aim`)
 				local left = char:FindFirstChild("LeftHand")
@@ -338,9 +346,9 @@ for _, shape in SHAPES do
 	char:FindFirstChildOfClass("Humanoid").Health = 100
 	arena = { char }
 	assert(HeldGuns.fire(char) == nil, "no gun yet")
-	for _, id in { "carbine", "pistol" } do
+	for _, id in GUN_IDS do
 		char:SetAttribute("Gun", id)
-		for _, act in { "none", "reload", "melee" } do
+		for _, act in if id == "blade" then { "none", "slash", "throw" } else { "none", "reload", "melee", "throw" } do
 			HeldGuns.act(char, act, 1)
 			for t = 0, 1, 0.1 do
 				HeldGuns.step(1 / 60, 10 + t)
@@ -355,7 +363,7 @@ for _, shape in SHAPES do
 				assert(guns == 1, "one gun at a time")
 				local muzzle, hand = HeldGuns.fire(char), char:FindFirstChild("RightHand").CFrame.Position
 				local reach = (muzzle - hand).Magnitude / S
-				assert(reach > 0.1 and reach < 1, `{shape.name} {id} {act}: shots start {reach} m from the hand`)
+				assert(reach > 0.1 and reach < 1.3, `{shape.name} {id} {act}: shots start {reach} m from the hand`)
 			end
 		end
 	end
@@ -365,11 +373,11 @@ for _, shape in SHAPES do
 	char.Parent, arena = nil, {}
 	HeldGuns.step(1 / 60, 21) -- forgets a character that has gone
 end
-print("ok: every shape holds, reloads and strikes with both guns, and shots start at the barrel")
+print("ok: every shape holds, reloads, strikes, slashes and throws with all seven weapons, and shots start at the barrel")
 if outDir then
 	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
 end
-print(string.format("ok: %d body shapes share one hitbox and one eye height; every joint holds in %d poses with both guns (worst error %.6f m)", #SHAPES, #POSES, worst))
+print(string.format("ok: %d body shapes share one hitbox and one eye height; every joint holds in %d poses with every weapon (worst error %.6f m)", #SHAPES, #POSES, worst))
 '''
 
 

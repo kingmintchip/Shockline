@@ -53,6 +53,29 @@ local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
+local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
+-- The swap prompt under the crosshair. It is a button, so it can be held down with a finger too.
+local prompt = Instance.new("TextButton")
+prompt.AnchorPoint = Vector2.new(0.5, 0.5)
+prompt.Position = UDim2.fromScale(0.5, 0.64)
+prompt.Size = UDim2.fromOffset(330, 36)
+prompt.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
+prompt.BackgroundTransparency = 0.3
+prompt.BorderSizePixel = 0
+prompt.AutoButtonColor = false
+prompt.Font = Enum.Font.GothamBold
+prompt.TextSize = 16
+prompt.TextColor3 = Color3.new(1, 1, 1)
+prompt.Visible = false
+prompt.Parent = gui
+local promptFill = Instance.new("Frame")
+promptFill.AnchorPoint = Vector2.new(0, 1)
+promptFill.Position = UDim2.fromScale(0, 1)
+promptFill.Size = UDim2.fromScale(0, 0.12)
+promptFill.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
+promptFill.BorderSizePixel = 0
+promptFill.Parent = prompt
+Hud.promptButton = prompt
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
@@ -85,6 +108,33 @@ dot.Size = UDim2.fromOffset(4, 4)
 dot.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 dot.BorderSizePixel = 0
 dot.Parent = cross
+-- The Rail's scope: a round window with crosslines. The dark is one thick ring, wide enough for any screen.
+local scope = Instance.new("Frame")
+scope.AnchorPoint = Vector2.new(0.5, 0.5)
+scope.Position = UDim2.fromScale(0.5, 0.5)
+scope.Size = UDim2.fromScale(0.66, 0.66)
+scope.SizeConstraint = Enum.SizeConstraint.RelativeYY
+scope.BackgroundTransparency = 1
+scope.Visible = false
+scope.ZIndex = 0
+scope.Parent = gui
+local scopeRound = Instance.new("UICorner")
+scopeRound.CornerRadius = UDim.new(1, 0)
+scopeRound.Parent = scope
+local scopeDark = Instance.new("UIStroke")
+scopeDark.Color = Color3.fromRGB(10, 4, 20)
+scopeDark.Transparency = 0.04
+scopeDark.Thickness = 3000
+scopeDark.Parent = scope
+for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
+	local line = Instance.new("Frame")
+	line.AnchorPoint = Vector2.new(0.5, 0.5)
+	line.Position = UDim2.fromScale(0.5, 0.5)
+	line.Size = size
+	line.BackgroundColor3 = Color3.fromRGB(255, 63, 180)
+	line.BorderSizePixel = 0
+	line.Parent = scope
+end
 local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
@@ -94,6 +144,8 @@ hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
 hurt.Parent = gui
 local hitFade, hurtFade, centerUntil = 0, 0, 0
+local fighting, scoped = true, false
+local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
 
 -- Big text in the middle of the screen, for a few seconds.
 function Hud.center(text: string, seconds: number, color: Color3?)
@@ -104,9 +156,13 @@ end
 
 -- Shows or hides what you only need in a fight.
 function Hud.setFighting(on: boolean)
-	for _, g in { shieldBar, healthBar, ammoText, weaponText, cross, hillText } do
+	fighting = on
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
 		g.Visible = on
 	end
+	cross.Visible = on and not scoped
+	scope.Visible = on and scoped
+	prompt.Visible = prompt.Visible and on
 	banner.Visible = not on
 end
 
@@ -137,9 +193,42 @@ function Hud.feed(killer: string, victim: string, how: string, killerTeam: numbe
 	Debris:AddItem(l, 6)
 end
 
-function Hud.ammo(weaponName: string, mag: number, reserve: number, reloading: boolean)
-	ammoText.Text = if reloading then "RELOADING" else `{mag}  /  {reserve}`
+-- reserve is nil for a gun that has none, like the Ion Cleaver and its battery.
+function Hud.ammo(weaponName: string, mag: number, reserve: number?, reloading: boolean)
+	ammoText.Text = if reloading then "RELOADING" elseif reserve then `{mag}  /  {reserve}` else tostring(mag)
 	weaponText.Text = weaponName
+end
+
+-- What you have of each kind, with the one you would throw next lit up.
+function Hud.grenades(counts: { [string]: number }, up: string)
+	local list = {}
+	for _, kind in T.Grenades.order do
+		local text = `{string.upper(T.Projectiles[kind].name)} {counts[kind]}`
+		table.insert(list, if kind == up then `<font color="#78F0FF">{text}</font>` else `<font transparency="0.5">{text}</font>`)
+	end
+	grenadeText.Text = table.concat(list, "    ")
+end
+
+-- The crosshair turns red when an Ion Cleaver slash would reach someone.
+function Hud.locked(on: boolean)
+	ring.Color = if on then RED else CYAN
+	dot.BackgroundColor3 = if on then RED else CYAN
+end
+
+-- Looking down the Rail's scope.
+function Hud.setScope(on: boolean)
+	scoped = on
+	cross.Visible = fighting and not on
+	scope.Visible = fighting and on
+end
+
+-- "Hold E to swap for ...", with a bar that fills as you hold (0 to 1). No name hides it.
+function Hud.swapPrompt(weaponName: string?, key: string, held: number)
+	prompt.Visible = fighting and weaponName ~= nil
+	if weaponName then
+		prompt.Text = if key == "" then `Hold to swap for {weaponName}` else `Hold {key} to swap for {weaponName}`
+		promptFill.Size = UDim2.fromScale(held, 0.12)
+	end
 end
 
 -- You hit someone (red if it killed them).

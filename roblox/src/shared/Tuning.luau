@@ -30,6 +30,8 @@ local T = {
 
 	healthPackRespawn = 30,
 	pickupReach = 1.25 * S,
+	swapHold = 0.35, -- seconds to hold E (or X on a controller) to swap for a gun at your feet
+	dropTime = 30, -- a dropped gun is gone after this
 
 	-- Jump pads (game.js padStep): straight up at 11.2 m/s, then drift 3.6 m/s toward the catwalk once 3 m up.
 	padUp = 11.2 * S,
@@ -39,21 +41,99 @@ local T = {
 }
 
 -- Weapons (config.js WEAPONS). Damage is per bullet. headMult only applies to an unshielded head.
+--   kind: nil fires one ray a shot; "pellets" a cone of them; "projectile" something that flies (see T.Projectiles);
+--         "blade" slashes
+--   power: waits longer to come back on its pad (respawn, in seconds)
+--   priority and botRange (studs): how bots choose
+--   bleed: damage left over when a shield breaks goes on to health
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
 		cooldown = 0.46, damage = 7, headMult = 3.3, spread = 0.004, mag = 36, reserve = 108,
 		reload = 1.9, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 210, 122),
-		kick = 0.9,
+		kick = 0.9, priority = 3, botRange = { 6 * S, 45 * S },
 	},
 	pistol = {
 		id = "pistol", name = "Mag Pistol", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.2, damage = 15, headMult = 3.3, spread = 0.008, mag = 12, reserve = 48,
 		reload = 1.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 233, 176),
-		kick = 2.5,
+		kick = 2.5, priority = 2, botRange = { 3 * S, 32 * S },
+	},
+	scatter = {
+		id = "scatter", name = "Scatter Cannon", mode = "auto", burst = 1, burstGap = 0, kind = "pellets", pellets = 9,
+		cooldown = 0.9, damage = 13, bleed = true, spread = 0.075, mag = 6, reserve = 18,
+		-- up to 2.5 m about 6 of the 9 pellets kill; half as strong by 9 m, chip damage past 13 m
+		falloff = { { 2.5 * S, 1.6 }, { 5 * S, 1 }, { 13 * S, 0.2 } },
+		reload = 2.2, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 179, 107),
+		kick = 6, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
+	},
+	rail = {
+		id = "rail", name = "Longshot Rail", mode = "semi", burst = 1, burstGap = 0, headInstakill = true, scope = true,
+		cooldown = 0.9, damage = 85, spread = 0, hipSpread = 0.03, mag = 4, reserve = 8, -- hipSpread: when not zoomed in
+		reload = 2.6, zoom = 5, range = 200 * S, tracer = Color3.fromRGB(255, 79, 216),
+		kick = 4.5, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
+	},
+	orb = {
+		id = "orb", name = "Bounce Orb", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "orb",
+		cooldown = 1.1, damage = 0, spread = 0, mag = 1, reserve = 2,
+		reload = 1.6, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(63, 246, 255),
+		kick = 3.5, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
+	},
+	rocket = {
+		id = "rocket", name = "Comet Launcher", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "comet",
+		cooldown = 0.85, damage = 0, spread = 0, mag = 2, reserve = 4,
+		reload = 2.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 176, 96),
+		kick = 5, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
+	},
+	-- Fire or melee slashes. A foe in reach turns the crosshair red, and the slash then launches you at them.
+	-- Every hit kills. mag is the battery: each slash uses a charge, and there is no reload.
+	blade = {
+		id = "blade", name = "Ion Cleaver", mode = "semi", burst = 1, burstGap = 0, kind = "blade",
+		cooldown = 0.55, damage = 250, spread = 0, mag = 10, reserve = 0, reload = 0, zoom = 0, range = 6 * S,
+		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, cock = 0.075,
+		tracer = Color3.fromRGB(255, 122, 42),
+		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
 }
 T.Loadout = { "carbine", "pistol" }
+
+-- Everything that flies (shared/Projectiles.luau). bounce: speed kept off a wall; grip: speed kept along a floor it lands
+-- on; bounces: how many before it bursts (nil: any number). near: bursts this close to a foe, once `arm` seconds old.
+-- Blasts fall off with distance: damage * (floor + (1 - floor) * closeness). push and up are m/s in studs.
+T.Projectiles = {
+	comet = {
+		name = "Comet Launcher", speed = 30 * S, gravity = 0, life = 4, size = 0.12 * S, contact = true, inherit = 0,
+		radius = 5 * S, damage = 150, floor = 0.3, push = 14 * S, up = 4 * S, selfMult = 0.6, -- rocket jumps hurt, but rarely kill
+		color = Color3.fromRGB(255, 176, 96), start = 0.8 * S,
+	},
+	orb = {
+		name = "Bounce Orb", speed = 19 * S, gravity = 7 * S, life = 3.2, size = 0.2 * S, bounce = 0.78, grip = 1, bounces = 3,
+		near = 2.6 * S, arm = 0.25, inherit = 0.3,
+		radius = 4 * S, damage = 150, floor = 0.35, push = 8 * S, up = 3 * S, selfMult = 1,
+		color = Color3.fromRGB(63, 246, 255), start = 0.7 * S,
+	},
+	frag = {
+		name = "Frag", speed = 17 * S, lift = 3 * S, gravity = 15 * S, life = 2.2, size = 0.11 * S, bounce = 0.42, grip = 0.7,
+		inherit = 0.5, radius = 6 * S, damage = 125, floor = 0, push = 12 * S, up = 4 * S, selfMult = 1,
+		color = Color3.fromRGB(255, 160, 64), start = 0.5 * S,
+	},
+	-- The browser game has the Pulse's model but no rules for it, so these numbers are new. It empties shields and leaves
+	-- health alone: throw it, then finish them with a headshot. GUESS: tune by feel.
+	pulse = {
+		name = "Pulse", speed = 17 * S, lift = 3 * S, gravity = 15 * S, life = 1.5, size = 0.11 * S, bounce = 0.42, grip = 0.7,
+		inherit = 0.5, radius = 5 * S, damage = 110, floor = 0.3, push = 0, up = 0, selfMult = 1, shieldOnly = true,
+		color = Color3.fromRGB(63, 246, 255), start = 0.5 * S,
+	},
+}
+
+T.Grenades = {
+	order = { "frag", "pulse" },
+	start = { frag = 2, pulse = 0 },
+	max = { frag = 4, pulse = 2 },
+	perPickup = 2,
+	respawn = 20,
+	cooldown = 0.9,
+}
 
 T.Teams = {
 	{ name = "Ember", color = Color3.fromRGB(255, 106, 31) },
