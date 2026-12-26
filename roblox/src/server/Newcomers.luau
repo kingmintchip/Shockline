@@ -2,8 +2,8 @@
 -- between two matches they get a practice range instead of the lobby (client Range.luau). Other players are never slowed
 -- down, and nothing here touches damage. The tips they see are the client's (client Onboarding.luau).
 --
--- Nothing is saved yet, so everyone counts as new on every visit. Once there are saves, call Newcomers.join(p, false) for
--- someone who has played before.
+-- Roster.luau says who is new, from their saved data: anyone who has never finished a match. That can arrive after they are in,
+-- so Newcomers.join(p, false) may follow a first call with true; the easy bots then stop at once. Never the other way round.
 local Newcomers = {}
 
 local EASY_TIME = 90 -- seconds of easy bots, from first landing on a map

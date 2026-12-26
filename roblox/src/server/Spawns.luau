@@ -97,6 +97,27 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
 end
 
+-- One box to bump into the world with, the same for every avatar, so wide ones fit through the same gaps. Bots don't need
+-- it: every robot has the same shape, and Roblox would put their box on the floor.
+local COLLIDER = Vector3.new(2.5, 3, 1.3)
+
+local function singleCollider(char: Model)
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local ok, err = pcall(function()
+		hum:ApplyAvatarRulesAsync({
+			AvatarRules = {
+				AvatarCollisionRules = {
+					CollisionMode = Enum.AvatarSettingsCollisionMode.SingleCollider,
+					SingleColliderSize = COLLIDER,
+				},
+			},
+		})
+	end)
+	if not ok then
+		warn(`Shockline: {char.Name} keeps Roblox's own collision: {err}`)
+	end
+end
+
 -- Colours, armor, hitbox. Bots are Mk2 robots; players wear armor over their own avatar.
 function Spawns.paint(u, char: Model)
 	local ti = Units.teamIndex(u)
@@ -105,6 +126,7 @@ function Spawns.paint(u, char: Model)
 		Spaceman.paint(char, color)
 	else
 		Armor.dress(char, color)
+		singleCollider(char)
 	end
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")

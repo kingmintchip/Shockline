@@ -97,6 +97,16 @@ promptFill.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 promptFill.BorderSizePixel = 0
 promptFill.Parent = prompt
 Hud.promptButton = prompt
+-- On touch it is narrower and ends left of the RELOAD button.
+local function placePrompt()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	prompt.AnchorPoint = Vector2.new(if touch then 1 else 0.5, 0.5)
+	prompt.Position = UDim2.new(0.5, if touch then 75 else 0, 0.64, 0)
+	prompt.Size = UDim2.fromOffset(if touch then 250 else 330, 36)
+	prompt.TextSize = if touch then 14 else 16
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placePrompt)
+placePrompt()
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
