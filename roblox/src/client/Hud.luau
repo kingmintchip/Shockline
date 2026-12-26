@@ -44,13 +44,15 @@ local function bar(y: number, color: Color3): (Frame, Frame)
 	fill.Parent = back
 	return back, fill
 end
-local _, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
-local _, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
+local shieldBar, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
+local healthBar, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
 
 local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -20), Size = UDim2.fromOffset(300, 40), TextSize = 34, TextXAlignment = Enum.TextXAlignment.Right })
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
 local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
+-- Between matches, in place of the bars: who won, or when the next match starts.
+local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
 feed.Position = UDim2.fromOffset(20, 60)
@@ -97,6 +99,23 @@ function Hud.center(text: string, seconds: number)
 	centerUntil = os.clock() + seconds
 end
 
+-- Shows or hides what you only need in a fight.
+function Hud.setFighting(on: boolean)
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, cross } do
+		g.Visible = on
+	end
+	banner.Visible = not on
+end
+
+local function bannerText(left: number): string
+	if workspace:GetAttribute("Phase") == "Lobby" then
+		return `Next match in {left}`
+	elseif workspace:GetAttribute("WinnerId") == player.UserId then
+		return "You win!"
+	end
+	return workspace:GetAttribute("Result") or ""
+end
+
 function Hud.feed(killer: string, victim: string, how: string)
 	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		Text = if killer ~= "" and killer ~= victim then `{killer}  [{how}]  {victim}` else `{victim} died` })
@@ -135,6 +154,7 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local left = workspace:GetAttribute("TimeLeft") or 0
 	local mode = workspace:GetAttribute("Mode") or ""
 	local ts = workspace:GetAttribute("TeamScore")
+	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then `Ember {ts} Tide` elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 

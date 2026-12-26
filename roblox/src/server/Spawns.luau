@@ -52,6 +52,20 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
+-- Sets a new character's movement and stands it at `pos`, looking toward `look`. Paint it first: armor changes its height.
+function Spawns.place(char: Model, pos: Vector3, look: Vector3)
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum.WalkSpeed = T.walkSpeed
+	hum.UseJumpPower = true
+	hum.JumpPower = T.jumpVel
+	hum.MaxHealth = 100
+	hum.Health = 100
+	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
+	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
+end
+
 -- Colours, armor, hitbox. Bots are Mk2 robots; players wear armor over their own avatar.
 function Spawns.paint(u, char: Model)
 	local ti = Units.teamIndex(u)
@@ -81,6 +95,7 @@ function Spawns.spawn(u)
 	end
 	local char: Model?
 	if Units.isPlayer(u) then
+		u:SetAttribute("InLobby", false)
 		u:LoadCharacter()
 		char = u.Character
 	else
@@ -93,19 +108,10 @@ function Spawns.spawn(u)
 	if not char then
 		return
 	end
-	local hum = char:WaitForChild("Humanoid") :: Humanoid
-	hum.WalkSpeed = T.walkSpeed
-	hum.UseJumpPower = true
-	hum.JumpPower = T.jumpVel
-	hum.MaxHealth = 100
-	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
-	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	char:WaitForChild("Humanoid")
 	Spawns.paint(u, char)
 	local pos = pickSpawn(u)
-	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
-	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
-	char:PivotTo(CFrame.lookAt(pos + up, look + up))
+	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then
 		char.Parent = workspace
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart
