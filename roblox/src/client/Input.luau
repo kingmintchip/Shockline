@@ -2,6 +2,7 @@
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
+local Scoreboard = require(script.Parent.Scoreboard)
 local Weapons = require(script.Parent.Weapons)
 
 local Input = {}
@@ -14,7 +15,16 @@ local KEY_ACTIONS = {
 	[Enum.KeyCode.ButtonR3] = "zoom", [Enum.KeyCode.One] = "slot1", [Enum.KeyCode.Two] = "slot2",
 }
 
+local function isScoreKey(input: InputObject): boolean
+	return input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonSelect
+end
+
 local function onBegan(input: InputObject, processed: boolean)
+	-- Roblox may count Tab as its own, so this doesn't look at `processed`.
+	if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
+		Scoreboard.setHeld(true)
+		return
+	end
 	if processed then
 		return
 	end
@@ -43,6 +53,9 @@ local function onBegan(input: InputObject, processed: boolean)
 end
 
 local function onEnded(input: InputObject)
+	if isScoreKey(input) then
+		Scoreboard.setHeld(false)
+	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
 		Weapons.setTrigger(false)
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -65,9 +78,9 @@ function Input.start()
 	UserInputService.InputChanged:Connect(onChanged)
 end
 
--- Every frame: keep the mouse pointer hidden (Roblox brings it back).
-function Input.step()
-	UserInputService.MouseIconEnabled = false
+-- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
+function Input.step(showPointer: boolean)
+	UserInputService.MouseIconEnabled = showPointer
 end
 
 return Input

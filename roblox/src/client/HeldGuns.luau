@@ -138,7 +138,10 @@ function HeldGuns.step(dt: number, now: number)
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
-		if id and id ~= h.id then
+		if not id then
+			continue -- unarmed, in the lobby: leave the arms to Roblox's animations
+		end
+		if id ~= h.id then
 			take(char, h, id)
 		end
 		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then

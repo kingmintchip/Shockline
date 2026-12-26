@@ -20,7 +20,6 @@ function Combat.kill(victim, killer, how: string)
 		return
 	end
 	st.alive = false
-	st.deaths += 1
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -33,6 +32,10 @@ function Combat.kill(victim, killer, how: string)
 			Debris:AddItem(char, T.respawnTime - 0.1)
 		end
 	end
+	if Match.over then
+		return -- fell or reset after the final whistle: no score, and no respawn until the lobby
+	end
+	st.deaths += 1
 	if killer and killer ~= victim and state[killer] then
 		Match.addKill(killer)
 	end
@@ -51,7 +54,7 @@ end
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
 function Combat.damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
 	local st = state[victim]
-	if not st or not st.alive then
+	if Match.over or not st or not st.alive then
 		return
 	end
 	local wasShielded = st.shield > 0

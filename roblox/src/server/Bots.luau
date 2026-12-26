@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Pads = require(Shared.Pads)
 local S = T.S
 
 local Bots = {}
@@ -63,8 +64,15 @@ function Bots.init(c)
 	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
 end
 
-function Bots.add(u)
-	bots[u] = { persona = PROFILES[u.DisplayName] or PROFILES.Nomad }
+-- `persona` is one of Bots.NAMES: how this bot plays.
+function Bots.add(u, persona: string)
+	bots[u] = { persona = PROFILES[persona] or PROFILES.Nomad }
+end
+
+-- Forgets a unit that has left (a bot's brain, and where bots remember seeing it).
+function Bots.remove(u)
+	bots[u] = nil
+	history[u] = nil
 end
 
 local function resetBrain(u)
@@ -345,7 +353,7 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		local off = wpt.Position - pos
 		if Vector2.new(off.X, off.Z).Magnitude < 2 then
 			m.wp += 1
-			if wpt.Action == Enum.PathWaypointAction.Jump then
+			if wpt.Action == Enum.PathWaypointAction.Jump or wpt.Label == "Hop" then
 				hum.Jump = true
 			end
 		end
@@ -477,6 +485,11 @@ local function step(u, m, dt: number)
 	if not hum or not root or not eye then
 		return
 	end
+	if ctx.isPaused() then
+		hum:Move(Vector3.zero, false) -- the match is over: stand and wait
+		playAnim(m, hum)
+		return
+	end
 	m.think -= dt
 	if m.think <= 0 then
 		m.think = rand(0.12, 0.2)
@@ -498,6 +511,8 @@ local function step(u, m, dt: number)
 	else
 		roam(u, m, hum, root, dt)
 	end
+	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
 		char:SetAttribute("Pitch", m.pitch)

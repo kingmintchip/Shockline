@@ -32,7 +32,14 @@ function Pickups.start()
 	workspace:SetAttribute("HealthPacks", #packs)
 end
 
--- Every frame: hurt units standing on a ready pack take it.
+-- Every pack back in place, for a new match.
+function Pickups.reset()
+	for _, pk in packs do
+		pk.ready = 0
+	end
+end
+
+-- Every frame: hurt units standing on a ready pack take it, and used packs fade until they are back.
 function Pickups.step(now: number)
 	for u, st in Units.state do
 		if st.alive and st.health < T.maxHealth then
@@ -41,15 +48,14 @@ function Pickups.step(now: number)
 				if now >= pk.ready and c and (c:GetPivot().Position - pk.part.Position).Magnitude < T.pickupReach + 2 then
 					st.health = T.maxHealth
 					pk.ready = now + T.healthPackRespawn
-					pk.part.Transparency = 0.85
-					task.delay(T.healthPackRespawn, function()
-						pk.part.Transparency = 0
-					end)
 					Units.setVitals(u)
 					break
 				end
 			end
 		end
+	end
+	for _, pk in packs do
+		pk.part.Transparency = if now >= pk.ready then 0 else 0.85
 	end
 end
 
