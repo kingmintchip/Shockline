@@ -6455,6 +6455,27 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
 end
 
+-- One box to bump into the world with, the same for every avatar, so wide ones fit through the same gaps. Bots don't need
+-- it: every robot has the same shape, and Roblox would put their box on the floor.
+local COLLIDER = Vector3.new(2.5, 3, 1.3)
+
+local function singleCollider(char: Model)
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local ok, err = pcall(function()
+		hum:ApplyAvatarRulesAsync({
+			AvatarRules = {
+				AvatarCollisionRules = {
+					CollisionMode = Enum.AvatarSettingsCollisionMode.SingleCollider,
+					SingleColliderSize = COLLIDER,
+				},
+			},
+		})
+	end)
+	if not ok then
+		warn(`Shockline: {char.Name} keeps Roblox's own collision: {err}`)
+	end
+end
+
 -- Colours, armor, hitbox. Bots are Mk2 robots; players wear armor over their own avatar.
 function Spawns.paint(u, char: Model)
 	local ti = Units.teamIndex(u)
@@ -6463,6 +6484,7 @@ function Spawns.paint(u, char: Model)
 		Spaceman.paint(char, color)
 	else
 		Armor.dress(char, color)
+		singleCollider(char)
 	end
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")
@@ -8647,6 +8669,16 @@ promptFill.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 promptFill.BorderSizePixel = 0
 promptFill.Parent = prompt
 Hud.promptButton = prompt
+-- On touch it is narrower and ends left of the RELOAD button.
+local function placePrompt()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	prompt.AnchorPoint = Vector2.new(if touch then 1 else 0.5, 0.5)
+	prompt.Position = UDim2.new(0.5, if touch then 75 else 0, 0.64, 0)
+	prompt.Size = UDim2.fromOffset(if touch then 250 else 330, 36)
+	prompt.TextSize = if touch then 14 else 16
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placePrompt)
+placePrompt()
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
 local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
@@ -11153,6 +11185,7 @@ end
 
 function Scoreboard.start()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false) -- it would sit on the score; our bars show health
 	-- A clear button over the score in the corner (Hud's scoreText), for touch.
 	local tap = Instance.new("TextButton")
 	tap.AnchorPoint = Vector2.new(1, 0)
@@ -12304,6 +12337,7 @@ return Vote
 local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
@@ -12584,6 +12618,7 @@ function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
 	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.

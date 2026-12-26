@@ -206,7 +206,8 @@ Players keep their own Roblox avatar and wear Shockline armor over it. Bots are 
 - `client/HeldGuns.luau` and `Characters/GunPose.luau` put the gun in everyone else's hands and pose the arms: aiming,
   reloading, striking. There are no animation assets to upload.
 - The collar and shoulder lights turn red when a shield breaks, and the backpack's three lights show how much is left.
-- In Studio, set Avatar Settings > Movement > Collision to Single Collider, so wide avatars fit through the same gaps.
+- `server/Spawns.luau` gives every player's avatar the same collision box (Roblox's Single Collider), so wide avatars fit
+  through the same gaps. It replaces Studio's Avatar Settings, so nothing needs setting there.
 
 ## Check a map
 `python3 tools/roblox/check_map.py starlite` (needs [lune](https://github.com/lune-org/lune) and numpy) builds the map
