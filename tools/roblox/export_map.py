@@ -80,7 +80,10 @@ def paint(mat):
     em = mat.get("emissiveFactor", [0, 0, 0])
     glow = max(em) > 0.05
     col = em if glow else base
-    return {"color": [srgb(c) for c in col], "neon": glow, "metal": pbr.get("metallicFactor", 0) > 0.5}
+    out = {"color": [srgb(c) for c in col], "neon": glow, "metal": pbr.get("metallicFactor", 0) > 0.5}
+    if mat.get("alphaMode") == "BLEND":
+        out["alpha"] = round(pbr.get("baseColorFactor", [1, 1, 1, 1])[3], 2)  # glass
+    return out
 
 
 def bake_glow(j, binchunk):
