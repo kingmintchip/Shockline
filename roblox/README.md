@@ -8,8 +8,11 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
   the map builder and the character builder.
-- `src/server/Main.server.luau` - the match: spawns, shields and health, hit checks, melee, health packs, Slayer scoring.
-- `src/client/Main.client.luau` - aiming, bursts, reload, swap, crouch, jump pads, HUD.
+- `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
+  `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, next match), `Spawns`, `Combat`
+  (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
+- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
+  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `Tracers` and `Hud`.
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
 ## Set up in Studio
@@ -35,5 +38,5 @@ own avatars.
 generated Luau from `art/export/`.
 
 ## Not in this test yet
-Grenades, power weapons and pads, bots, the real gun models, gun sounds and ambience (each sound has to be uploaded
+Grenades, power weapons and pads, the real gun models, gun sounds and ambience (each sound has to be uploaded
 to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.
