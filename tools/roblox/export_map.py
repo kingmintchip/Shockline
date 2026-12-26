@@ -60,6 +60,11 @@ LIGHTING = {
 LANES = {
 }
 
+# Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
+HOPS = {
+    "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
+}
+
 
 def read_glb(path):
     b = open(path, "rb").read()
@@ -254,6 +259,8 @@ def main(name):
         L.append(f"\tlighting = {lua(LIGHTING[name])},")
     if name in LANES:
         L.append(f"\tlanes = {lua(LANES[name])},")
+    if name in HOPS:
+        L.append(f"\thops = {lua(HOPS[name])},")
     L.append(f"\tprobes = {lua(probes)},")
     L.append(f"\tzones = {lua(zones)},")
     L.append("\t-- colours for the untextured pieces of the imported look (the importer drops them)")

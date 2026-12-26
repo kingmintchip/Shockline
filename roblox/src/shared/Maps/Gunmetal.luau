@@ -7,6 +7,7 @@ return {
 	-- bounding box of gunmetal_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-17, -3.5, -17}, visualMax = {17, 14.0078, 17},
 	look = { sky = 14673646, ground = 1382428, sun = 16054527, fog = {921619, 30, 90}, skyGrad = {329223, 921619, 2764856} },
+	hops = {{-1.1, 3, -0.6, -4.2, 3, -0.6}, {1.1, 3, 0.6, 4.2, 3, 0.6}},
 	probes = {{ name = "TeamTrim", center = {-12.2, 2.71, 0.0} }, { name = "TeamTrim2", center = {12.2, 2.71, 0.0} }},
 	zones = {{ name = "Hill", min = {-6.0, -3.0, -6.0}, max = {6.0, 9.0, 6.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)

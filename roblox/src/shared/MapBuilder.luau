@@ -9,6 +9,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
+local Pads = require(script.Parent.Pads)
 local S = T.S
 
 local MapBuilder = {}
@@ -324,6 +325,7 @@ function MapBuilder.build(map): Folder
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 	Lanes.build(map, root)
+	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)
 	local visual = MapBuilder.findVisual(map)
