@@ -99,6 +99,17 @@ function MapBuilder.findVisual(map): Model?
 	return nil
 end
 
+-- Whether this map's look has been imported, in use or put away.
+function MapBuilder.hasVisual(map): boolean
+	local store = ServerStorage:FindFirstChild("ShocklineVisuals")
+	for _, d in if store then store:GetChildren() else {} do
+		if string.lower(d.Name) == map.name .. "_visual" then
+			return true
+		end
+	end
+	return MapBuilder.findVisual(map) ~= nil
+end
+
 -- Keeps the looks of the maps not being played out of the world, so one place file can hold them all, and players only
 -- load the one they see. Brings this map's look back if it was put away before.
 function MapBuilder.stowOthers(map)
@@ -209,6 +220,7 @@ function MapBuilder.applyLighting(map)
 	Lighting.ShadowSoftness = 0.3
 	Lighting.Ambient = Color3.fromRGB(70, 62, 78)
 	Lighting.OutdoorAmbient = Color3.fromRGB(150, 138, 156)
+	Lighting.ColorShift_Top = Color3.new(0, 0, 0)
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 	atmo.Density = 0.18
 	atmo.Haze = 0.2
@@ -221,6 +233,7 @@ function MapBuilder.applyLighting(map)
 	cc.Saturation = 0.15
 	cc.Contrast = 0.1
 	cc.Brightness = -0.02
+	cc.TintColor = Color3.new(1, 1, 1)
 	cc.Parent = Lighting
 	local bloom = Lighting:FindFirstChild("ShocklineBloom") or Instance.new("BloomEffect")
 	bloom.Name = "ShocklineBloom"

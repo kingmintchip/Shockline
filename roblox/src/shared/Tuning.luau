@@ -26,8 +26,6 @@ local T = {
 	meleeCooldown = 0.9,
 
 	respawnTime = 3.5,
-	scoreLimit = 15, -- free-for-all kills to win
-	teamScoreLimit = 50,
 	timeLimit = 600,
 
 	healthPackRespawn = 30,
@@ -60,6 +58,22 @@ T.Loadout = { "carbine", "pistol" }
 T.Teams = {
 	{ name = "Ember", color = Color3.fromRGB(255, 106, 31) },
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
+}
+
+-- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills" or "hill".
+T.Modes = {
+	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
+	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
+	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+}
+
+-- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
+T.Hill = {
+	radius = 3.6 * S,
+	height = 3.2 * S,
+	moveEvery = 60, -- seconds
+	minHop = 14 * S, -- the next spot is at least this far away
+	color = Color3.fromRGB(63, 246, 255), -- while nobody holds it
 }
 
 -- Free-for-all: each player gets one of these for their suit trim.

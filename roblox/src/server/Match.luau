@@ -2,19 +2,21 @@
 --   Playing   the match, until someone reaches the score limit or the clock runs out
 --   Results   everyone holds still while the final scores show
 --   Lobby     players wait together in the lobby room, then the next match starts
--- Clients follow along through workspace attributes: Phase, TimeLeft (in this phase), Result, WinnerId, Mode, ScoreLimit,
--- TeamScore and Board.
+-- Clients follow along through workspace attributes: Phase, TimeLeft (in this phase), Result, WinnerId, TeamScore, Board, and
+-- Mode, Goal and ScoreLimit (Modes.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Config = require(script.Parent.Config)
+local Modes = require(script.Parent.Modes)
 local Units = require(script.Parent.Units)
 
 local Match = {}
 
 Match.phase = "Playing"
 Match.over = false -- true whenever the phase isn't Playing: no shooting, damage, scoring or respawns
+Match.nextMode = nil :: string? -- what the players voted for; nil plays the same mode again
 -- Called as the lobby opens and as a new match begins. Main sets them (those modules need Match, so Match can't require them).
 Match.onLobby = function() end
 Match.onNewMatch = function() end
@@ -23,10 +25,9 @@ local teamScore = { 0, 0 }
 local phaseEnds = 0
 local lastClock = -1
 
+-- "12 - 9", Ember's first; no TeamScore attribute at all in free-for-all.
 local function showTeamScore()
-	if Config.teamMode then
-		workspace:SetAttribute("TeamScore", `{teamScore[1]} - {teamScore[2]}`)
-	end
+	workspace:SetAttribute("TeamScore", if Modes.now.team then `{math.floor(teamScore[1])} - {math.floor(teamScore[2])}` else nil)
 end
 
 local function setPhase(phase: string, seconds: number)
@@ -38,8 +39,6 @@ local function setPhase(phase: string, seconds: number)
 	workspace:SetAttribute("Phase", phase)
 end
 
-workspace:SetAttribute("Mode", if Config.teamMode then "Team Slayer" else "Free-for-all")
-workspace:SetAttribute("ScoreLimit", if Config.teamMode then T.teamScoreLimit else T.scoreLimit)
 showTeamScore()
 setPhase("Playing", T.timeLimit)
 
@@ -47,14 +46,19 @@ setPhase("Playing", T.timeLimit)
 local function finish(text: string, winner)
 	workspace:SetAttribute("Result", text)
 	workspace:SetAttribute("WinnerId", if winner then winner.UserId else nil)
+	Units.syncBoard()
 	setPhase("Results", Config.resultsTime)
 end
 
 local function startMatch()
+	if Match.nextMode then
+		Modes.set(Match.nextMode)
+		Match.nextMode = nil
+	end
 	teamScore = { 0, 0 }
 	showTeamScore()
 	for _, st in Units.state do
-		st.kills, st.deaths = 0, 0
+		st.kills, st.deaths, st.hill = 0, 0, 0
 	end
 	for u in Units.state do
 		Units.syncStats(u)
@@ -64,8 +68,9 @@ local function startMatch()
 end
 
 local function timeUp()
-	if Config.teamMode then
-		finish(if teamScore[1] == teamScore[2] then "Draw" elseif teamScore[1] > teamScore[2] then "Ember wins" else "Tide wins")
+	if Modes.now.team then
+		local ember, tide = math.floor(teamScore[1]), math.floor(teamScore[2])
+		finish(if ember == tide then "Draw" elseif ember > tide then "Ember wins" else "Tide wins")
 		return
 	end
 	local top = Units.standings()
@@ -82,18 +87,30 @@ function Match.addKill(killer)
 	Units.state[killer].kills += 1
 	Units.syncStats(killer)
 	local ti = Units.teamIndex(killer)
-	if ti then
+	if ti and Modes.now.points == "kills" then
 		teamScore[ti] += 1
 		showTeamScore()
 	end
 end
 
--- Ends the match if `killer` or their team has reached the score limit.
-function Match.checkWin(killer)
+-- Gives a team `seconds` for holding the hill, and ends the match if that wins it.
+function Match.addHillTime(team: number, seconds: number)
 	if Match.over then
 		return
 	end
-	local limit = workspace:GetAttribute("ScoreLimit")
+	teamScore[team] += seconds
+	showTeamScore()
+	if teamScore[team] >= Modes.now.limit then
+		finish(T.Teams[team].name .. " wins")
+	end
+end
+
+-- Ends the match if `killer` or their team has reached the score limit.
+function Match.checkWin(killer)
+	if Match.over or Modes.now.points ~= "kills" then
+		return
+	end
+	local limit = Modes.now.limit
 	local ti = Units.teamIndex(killer)
 	if ti and teamScore[ti] >= limit then
 		finish(T.Teams[ti].name .. " wins")

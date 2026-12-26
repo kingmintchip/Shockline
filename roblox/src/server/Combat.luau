@@ -40,7 +40,7 @@ function Combat.kill(victim, killer, how: string)
 		Match.addKill(killer)
 	end
 	Units.syncStats(victim)
-	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how)
+	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how, killer and Units.teamIndex(killer), Units.teamIndex(victim))
 	if killer and state[killer] then
 		Match.checkWin(killer)
 	end

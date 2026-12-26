@@ -17,6 +17,7 @@ local Remotes = {
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
 	Melee = remote("Melee"), -- client -> server
+	Vote = remote("Vote"), -- client -> server: which of the choices for the next match
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
 	Act = remote("Act"), -- server -> everyone: a character started a "reload" or "melee"
 	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
