@@ -7,6 +7,7 @@ local Config = require(script.Parent.Config)
 local Lobby = require(script.Parent.Lobby)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Profile = require(script.Parent.Profile)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
 
@@ -101,6 +102,7 @@ local function join(p: Player)
 	if Units.state[p] then
 		return
 	end
+	Profile.open(p)
 	if Modes.now.team then
 		Units.setTeam(p, smallerTeam())
 	end
@@ -127,6 +129,7 @@ local function join(p: Player)
 end
 
 local function leave(p: Player)
+	Profile.close(p) -- first, while the score is still there
 	local i = table.find(humans, p)
 	if i then
 		table.remove(humans, i)
