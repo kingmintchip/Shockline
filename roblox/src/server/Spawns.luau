@@ -76,6 +76,7 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 	end
 	Hitbox.attach(char)
+	char:SetAttribute("TeamIndex", ti) -- so a client can tell friend from foe (client Aim.luau)
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end

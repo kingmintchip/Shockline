@@ -1,86 +1,115 @@
--- Input: turns keys, mouse and controller buttons into actions. What the actions do lives in Weapons and Movement.
+-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
+-- Movement. Walking, jumping and looking are Roblox's own controls, so they work the way players expect.
+-- Built on Roblox's Input Action System: one action, several bindings. (Server Authority needs that too, if we ever use it.)
+--
+-- The controller layout is the browser game's: RT fire, X reload, Y swap, B melee, A jump, click the left stick to crouch and
+-- the right stick to zoom (each press flips it), View for the scoreboard. LB and LT are kept free for grenades.
+local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
 local Input = {}
 
-local KEY_ACTIONS = {
-	[Enum.KeyCode.R] = "reload", [Enum.KeyCode.ButtonX] = "reload",
-	[Enum.KeyCode.Q] = "swap", [Enum.KeyCode.ButtonY] = "swap",
-	[Enum.KeyCode.F] = "melee", [Enum.KeyCode.ButtonB] = "melee",
-	[Enum.KeyCode.C] = "crouch", [Enum.KeyCode.LeftShift] = "crouch", [Enum.KeyCode.ButtonL3] = "crouch",
-	[Enum.KeyCode.ButtonR3] = "zoom", [Enum.KeyCode.One] = "slot1", [Enum.KeyCode.Two] = "slot2",
+local K = Enum.KeyCode
+
+type Action = { keys: { Enum.KeyCode }, button: string?, press: () -> (), release: (() -> ())? }
+
+local ACTIONS: { [string]: Action } = {
+	Fire = {
+		keys = { K.MouseLeftButton, K.ButtonR2 }, -- on touch, Touch.luau pulls the trigger itself
+		press = function() Weapons.setTrigger(true) end,
+		release = function() Weapons.setTrigger(false) end,
+	},
+	Reload = { keys = { K.R, K.ButtonX }, button = "Reload", press = Weapons.reload },
+	Swap = { keys = { K.Q, K.ButtonY }, button = "Swap", press = function() Weapons.swap() end },
+	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
+	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
+	Melee = { keys = { K.F, K.ButtonB }, button = "Melee", press = Weapons.melee },
+	Zoom = {
+		keys = { K.MouseRightButton },
+		press = function() Weapons.setZoom(true) end,
+		release = function() Weapons.setZoom(false) end,
+	},
+	ZoomToggle = { keys = { K.ButtonR3 }, button = "Zoom", press = function() Weapons.setZoom(not Weapons.isZoomed()) end },
+	Crouch = {
+		keys = { K.C, K.LeftShift },
+		press = function() Movement.setCrouch(true) end,
+		release = function() Movement.setCrouch(false) end,
+	},
+	CrouchToggle = { keys = { K.ButtonL3 }, button = "Crouch", press = function() Movement.setCrouch(not Movement.isCrouched()) end },
 }
 
+local function makeContext(): InputContext
+	local context = Instance.new("InputContext")
+	context.Name = "ShocklineFight"
+	for name, a in ACTIONS do
+		local action = Instance.new("InputAction")
+		action.Name = name
+		action.Type = Enum.InputActionType.Bool
+		for _, key in a.keys do
+			local binding = Instance.new("InputBinding")
+			binding.Name = key.Name
+			binding.KeyCode = key
+			if key == K.ButtonR2 then
+				binding.PressedThreshold = 0.3 -- a light pull fires, as in the browser game
+			end
+			binding.Parent = action
+		end
+		if a.button then
+			local binding = Instance.new("InputBinding")
+			binding.Name = "Touch"
+			binding.UIButton = Touch.buttons[a.button]
+			binding.Parent = action
+		end
+		action.Pressed:Connect(function()
+			if not UserInputService:GetFocusedTextBox() then -- not while typing in chat
+				a.press()
+			end
+		end)
+		if a.release then
+			action.Released:Connect(a.release)
+		end
+		action.Parent = context
+	end
+	return context
+end
+
 local function isScoreKey(input: InputObject): boolean
-	return input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonSelect
-end
-
-local function onBegan(input: InputObject, processed: boolean)
-	-- Roblox may count Tab as its own, so this doesn't look at `processed`.
-	if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
-		Scoreboard.setHeld(true)
-		return
-	end
-	if processed then
-		return
-	end
-	local t = input.UserInputType
-	if t == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
-		Weapons.setTrigger(true)
-	elseif t == Enum.UserInputType.MouseButton2 then
-		Weapons.setZoom(true)
-	end
-	local act = KEY_ACTIONS[input.KeyCode]
-	if act == "reload" then
-		Weapons.reload()
-	elseif act == "swap" then
-		Weapons.swap()
-	elseif act == "slot1" then
-		Weapons.swap(1)
-	elseif act == "slot2" then
-		Weapons.swap(2)
-	elseif act == "melee" then
-		Weapons.melee()
-	elseif act == "crouch" then
-		Movement.setCrouch(true)
-	elseif act == "zoom" then
-		Weapons.setZoom(not Weapons.isZoomed())
-	end
-end
-
-local function onEnded(input: InputObject)
-	if isScoreKey(input) then
-		Scoreboard.setHeld(false)
-	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
-		Weapons.setTrigger(false)
-	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-		Weapons.setZoom(false)
-	end
-	if KEY_ACTIONS[input.KeyCode] == "crouch" then
-		Movement.setCrouch(false)
-	end
-end
-
-local function onChanged(input: InputObject, processed: boolean)
-	if not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
-		Weapons.swap()
-	end
+	return input.KeyCode == K.Tab or input.KeyCode == K.ButtonSelect
 end
 
 function Input.start()
-	UserInputService.InputBegan:Connect(onBegan)
-	UserInputService.InputEnded:Connect(onEnded)
-	UserInputService.InputChanged:Connect(onChanged)
+	makeContext().Parent = script.Parent
+	Touch.start(Weapons.setTrigger)
+	GuiService.AutoSelectGuiEnabled = false -- View opens our scoreboard instead of picking buttons on screen
+
+	-- The scoreboard's keys and the mouse wheel stay on UserInputService: Roblox may count Tab as its own.
+	UserInputService.InputBegan:Connect(function(input)
+		if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
+			Scoreboard.setHeld(true)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if isScoreKey(input) then
+			Scoreboard.setHeld(false)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input, processed)
+		if not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
+			Weapons.swap()
+		end
+	end)
 end
 
 -- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
 function Input.step(showPointer: boolean)
 	UserInputService.MouseIconEnabled = showPointer
+	Touch.setLit("Zoom", Weapons.isZoomed())
+	Touch.setLit("Crouch", Movement.isCrouched())
 end
 
 return Input

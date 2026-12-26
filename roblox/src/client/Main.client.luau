@@ -1,5 +1,7 @@
 -- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
---   Input      keys, mouse and controller buttons
+--   Input      keys, mouse, controller and on-screen buttons
+--   Touch      the on-screen buttons themselves
+--   Aim        aim help for sticks and thumbs
 --   Weapons    ammo, firing, reload, swap, melee, zoom
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
@@ -16,6 +18,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
+local Aim = require(script.Parent.Aim)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
@@ -29,6 +32,7 @@ local Weapons = require(script.Parent.Weapons)
 local player = Players.LocalPlayer
 
 Input.start()
+Aim.start()
 Movement.start()
 Scoreboard.start()
 Round.start()

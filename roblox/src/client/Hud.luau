@@ -2,6 +2,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 
@@ -14,6 +15,13 @@ gui.Name = "ShocklineHud"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.Parent = player:WaitForChild("PlayerGui")
+
+-- The crosshair and the red flash ignore the notch: the crosshair must sit exactly where shots go, the middle of the view.
+local full = Instance.new("ScreenGui")
+full.Name = "ShocklineView"
+full.ResetOnSpawn = false
+full.ScreenInsets = Enum.ScreenInsets.None
+full.Parent = gui.Parent
 
 local function label(parent: Instance, props): TextLabel
 	local l = Instance.new("TextLabel")
@@ -51,6 +59,18 @@ local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
 local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+local function placeAmmo()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
+	for i, l in { ammoText, weaponText } do
+		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
+		l.Position = at - UDim2.fromOffset(0, (i - 1) * 40)
+		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+	end
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
+placeAmmo()
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local feed = Instance.new("Frame")
@@ -68,7 +88,7 @@ cross.AnchorPoint = Vector2.new(0.5, 0.5)
 cross.Position = UDim2.fromScale(0.5, 0.5)
 cross.Size = UDim2.fromOffset(26, 26)
 cross.BackgroundTransparency = 1
-cross.Parent = gui
+cross.Parent = full
 local ring = Instance.new("UIStroke")
 ring.Color = Color3.fromRGB(120, 240, 255)
 ring.Thickness = 2
@@ -83,14 +103,14 @@ dot.Size = UDim2.fromOffset(4, 4)
 dot.BackgroundColor3 = Color3.fromRGB(120, 240, 255)
 dot.BorderSizePixel = 0
 dot.Parent = cross
-local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
 hurt.BackgroundTransparency = 1
 hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
-hurt.Parent = gui
+hurt.Parent = full
 local hitFade, hurtFade, centerUntil = 0, 0, 0
 
 -- Big text in the middle of the screen, for a few seconds.

@@ -26,6 +26,11 @@ local reloadingUntil = 0
 local zoomed = false
 local enabled = true -- off between matches
 
+-- Aim help for sticks and thumbs. Aim.luau sets this (it needs Weapons, so Weapons can't require it).
+Weapons.bend = function(cf: CFrame): CFrame
+	return cf
+end
+
 local function fillAmmo()
 	for _, id in T.Loadout do
 		local d = T.Weapons[id]
@@ -61,7 +66,7 @@ local function shoot()
 	-- random spread inside a cone of d.spread radians
 	local ang = math.random() * math.pi * 2
 	local r = math.sqrt(math.random()) * d.spread
-	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
+	local dir = (Weapons.bend(cf) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
 	local res = workspace:Raycast(cf.Position, dir * d.range, Hitbox.shotParams(char))
 	local hitPos = if res then res.Position else cf.Position + dir * d.range
 	Remotes.Fire:FireServer(cf.Position, dir, res and res.Instance, hitPos)
@@ -136,6 +141,11 @@ end
 
 function Weapons.isZoomed(): boolean
 	return zoomed
+end
+
+-- How much slower the view should turn than normal: 1, or less while zoomed.
+function Weapons.zoomFactor(): number
+	return if zoomed then 1 / weapon().zoom else 1
 end
 
 -- The server's count, which wins over ours.

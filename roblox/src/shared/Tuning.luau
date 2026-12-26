@@ -40,6 +40,14 @@ local T = {
 	padRadius = 1.2 * S,
 }
 
+-- Aim help for sticks and thumbs, never for a mouse (game.js aimOverEnemy and magnetize). Angles in radians.
+T.Assist = {
+	slow = 0.55, -- how fast the view turns while on an enemy
+	slowCone = 0.06, -- how close to them counts, plus half a metre at their distance
+	range = 80 * S,
+	bend = 0.035, -- shots this close to an enemy go to them, about 2 degrees
+}
+
 -- Weapons (config.js WEAPONS). Damage is per bullet. headMult only applies to an unshielded head.
 T.Weapons = {
 	carbine = {

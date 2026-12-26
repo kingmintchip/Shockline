@@ -64,6 +64,11 @@ function Hitbox.attach(char: Model)
 	end)
 end
 
+-- Everyone's hitbox folder; its Parent is the character.
+function Hitbox.all(): { Instance }
+	return CollectionService:GetTagged(TAG)
+end
+
 -- What a shot can hit: the map and everyone's hitbox except the shooter's.
 function Hitbox.shotParams(shooter: Model?): RaycastParams
 	local list: { Instance } = {}
@@ -71,7 +76,7 @@ function Hitbox.shotParams(shooter: Model?): RaycastParams
 	if map then
 		table.insert(list, map:FindFirstChild("Collision") :: Instance)
 	end
-	for _, folder in CollectionService:GetTagged(TAG) do
+	for _, folder in Hitbox.all() do
 		if folder.Parent ~= shooter then
 			table.insert(list, folder)
 		end
