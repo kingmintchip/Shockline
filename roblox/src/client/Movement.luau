@@ -12,7 +12,9 @@ function Movement.setCrouch(on: boolean)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.CameraOffset = if on then Vector3.new(0, -T.crouchDrop, 0) else Vector3.zero
+		-- EyeLift puts everyone's eyes at the same height, whatever their avatar's shape (Characters/Armor.luau)
+		local lift = (char :: Model):GetAttribute("EyeLift") or 0
+		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
 		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
 	end
 end

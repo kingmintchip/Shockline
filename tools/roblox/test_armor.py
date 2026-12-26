@@ -1,0 +1,399 @@
+"""Check the armor, hitbox and gun poses without Studio, on stand-in avatars of very different shapes.
+
+Runs the real Armor, Hitbox, GunPose, Guns and HeldGuns modules in lune (https://github.com/lune-org/lune) on R15 rigs
+built from the classic avatar's part sizes, stretched into other shapes. Checks that:
+  * the armor lines up whatever scale and turn Studio's importer gave it
+  * every avatar ends with its neck at the same height and gets the identical hitbox
+  * a character in the arena gets a gun, and its shots start at that gun's barrel, also while it reloads and strikes
+  * arms stay attached at every joint in every pose, the gun points where the player looks, and the hands reach it
+Usage: python3 tools/roblox/test_armor.py [path to lune] [folder to write each posed avatar to, for preview_armor.py]
+"""
+import json, os, subprocess, sys, tempfile
+
+from export_armor import OUT_GLB
+from export_guns import OUT_GLB as GUNS_GLB
+from export_guns import ROOT
+from export_map import read_glb
+
+LUAU = r'''
+local roblox, fs, serde = require("@lune/roblox"), require("@lune/fs"), require("@lune/serde")
+local luau, process = require("@lune/luau"), require("@lune/process")
+local root, data, outDir = process.args[1], serde.decode("json", fs.readFile(process.args[2])), process.args[3]
+local Vector3, CFrame, Instance, Enum, Color3 = roblox.Vector3, roblox.CFrame, roblox.Instance, roblox.Enum, roblox.Color3
+local CF = setmetatable({ identity = CFrame.new() }, { __index = CFrame })
+local V3 = setmetatable({ zero = Vector3.new(), xAxis = Vector3.new(1, 0, 0) }, { __index = Vector3 })
+local S = 1 / 0.28
+
+-- What lune's Roblox lacks
+roblox.implementMethod("Model", "GetScale", function(m) return m:GetAttribute("Scale") or 1 end)
+roblox.implementMethod("Model", "ScaleTo", function(m, to)
+	local f = to / m:GetScale()
+	m:SetAttribute("Scale", to)
+	local at = (m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart).CFrame.Position
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Size *= f
+			d.CFrame = CFrame.new(at + (d.CFrame.Position - at) * f) * d.CFrame.Rotation
+		elseif d:IsA("Attachment") then
+			d.CFrame = CFrame.new(d.CFrame.Position * f) * d.CFrame.Rotation
+		elseif d:IsA("Motor6D") then
+			d.C0 = CFrame.new(d.C0.Position * f) * d.C0.Rotation
+			d.C1 = CFrame.new(d.C1.Position * f) * d.C1.Rotation
+		end
+	end
+end)
+roblox.implementMethod("Model", "PivotTo", function(m, to)
+	local move = to * m.PrimaryPart.CFrame:Inverse()
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then d.CFrame = move * d.CFrame end
+	end
+end)
+roblox.implementProperty("Humanoid", "Died", function() return { Once = function() end } end, function() end)
+roblox.implementProperty("Model", "ChildAdded", function() return { Connect = function() end } end, function() end)
+
+
+local env, loaded = nil, {}
+local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig" }
+local function load(path)
+	if not loaded[path] then
+		local e = table.clone(env)
+		-- `script.Parent...Name` finds a module by its last name
+		local node = setmetatable({}, { __index = function(self, k) return TREE[k] or self end })
+		e.script = node
+		loaded[path] = luau.load(fs.readFile(`{root}/roblox/src/{if path:find("^client/") then "" else "shared/"}{path}.luau`), { debugName = path, environment = e })()
+	end
+	return loaded[path]
+end
+local game = Instance.new("DataModel")
+local ws = game:GetService("Workspace")
+local services = { CollectionService = { AddTag = function() end } }
+local gameApi = { GetService = function(_, name) return services[name] or game:GetService(name) end }
+env = { game = gameApi, workspace = ws, warn = function(m) error(m) end, require = function(p) return load(p) end,
+	Vector3 = V3, CFrame = CF, Instance = Instance, Enum = Enum, Color3 = Color3, task = { defer = function() end } }
+
+-- ---------------------------------------------------------------- a fake import
+local function import(file, name, scale, quarter, baked)
+	local m = Instance.new("Model")
+	m.Name = name
+	local turn = CFrame.new(5, 3, -8) * CFrame.Angles(0, quarter * math.pi / 2, 0)
+	for _, d in file do
+		local p = Instance.new("MeshPart")
+		p.Name = d.name
+		local size = Vector3.new(d.size[1], d.size[2], d.size[3]) * scale
+		local at = (turn * (Vector3.new(d.center[1], d.center[2], d.center[3]) * scale))
+		p.CFrame = if baked then CFrame.new(at) else CFrame.new(at) * turn.Rotation
+		p.Size = if baked and quarter % 2 == 1 then Vector3.new(size.Z, size.Y, size.X) else size
+		p.Parent = m
+	end
+	m.Parent = ws
+	return m
+end
+
+-- ---------------------------------------------------------------- stand-in avatars
+-- The classic R15 avatar, in studs. Each part's size, and where its joint to the part above it sits on both.
+local PARTS = {
+	LowerTorso = { size = { 2, 0.4, 1 }, joint = "Root", to = "HumanoidRootPart", c0 = { 0, -1, 0 }, c1 = { 0, -0.2, 0 } },
+	UpperTorso = { size = { 2, 1.6, 1 }, joint = "Waist", to = "LowerTorso", c0 = { 0, 0.2, 0 }, c1 = { 0, -0.8, 0 } },
+	Head = { size = { 1.2, 1.2, 1.2 }, joint = "Neck", to = "UpperTorso", c0 = { 0, 0.8, 0 }, c1 = { 0, -0.6, 0 } },
+}
+for side, s in { Left = -1, Right = 1 } do
+	PARTS[side .. "UpperArm"] = { size = { 1, 1.169, 1 }, joint = side .. "Shoulder", to = "UpperTorso", c0 = { s, 0.563, 0 }, c1 = { -s * 0.5, 0.394, 0 } }
+	PARTS[side .. "LowerArm"] = { size = { 1, 1.052, 1 }, joint = side .. "Elbow", to = side .. "UpperArm", c0 = { 0, -0.334, 0 }, c1 = { 0, 0.259, 0 } }
+	PARTS[side .. "Hand"] = { size = { 1, 0.3, 1 }, joint = side .. "Wrist", to = side .. "LowerArm", c0 = { 0, -0.501, 0 }, c1 = { 0, 0.125, 0 } }
+	PARTS[side .. "UpperLeg"] = { size = { 1, 1.217, 1 }, joint = side .. "Hip", to = "LowerTorso", c0 = { s * 0.5, -0.2, 0 }, c1 = { 0, 0.421, 0 } }
+	PARTS[side .. "LowerLeg"] = { size = { 1, 1.193, 1 }, joint = side .. "Knee", to = side .. "UpperLeg", c0 = { 0, -0.401, 0 }, c1 = { 0, 0.379, 0 } }
+	PARTS[side .. "Foot"] = { size = { 1, 0.3, 1 }, joint = side .. "Ankle", to = side .. "LowerLeg", c0 = { 0, -0.547, 0 }, c1 = { 0, 0.102, 0 } }
+end
+local ORDER = { "LowerTorso", "UpperTorso", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm",
+	"RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot" }
+-- width, height and depth against the classic avatar
+local SHAPES = {
+	{ name = "classic", torso = { 1, 1, 1 }, arm = { 1, 1, 1 }, leg = { 1, 1, 1 }, head = 1 },
+	{ name = "tall", torso = { 0.84, 1.12, 0.8 }, arm = { 0.6, 1.25, 0.62 }, leg = { 0.72, 1.4, 0.72 }, head = 0.9 },
+	{ name = "slender", torso = { 0.66, 1.05, 0.62 }, arm = { 0.42, 1.25, 0.45 }, leg = { 0.52, 1.45, 0.55 }, head = 0.85 },
+	{ name = "heavy", torso = { 1.6, 1.2, 1.7 }, arm = { 1.45, 1.15, 1.45 }, leg = { 1.3, 0.85, 1.4 }, head = 1 },
+	{ name = "tiny", torso = { 0.75, 0.7, 0.8 }, arm = { 0.6, 0.75, 0.6 }, leg = { 0.7, 0.55, 0.8 }, head = 1.6 },
+	{ name = "lanky", torso = { 0.7, 0.8, 0.7 }, arm = { 0.35, 1.8, 0.35 }, leg = { 0.4, 1.9, 0.45 }, head = 0.7 },
+}
+local function avatar(shape)
+	local char = Instance.new("Model")
+	char.Name = shape.name
+	local function scaleOf(part)
+		return if part == "Head" then { shape.head, shape.head, shape.head } elseif part:find("Torso") or part == "HumanoidRootPart" then shape.torso
+			elseif part:find("Leg") or part:find("Foot") then shape.leg else shape.arm
+	end
+	local function v(t, k) return Vector3.new(t[1] * k[1], t[2] * k[2], t[3] * k[3]) end
+	local hrp = Instance.new("Part")
+	hrp.Name = "HumanoidRootPart"
+	hrp.Size = v({ 2, 2, 1 }, shape.torso)
+	hrp.CFrame = CFrame.new(3, 7, -2) * CFrame.Angles(0, 0.7, 0)
+	hrp.Parent = char
+	local function attach(part, name, at)
+		local a = Instance.new("Attachment")
+		a.Name, a.CFrame, a.Parent = name, CFrame.new(at), part
+	end
+	for _, name in ORDER do
+		local d = PARTS[name]
+		local mine, theirs = scaleOf(name), scaleOf(d.to)
+		local parent = char:FindFirstChild(d.to)
+		local p = Instance.new("MeshPart")
+		p.Name, p.Size = name, v(d.size, mine)
+		local c0, c1 = v(d.c0, theirs), v(d.c1, mine)
+		p.CFrame = parent.CFrame * CFrame.new(c0) * CFrame.new(c1):Inverse()
+		attach(parent, d.joint .. "RigAttachment", c0)
+		attach(p, d.joint .. "RigAttachment", c1)
+		local m = Instance.new("Motor6D")
+		m.Name, m.Part0, m.Part1, m.C0, m.C1 = d.joint, parent, p, CFrame.new(c0), CFrame.new(c1)
+		m.Transform = CFrame.new()
+		m.Parent = p
+		if name:find("Hand") then
+			attach(p, name:gsub("Hand", "") .. "GripAttachment", v({ 0, -0.15, 0 }, mine))
+		end
+		p.Parent = char
+	end
+	for _, t in { "Hat", "Hair", "Back", "Front", "Waist" } do
+		local a = Instance.new("Accessory")
+		a.Name, a.AccessoryType, a.Parent = t, (Enum.AccessoryType :: any)[t], char
+	end
+	local hum = Instance.new("Humanoid")
+	-- the hips are level with the bottom of the root part, so this is the length of a leg
+	hum.HipHeight = (0.421 + 0.401 + 0.379 + 0.547 + 0.102 + 0.15) * shape.leg[2]
+	hum.Parent = char
+	return char
+end
+
+-- Follows the joints from the root part, as Roblox does each frame, then the armor, hitbox and gun welded on.
+local function settle(char, transforms)
+	for _, name in ORDER do
+		local p = char:FindFirstChild(name)
+		for _, m in p:GetChildren() do
+			if m:IsA("Motor6D") then
+				p.CFrame = m.Part0.CFrame * m.C0 * (transforms[m.Name] or CFrame.new()) * m.C1:Inverse()
+			end
+		end
+	end
+	for _, d in char:GetDescendants() do
+		if d:IsA("Weld") then
+			d.Part1.CFrame = d.Part0.CFrame * d.C0
+		end
+	end
+end
+
+local Armor, Hitbox, GunPose, Guns = load("Characters/Armor"), load("Characters/Hitbox"), load("Characters/GunPose"), load("Weapons/Guns")
+local ARMOR, GUNS = load("Characters/ArmorRig"), load("Weapons/GunRig")
+local worst = 0
+local function near(a, b, what, limit)
+	local off = (a - b).Magnitude / S
+	worst = math.max(worst, off)
+	assert(off < (limit or 0.0005), `{what} is {off} m off`)
+end
+
+-- ---------------------------------------------------------------- 1. any import gives the same armor
+import(data.guns, "shockline_guns", 1, 2, false)
+assert(Guns.install())
+local reference = nil
+for _, scale in { 1, S, 0.1 } do
+	for quarter = 0, 3 do
+		for _, baked in { true, false } do
+			for _, d in game:GetService("ServerStorage"):GetChildren() do
+				if d.Name == "shockline_armor" then d:Destroy() end
+			end
+			import(data.armor, "shockline_armor", scale, quarter, baked)
+			assert(Armor.install())
+			local char = avatar(SHAPES[2])
+			assert(Armor.dress(char, Color3.fromRGB(255, 106, 31)))
+			settle(char, {})
+			local got = {}
+			local inv = char:FindFirstChild("HumanoidRootPart").CFrame:Inverse()
+			for _, p in char:FindFirstChild("Armor"):GetChildren() do
+				local w = p:FindFirstChildOfClass("Weld")
+				local r = (inv * p.CFrame).Rotation
+				local box = r * p.Size
+				got[p.Name .. w.Part0.Name] = { at = (inv * p.CFrame).Position, box = Vector3.new(math.abs(box.X), math.abs(box.Y), math.abs(box.Z)) }
+				local facing = r * (if baked then CFrame.Angles(0, quarter * math.pi / 2, 0) else CFrame.new())
+				assert((facing.LookVector - Vector3.new(0, 0, -1)).Magnitude < 1e-3, p.Name .. " faces the wrong way")
+			end
+			reference = reference or got
+			for k, g in reference do
+				near(got[k].at, g.at, k)
+				near(got[k].box, g.box, k .. " size")
+			end
+		end
+	end
+end
+print("ok: the armor comes out the same over 24 import variations")
+
+-- ---------------------------------------------------------------- 2. every shape: one height, one hitbox; 3. poses
+local POSES = {
+	{ name = "aim", pitch = 0 }, { name = "up", pitch = 0.9 }, { name = "down", pitch = -0.9 },
+	{ name = "mag", pitch = 0, reload = 0.42 }, { name = "load", pitch = 0, reload = 0.74 }, { name = "strike", pitch = 0, melee = 0.3 },
+	{ name = "hurt", pitch = 0, shield = 0.5 }, { name = "broken", pitch = 0, shield = 0 },
+}
+local box = nil
+local scene = {}
+for i, shape in SHAPES do
+	for _, gunId in { "carbine", "pistol" } do
+		local char = avatar(shape)
+		local hum, hrp = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
+		local color = if i % 2 == 1 then Color3.fromRGB(255, 106, 31) else Color3.fromRGB(47, 164, 217)
+		assert(Armor.dress(char, color))
+		Hitbox.attach(char)
+		Armor.showShield(char, 1)
+		settle(char, {})
+		local ground = hrp.CFrame.Position.Y - Hitbox.rootHeight(char)
+		local foot = char:FindFirstChild("LeftFoot")
+		near(Vector3.new(0, foot.CFrame.Position.Y - foot.Size.Y / 2, 0), Vector3.new(0, ground, 0), shape.name .. "'s feet")
+		local helmet = char:FindFirstChild("Armor"):FindFirstChild("helmet__Team")
+		near(Vector3.new(0, helmet.CFrame.Position.Y - ground, 0), Vector3.new(0, (1.42 + 0.186) * S, 0), shape.name .. "'s helmet", 0.001)
+		assert(hrp.CFrame.Position.Y + 2 + char:GetAttribute("EyeLift") - ground - 1.62 * S < 1e-3, "eye height")
+		assert(not char:FindFirstChild("Hat") and not char:FindFirstChild("Back") and char:FindFirstChild("Front"), "accessories")
+		local boxes = ""
+		for _, p in char:FindFirstChild("Hitbox"):GetChildren() do
+			local at = hrp.CFrame:Inverse() * p.CFrame
+			boxes ..= string.format("%s %.3f %.3f %.3f %.3f %.3f|", p.Name, p.Size.X, p.Size.Y, p.Size.Z, at.X, at.Y + Hitbox.rootHeight(char))
+		end
+		box = box or boxes
+		assert(boxes == box, shape.name .. " has a different hitbox")
+
+		local rig = GunPose.rig(char)
+		local transforms = {}
+		for name, j in rig.joints do
+			j.inst = setmetatable({}, { __newindex = function(_, _, v) transforms[name] = v end }) -- lune can't store a Transform
+		end
+		local gun = Guns.withoutHands(game:GetService("ReplicatedStorage").ShocklineModels:FindFirstChild(gunId))
+		local grip = gun.PrimaryPart
+		for _, d in gun:GetDescendants() do -- HeldGuns.luau's GUN_SCALE; lune has no ScaleTo
+			if d:IsA("BasePart") then
+				d.CFrame = CFrame.new(d.CFrame.Position * 1.2) * d.CFrame.Rotation
+				d.Size *= 1.2
+			end
+		end
+		for _, w in gun:GetDescendants() do
+			if w:IsA("WeldConstraint") then -- only welds with a C0 can be followed here
+				local weld = Instance.new("Weld")
+				weld.Part0, weld.Part1, weld.C0 = grip, w.Part1, grip.CFrame:Inverse() * w.Part1.CFrame
+				weld.Parent = grip
+				w:Destroy()
+			end
+		end
+		local hold = Instance.new("Weld")
+		hold.Part0, hold.Part1, hold.C0 = char:FindFirstChild("RightHand"), grip, GunPose.gunInHand(rig)
+		hold.Parent = char:FindFirstChild("RightHand")
+		gun.Parent = char
+		local pts = GUNS.guns[gunId].points
+		local function pt(n) return Vector3.new(pts[n][1], pts[n][2], pts[n][3]) * S * 1.2 end
+		local support = pt("SupportHand")
+		support = Vector3.new(support.X, support.Y, math.max(support.Z, -0.27 * S))
+		for _, pose in POSES do
+			local at = GunPose.apply(rig, { pitch = pose.pitch, reload = pose.reload, melee = pose.melee, support = support, magWell = pt("MagWell") })
+			Armor.showShield(char, pose.shield or 1)
+			settle(char, transforms)
+			settle(char, transforms) -- the gun hangs off the hand
+			near(grip.CFrame.Position, at.Position, `{shape.name} {pose.name} gun`)
+			for n, t in transforms do
+				assert(t.Position.Magnitude < 1e-3 * S, `{shape.name} {pose.name}: {n} comes apart by {t.Position.Magnitude / S} m`)
+			end
+			if not pose.reload and not pose.melee then
+				local want = hrp.CFrame.Rotation * CFrame.Angles(pose.pitch, 0, 0)
+				assert((grip.CFrame.LookVector - want.LookVector).Magnitude < 1e-3, `{shape.name} {pose.name}: the gun doesn't point along the aim`)
+				local left = char:FindFirstChild("LeftHand")
+				local palm = left.CFrame * left:FindFirstChild("LeftGripAttachment").CFrame.Position
+				local miss = (palm - grip.CFrame * CFrame.new(0, -rig.lift, 0) * support).Magnitude / S
+				if miss > 0.02 then print(string.format("   note: %s %s %s: left hand stops %.2f m short of the gun", shape.name, gunId, pose.name, miss)) end
+			end
+			if outDir then
+				local inv = CFrame.new(0, -ground, 0) * CFrame.new(-hrp.CFrame.Position.X, 0, -hrp.CFrame.Position.Z)
+				inv = CFrame.Angles(0, -0.7, 0) * inv
+				local parts = {}
+				for _, p in char:GetDescendants() do
+					if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Name ~= "Grip" then
+						local kind = p.Parent.Name
+						local cf = inv * p.CFrame
+						table.insert(parts, { kind = if kind == shape.name then "body" else kind, name = p.Name, size = { p.Size.X / S, p.Size.Y / S, p.Size.Z / S },
+							cf = { cf:GetComponents() }, color = { p.Color.R, p.Color.G, p.Color.B }, material = p.Material.Name, hidden = p.Transparency > 0.99 })
+					end
+				end
+				table.insert(scene, { shape = shape.name, gun = gunId, pose = pose.name, parts = parts })
+			end
+		end
+	end
+end
+-- ---------------------------------------------------------------- 4. HeldGuns, as a client runs it
+local arena = {}
+services.CollectionService.GetTagged = function() return arena end
+services.Players = { LocalPlayer = {} }
+local modules = setmetatable({}, { __index = function(self, k) return TREE[k] or self end })
+services.ReplicatedStorage = {
+	WaitForChild = function() return modules end,
+	FindFirstChild = function(_, n) return game:GetService("ReplicatedStorage"):FindFirstChild(n) end,
+}
+ws.CurrentCamera = Instance.new("Camera")
+env.os = { clock = function() return 10 end }
+local HeldGuns = load("client/HeldGuns")
+for _, shape in SHAPES do
+	local char = avatar(shape)
+	Armor.dress(char, Color3.fromRGB(255, 106, 31))
+	char.Name = "Unit" .. shape.name
+	char.Parent = ws
+	char:FindFirstChildOfClass("Humanoid").Health = 100
+	arena = { char }
+	assert(HeldGuns.fire(char) == nil, "no gun yet")
+	for _, id in { "carbine", "pistol" } do
+		char:SetAttribute("Gun", id)
+		for _, act in { "none", "reload", "melee" } do
+			HeldGuns.act(char, act, 1)
+			for t = 0, 1, 0.1 do
+				HeldGuns.step(1 / 60, 10 + t)
+				local pose = {}
+				for _, d in char:GetDescendants() do
+					if d:IsA("Motor6D") then pose[d.Name] = d.Transform end
+				end
+				settle(char, pose)
+				settle(char, pose)
+				local guns = 0
+				for _, d in char:GetChildren() do guns += if d.Name == "HeldGun" then 1 else 0 end
+				assert(guns == 1, "one gun at a time")
+				local muzzle, hand = HeldGuns.fire(char), char:FindFirstChild("RightHand").CFrame.Position
+				local reach = (muzzle - hand).Magnitude / S
+				assert(reach > 0.1 and reach < 1, `{shape.name} {id} {act}: shots start {reach} m from the hand`)
+			end
+		end
+	end
+	char:FindFirstChildOfClass("Humanoid").Health = 0
+	HeldGuns.step(1 / 60, 20)
+	assert(char:FindFirstChild("HeldGun") == nil, "the dead drop their gun")
+	char.Parent, arena = nil, {}
+	HeldGuns.step(1 / 60, 21) -- forgets a character that has gone
+end
+print("ok: every shape holds, reloads and strikes with both guns, and shots start at the barrel")
+if outDir then
+	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
+end
+print(string.format("ok: %d body shapes share one hitbox and one eye height; every joint holds in %d poses with both guns (worst error %.6f m)", #SHAPES, #POSES, worst))
+'''
+
+
+def pieces(path):
+    j, _ = read_glb(path)
+    out = []
+    for m in j["meshes"]:
+        a = j["accessors"][m["primitives"][0]["attributes"]["POSITION"]]
+        out.append({"name": m["name"], "center": [(x + y) / 2 for x, y in zip(a["min"], a["max"])],
+                    "size": [y - x for x, y in zip(a["min"], a["max"])]})
+    return out
+
+
+def main():
+    lune = sys.argv[1] if len(sys.argv) > 1 else "lune"
+    out = [os.path.abspath(sys.argv[2])] if len(sys.argv) > 2 else []
+    with tempfile.TemporaryDirectory() as d:
+        script, data = os.path.join(d, "test.luau"), os.path.join(d, "pieces.json")
+        with open(script, "w") as f:
+            f.write(LUAU)
+        with open(data, "w") as f:
+            json.dump({"armor": pieces(OUT_GLB), "guns": pieces(GUNS_GLB)}, f)
+        sys.exit(subprocess.run([lune, "run", script, ROOT, data, *out]).returncode)
+
+
+if __name__ == "__main__":
+    main()

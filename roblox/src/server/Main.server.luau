@@ -36,8 +36,8 @@ Bots.init({
 	reload = Weapons.reload,
 	melee = Weapons.melee,
 	damage = Combat.damage,
-	shotFx = function(from: Vector3, to: Vector3, id: string)
-		Remotes.ShotFx:FireAllClients(nil, from, to, id)
+	shotFx = function(u, from: Vector3, to: Vector3, id: string)
+		Remotes.ShotFx:FireAllClients(u.Character, from, to, id)
 	end,
 })
 Pickups.start()

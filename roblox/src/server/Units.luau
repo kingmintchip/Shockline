@@ -6,6 +6,7 @@ local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Armor = require(Shared.Characters.Armor)
 local Config = require(script.Parent.Config)
 local Remotes = require(script.Parent.Remotes)
 
@@ -128,6 +129,15 @@ function Units.setVitals(u)
 	if st and char then
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
+		Armor.showShield(char, st.shield / T.maxShield)
+	end
+end
+
+-- Tells clients which gun to draw in the unit's hands (client HeldGuns.luau).
+function Units.showGun(u)
+	local st = state[u]
+	if st and u.Character then
+		u.Character:SetAttribute("Gun", T.Loadout[st.slot])
 	end
 end
 

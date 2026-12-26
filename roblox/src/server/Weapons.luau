@@ -66,6 +66,7 @@ function Weapons.reload(u)
 	end
 	w.reloadDone = os.clock() + def.reload
 	w.burstLeft = 0
+	Remotes.Act:FireAllClients(u.Character, "reload", def.reload)
 	task.delay(def.reload, function()
 		local take = math.min(def.mag - w.mag, w.reserve)
 		w.mag += take
@@ -81,6 +82,7 @@ function Weapons.melee(u)
 		return
 	end
 	st.nextMelee = os.clock() + T.meleeCooldown
+	Remotes.Act:FireAllClients(c, "melee")
 	local me = c:GetPivot()
 	local best, bestD = nil, T.meleeRange + 1.5
 	for other, os2 in state do
@@ -112,7 +114,7 @@ local function onFire(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePar
 	if not def then
 		return
 	end
-	Remotes.ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
+	Remotes.ShotFx:FireAllClients(p.Character, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
 	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
 		return
 	end
@@ -140,6 +142,14 @@ local function onSwap(p: Player, slot: number)
 		st.slot = slot
 		st.weapons[T.Loadout[slot]].burstLeft = 0
 		Units.sendAmmo(p)
+		Units.showGun(p)
+	end
+end
+
+local function onLook(p: Player, pitch: number)
+	local st = state[p]
+	if st and st.alive and p.Character and typeof(pitch) == "number" and pitch == pitch then
+		p.Character:SetAttribute("Pitch", math.clamp(pitch, -1.5, 1.5))
 	end
 end
 
@@ -149,6 +159,7 @@ function Weapons.start()
 	Remotes.Reload.OnServerEvent:Connect(Weapons.reload)
 	Remotes.Swap.OnServerEvent:Connect(onSwap)
 	Remotes.Melee.OnServerEvent:Connect(Weapons.melee)
+	Remotes.Look.OnServerEvent:Connect(onLook)
 end
 
 return Weapons
