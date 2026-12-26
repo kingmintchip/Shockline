@@ -1,0 +1,166 @@
+-- Everyone who fights, and what the server knows about them.
+-- A "unit" is a Player, or a bot (a table that looks enough like a Player: DisplayName, Character, IsBot).
+-- Also the teams, who is whose enemy, and the messages that keep one unit's HUD up to date.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Teams = game:GetService("Teams")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Config = require(script.Parent.Config)
+local Remotes = require(script.Parent.Remotes)
+
+export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
+export type UState = {
+	slot: number,
+	weapons: { [string]: WeaponState },
+	shield: number,
+	health: number,
+	lastHit: number,
+	lastAttacker: any,
+	alive: boolean,
+	nextMelee: number,
+	kills: number,
+	deaths: number,
+}
+
+local Units = {}
+
+local state: { [any]: UState } = {}
+Units.state = state
+local byChar: { [Model]: any } = {} -- character model -> unit
+Units.byChar = byChar
+
+local teamObjs = {}
+if Config.teamMode then
+	for i, t in T.Teams do
+		local team = Instance.new("Team")
+		team.Name = t.name
+		team.TeamColor = BrickColor.new(t.color)
+		team.AutoAssignable = true
+		team.Parent = Teams
+		teamObjs[i] = team
+	end
+end
+
+function Units.isPlayer(u): boolean
+	return typeof(u) == "Instance"
+end
+
+function Units.freshWeapons(): { [string]: WeaponState }
+	local w = {}
+	for _, id in T.Loadout do
+		local d = T.Weapons[id]
+		w[id] = { mag = d.mag, reserve = d.reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+	end
+	return w
+end
+
+-- Starts tracking a unit. It is not alive until Spawns.spawn puts it on the map.
+function Units.add(u)
+	state[u] = {
+		slot = 1, weapons = Units.freshWeapons(), shield = T.maxShield, health = T.maxHealth, lastHit = 0,
+		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0,
+	}
+end
+
+function Units.remove(u)
+	if u.Character then
+		byChar[u.Character] = nil
+	end
+	state[u] = nil
+end
+
+-- ---------------------------------------------------------------- teams
+function Units.teamIndex(u): number?
+	if not Config.teamMode then
+		return nil
+	end
+	if not Units.isPlayer(u) then
+		return u.TeamIndex
+	end
+	for i, t in teamObjs do
+		if t == u.Team then
+			return i
+		end
+	end
+	return nil
+end
+
+function Units.isFoe(a, b): boolean
+	if a == b then
+		return false
+	end
+	local ta, tb = Units.teamIndex(a), Units.teamIndex(b)
+	return ta == nil or ta ~= tb
+end
+
+function Units.fromPart(part: Instance?)
+	local m = part and part:FindFirstAncestorOfClass("Model")
+	while m do
+		if byChar[m] then
+			return byChar[m]
+		end
+		m = m:FindFirstAncestorOfClass("Model")
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------------- telling clients
+function Units.hud(u, ...)
+	if Units.isPlayer(u) and u.Parent then
+		Remotes.Hud:FireClient(u, ...)
+	end
+end
+
+function Units.sendAmmo(u)
+	local st = state[u]
+	if not st or not Units.isPlayer(u) then
+		return
+	end
+	local id = T.Loadout[st.slot]
+	local w = st.weapons[id]
+	Remotes.Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
+end
+
+function Units.setVitals(u)
+	local st = state[u]
+	local char = u.Character
+	if st and char then
+		char:SetAttribute("Shield", st.shield)
+		char:SetAttribute("Health", st.health)
+	end
+end
+
+function Units.addLeaderstats(p: Player)
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local k = Instance.new("IntValue")
+	k.Name = "Kills"
+	k.Parent = ls
+	local d = Instance.new("IntValue")
+	d.Name = "Deaths"
+	d.Parent = ls
+	ls.Parent = p
+end
+
+function Units.syncStats(u)
+	local st = state[u]
+	if not st then
+		return
+	end
+	if Units.isPlayer(u) then
+		local ls = u:FindFirstChild("leaderstats")
+		if ls then
+			ls.Kills.Value = st.kills
+			ls.Deaths.Value = st.deaths
+		end
+	end
+	-- everyone's score, bots included, for the HUD scoreboard
+	local board = {}
+	for o, s in state do
+		table.insert(board, `{o.DisplayName}:{s.kills}:{s.deaths}`)
+	end
+	workspace:SetAttribute("Board", table.concat(board, ";"))
+end
+
+return Units
