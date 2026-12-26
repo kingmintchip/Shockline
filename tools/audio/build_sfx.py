@@ -581,10 +581,56 @@ def amb_lumen(dur=24):
             (events(dur, 0.05, pa), 0.6, 0), (events(dur, 0.25, page), 0.6, 0))
     return finish(loopify(filt(y, 'lowpass', 7000)), peak=0.5)
 
+def amb_palmside(dur=24):
+    """Palmside Galleria: an empty mall at 2 a.m. Slowed, warbly smooth jazz (our own chords and tune: electric piano,
+    round bass, a breathy sax-like lead) from ceiling speakers, the fountain splashing, an escalator humming and ticking,
+    a fluorescent buzz. The music's bar (2.75 s) divides the 22 s loop that loopify leaves, so it loops in time."""
+    n = int(dur * SR); tt = np.arange(n) / SR
+    bar = (dur - 2) / 8
+    hz = lambda m: 440.0 * 2 ** ((m - 69) / 12)                                       # noqa: E731  MIDI note -> Hz
+    chords = [(53, [57, 60, 64, 65]), (52, [55, 59, 62, 64]), (50, [53, 57, 60, 64]), (55, [53, 57, 59, 62])] * 2
+    music = np.zeros(n)
+    def ep(f, d):     # electric piano: sine + bell overtone, soft attack, long decay
+        t_ = np.arange(int(d * SR)) / SR
+        v = np.sin(2 * np.pi * f * t_ + 0.6 * np.exp(-t_ / 0.4) * np.sin(2 * np.pi * f * 7 * t_)) * np.exp(-t_ / 1.4)
+        return v * np.minimum(1, t_ / 0.01)
+    def put(v, at, g):
+        a = int(at * SR); b = min(n, a + len(v)); music[a:b] += v[: b - a] * g
+    for k, (root, notes) in enumerate(chords):
+        t0 = k * bar
+        for off in (0.0, bar * 0.375, bar * 0.75):
+            for j, m in enumerate(notes):
+                put(ep(hz(m), 2.2), t0 + off + 0.012 * j, 0.11 if off == 0 else 0.07)
+        for off, m in ((0.0, root - 12), (bar * 0.5, root - 12 + 7), (bar * 0.875, root - 12 + 12)):   # round bass
+            d = bar * 0.45; t_ = np.arange(int(d * SR)) / SR; f = hz(m)
+            put((np.sin(2 * np.pi * f * t_) + 0.25 * np.sin(4 * np.pi * f * t_)) * np.exp(-t_ / 0.6) * np.minimum(1, t_ / 0.02), t0 + off, 0.28)
+    # the lead: a lazy tune over the eight bars (MIDI note, start in bars, length in bars)
+    tune = [(72, 0.0, 0.9), (69, 1.0, 0.5), (71, 1.5, 0.45), (67, 2.0, 1.4), (69, 3.5, 0.45), (72, 4.0, 0.7),
+            (76, 4.75, 0.7), (74, 5.5, 0.45), (72, 6.0, 1.2), (69, 7.25, 0.6)]
+    for m, st, ln in tune:
+        d = ln * bar; t_ = np.arange(int(d * SR)) / SR; f = hz(m) * (1 + 0.006 * np.sin(2 * np.pi * 5.2 * t_) * np.minimum(1, t_ / 0.4))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        v = np.sin(ph) + 0.45 * np.sin(2 * ph) + 0.2 * np.sin(3 * ph) + 0.08 * rng.standard_normal(len(t_))   # breath
+        v *= np.minimum(1, t_ / 0.12) * np.minimum(1, (d - t_) / 0.25)
+        put(v, st * bar, 0.06)
+    # tape wow: wobble the playback time, then squeeze it through a small ceiling speaker
+    wob = tt + 0.006 * np.sin(2 * np.pi * 0.55 * tt) + 0.0015 * np.sin(2 * np.pi * 3.1 * tt)
+    music = np.interp(wob, tt, music)
+    music = sat(filt(mono(music), 'bandpass', [180, 3200]), 1.4)
+    music = verb(music, ROOM_L, 1.4)[:n] * (0.75 + 0.25 * smooth_noise(n, 0.15))[:, None]
+    fountain = filt(rng.standard_normal((n, 2)), 'bandpass', [700, 6000]) * (0.7 + 0.3 * smooth_noise(n, 4.0)[:, None]) * 0.02
+    esc = hum(dur, 58, [(1, 0.5), (2, 0.3), (3, 0.1)], 0.012) * lfo(n, 0.3, 0.15)[:, None]
+    tick = np.zeros((n, 2))
+    for a in range(int(0.3 * SR), n, int(0.55 * SR)):                # escalator step plates passing the comb
+        d = int(0.03 * SR); tick[a:a + d] += filt(rng.standard_normal((d, 2)), 'bandpass', [1200, 3000]) * np.exp(-np.arange(d) / (0.006 * SR))[:, None] * 0.02
+    buzz = mono(sum(a * np.sin(2 * np.pi * 120 * k * tt) for k, a in ((1, 1), (2, 0.5), (3, 0.3), (5, 0.15)))) * 0.004 * (smooth_noise(n, 0.3) > 0.5)[:, None]
+    y = mix((music, 0.9, 0), (fountain, 1.0, 0), (esc, 1.0, 0), (verb(tick, ROOM_L, 0.8)[:n], 1.0, 0), (buzz, 1.0, 0))
+    return finish(loopify(filt(y[:n], 'lowpass', 7500)), peak=0.3)   # dense music: a lower peak keeps it as loud as the others
+
 AMBIENCE = {'amb_relay': amb_relay, 'amb_spindle': amb_spindle, 'amb_cistern': amb_cistern, 'amb_confetti': amb_confetti,
             'amb_halcyon': amb_halcyon, 'amb_starlite': amb_starlite, 'amb_coralline': amb_coralline,
             'amb_kosmograd': amb_kosmograd, 'amb_gunmetal': amb_gunmetal, 'amb_lumen': amb_lumen,
-            'amb_whirligig': amb_whirligig}
+            'amb_whirligig': amb_whirligig, 'amb_palmside': amb_palmside}
 
 # ------------------------------------------------------------------ write
 def to_ogg(y, path, q):

@@ -849,7 +849,7 @@ export class World {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.material.name || '';
-      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass|Frosted|Dome/.test(o.parent?.name || '');
+      o.castShadow = !/Rails|Lifts|PickupPads|TeamTrim|Water|Glass|Frosted|Dome|Roof|Skylight|Neon|Signs|ShopWindows|FountainJet/.test(o.parent?.name || '');
       o.receiveShadow = true;
       // These trims sit exactly on the faces of the decks, cover, floors and ceilings they decorate, which makes the
       // two surfaces flicker through each other (z-fighting) as you move. Nudge the trim forward in depth.

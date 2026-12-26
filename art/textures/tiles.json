@@ -10,7 +10,8 @@
   "kosmograd": "cosmo",
   "gunmetal": "metalheart",
   "lumen": "scholastic",
-  "whirligig": "wacky"
+  "whirligig": "wacky",
+  "palmside": "vapor"
  },
  "tile": {
   "ultra": {
@@ -497,6 +498,56 @@
    "deckb": [
     6,
     3
+   ]
+  },
+  "vapor": {
+   "floor": [
+    4,
+    4
+   ],
+   "wall": [
+    9,
+    9
+   ],
+   "ramp": [
+    2,
+    2
+   ],
+   "catwalk": [
+    3,
+    3
+   ],
+   "deck": [
+    6,
+    3
+   ],
+   "bunker": [
+    1.5,
+    1.5
+   ],
+   "cover": [
+    1.5,
+    1.5
+   ],
+   "pit": [
+    4,
+    4
+   ],
+   "metal": [
+    1,
+    1
+   ],
+   "ceiling": [
+    4,
+    4
+   ],
+   "deckb": [
+    6,
+    3
+   ],
+   "signs": [
+    1,
+    1
    ]
   }
  }
