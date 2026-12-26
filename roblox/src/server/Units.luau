@@ -11,7 +11,7 @@ local Armor = require(Shared.Characters.Armor)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
-export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
+export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number, spin: number, lastShot: number }
 export type UState = {
 	slot: number, -- which of the two guns is in hand
 	carry: { string }, -- the two guns, by id
@@ -27,6 +27,8 @@ export type UState = {
 	kills: number,
 	deaths: number,
 	hill: number, -- seconds spent holding the hill
+	chill: number, -- frost from the Chill Ray, 0 to 1
+	chillAt: number, -- when it last hit
 }
 
 local Units = {}
@@ -51,7 +53,7 @@ function Units.isPlayer(u): boolean
 end
 
 function Units.newWeapon(mag: number, reserve: number): WeaponState
-	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0, spin = 0, lastShot = 0 }
 end
 
 -- What everyone starts a life with.
@@ -64,6 +66,7 @@ function Units.arm(st)
 	end
 	st.grenades = table.clone(T.Grenades.start)
 	st.nextThrow = 0
+	st.chill, st.chillAt = 0, 0
 end
 
 -- The gun in hand: its definition and its ammo.
@@ -200,6 +203,23 @@ function Units.setVitals(u)
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
 		Armor.showShield(char, st.shield / T.maxShield)
+	end
+end
+
+-- Frost slows you: players slow themselves by this attribute (client Movement.luau), the server slows the bots.
+function Units.showChill(u)
+	local st = state[u]
+	local char = u.Character
+	if not st or not char then
+		return
+	end
+	local shown = math.ceil(st.chill * 20) / 20 -- in steps, so a thaw isn't a message every frame
+	if (char:GetAttribute("Chill") or 0) ~= shown then
+		char:SetAttribute("Chill", shown)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and not Units.isPlayer(u) then
+			hum.WalkSpeed = T.walkSpeed * (1 - T.Chill.slow * shown)
+		end
 	end
 end
 

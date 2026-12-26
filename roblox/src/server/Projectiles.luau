@@ -1,4 +1,4 @@
--- Comets, Bounce Orbs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
+-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
 -- has the flight itself. Clients hear about each one twice: when it starts (Remotes.Projectile) and when it bursts (Boom).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -112,6 +112,34 @@ local function meets(owner, f: Flight.Flight, from: Vector3): boolean
 	return false
 end
 
+-- Who a Saucer disc runs into on the way from `from`. Once it has bounced, that can be whoever fired it.
+local function touched(owner, f: Flight.Flight, from: Vector3)
+	local d = T.Projectiles[f.kind]
+	for i = 1, 4 do
+		local at = from:Lerp(f.pos, i / 4)
+		for u, st in Units.state do
+			local feet = st.alive and (if u == owner then f.bounces < d.bounces else Units.isFoe(owner, u)) and feetOf(u)
+			if feet and Vector2.new(at.X - feet.X, at.Z - feet.Z).Magnitude < RADIUS + d.reach
+				and at.Y > feet.Y - 0.2 * S and at.Y < feet.Y + HEIGHT + 0.2 * S then
+				f.pos = at
+				return u
+			end
+		end
+	end
+	return nil
+end
+
+local function strike(victim, owner, f: Flight.Flight)
+	local d = T.Projectiles[f.kind]
+	local way = Vector3.new(f.vel.X, 0, f.vel.Z)
+	if way.Magnitude > 0.01 then
+		Projectiles.push(victim, way.Unit * d.push)
+	end
+	Combat.damage(victim, owner, d.damage * (if victim == owner then d.selfMult else 1), false, nil, d.name, {
+		bleed = true, at = f.pos, from = f.pos - f.vel.Unit * S,
+	})
+end
+
 -- Every frame.
 function Projectiles.step(dt: number)
 	for i = #live, 1, -1 do
@@ -119,13 +147,23 @@ function Projectiles.step(dt: number)
 		if not p then
 			continue
 		end
+		local direct = T.Projectiles[p.flight.kind].direct
+		local victim = nil
 		local burst = Flight.advance(p.flight, dt, mapParams, function(f, from)
+			if direct then
+				victim = touched(p.owner, f, from)
+				return victim ~= nil
+			end
 			return meets(p.owner, f, from)
 		end)
 		if burst then
 			table.remove(live, i)
 			Remotes.Boom:FireAllClients(p.id, p.flight.kind, p.flight.pos)
-			blast(p.owner, p.flight.kind, p.flight.pos)
+			if victim then
+				strike(victim, p.owner, p.flight)
+			elseif not direct then
+				blast(p.owner, p.flight.kind, p.flight.pos)
+			end
 		end
 	end
 end
@@ -146,7 +184,8 @@ end)
 -- A grenade close to `at` that isn't theirs, for bots to run from.
 function Projectiles.threat(u, at: Vector3): Vector3?
 	for _, p in live do
-		if p.owner ~= u and not T.Projectiles[p.flight.kind].contact and (p.flight.pos - at).Magnitude < 5 * S then
+		local d = T.Projectiles[p.flight.kind]
+		if p.owner ~= u and not d.contact and not d.direct and (p.flight.pos - at).Magnitude < 5 * S then
 			return p.flight.pos
 		end
 	end

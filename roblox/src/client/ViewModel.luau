@@ -35,6 +35,7 @@ local throwStart = -math.huge
 local fireStart = -math.huge
 local slashStart, slashSide = -math.huge, -1
 local lungeUntil = 0 -- the blade stays cocked while you fly at someone
+local spin = 0 -- how hard the Arc Repeater is shaking
 local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
@@ -131,6 +132,11 @@ function ViewModel.setLoaded(on: boolean)
 	loaded = on
 end
 
+-- How far the Arc Repeater has spun up, 0 to 1.
+function ViewModel.setSpin(to: number)
+	spin = to
+end
+
 -- Strikes with the gun. `lunge`: seconds you may be flying at someone first, with the gun drawn back.
 function ViewModel.melee(lunge: number)
 	meleeStart = os.clock()
@@ -211,6 +217,9 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 		end
 	end
 	place *= Effects.jolt()
+	if spin > 0 then
+		place *= GunAnim.shiver(spin)
+	end
 	place *= gun:GetAttribute("Turn") or CFrame.identity
 	local root = camera.CFrame * place
 	local to = table.create(#parts)

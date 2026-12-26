@@ -1,4 +1,4 @@
--- Comets, Bounce Orbs and grenades as this client sees them. Each flies here on the same path as on the server
+-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
 -- (shared/Projectiles.luau) until the server says it has burst. Your own start the moment you fire, without waiting.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,12 +7,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local Effects = require(script.Parent.Effects)
+local Impacts = require(script.Parent.Impacts)
 
 local player = Players.LocalPlayer
 
 local Projectiles = {}
 
-local SCALE = { frag = 1.4, pulse = 1.4, comet = 1.6 } -- bigger than life, to be seen coming
+local SCALE = { frag = 1.4, pulse = 1.4, comet = 1.6, disc = 2.4 } -- bigger than life, to be seen coming
 local EASE = 0.15 -- seconds to glide onto the true path: from the gun's barrel, as the path starts at the eye
 local WAIT = 1 -- how long a copy waits, hidden, for the server to say where it burst
 
@@ -73,7 +74,7 @@ local function makeModel(kind: string): Model
 	trail.Attachment0, trail.Attachment1 = a, b
 	trail.Color = ColorSequence.new(d.color)
 	trail.Transparency = NumberSequence.new(0.3, 1)
-	trail.WidthScale = NumberSequence.new(1, 0.2)
+	trail.WidthScale = if d.direct then NumberSequence.new(0.4, 0.1) else NumberSequence.new(1, 0.2)
 	trail.Lifetime = if d.contact then 0.5 else 0.25
 	trail.FaceCamera = true
 	trail.LightEmission = 0.8
@@ -92,7 +93,7 @@ local function pose(s: Shown): CFrame
 	if T.Projectiles[f.kind].contact then
 		return CFrame.lookAt(at, at + f.vel)
 	end
-	return CFrame.new(at) * s.spin
+	return CFrame.new(at) * s.spin -- discs spin flat
 end
 
 local function show(key: string, flight: Flight.Flight, from: Vector3?)
@@ -166,7 +167,12 @@ function Projectiles.step(dt: number)
 			continue
 		end
 		s.since += dt
-		if not s.flight.bounced then
+		if T.Projectiles[s.flight.kind].direct then
+			s.spin *= CFrame.Angles(0, 25 * dt, 0)
+			if s.flight.bounced then
+				Impacts.ricochet(s.flight.pos)
+			end
+		elseif not s.flight.bounced then
 			s.spin *= CFrame.Angles(-9 * dt, 0, 4 * dt) -- tumbles in the air
 		end
 		s.model:PivotTo(pose(s))

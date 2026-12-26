@@ -1,7 +1,6 @@
 -- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
 -- Each entry is {x, z, what}, in metres, and takes over the nearest pad. A list of guns takes turns, one per respawn.
--- Guns that aren't in Tuning.Weapons yet (Arc, Chill Ray, Marksman, Saucer, Swarm Pod) are left out, and a pad with
--- nothing left stays empty; add the gun to Tuning and it appears here.
+-- Guns that aren't in Tuning.Weapons yet (the Swarm Pod) are left out; add the gun to Tuning and it appears here.
 local T = require(script.Parent.Tuning)
 local S = T.S
 

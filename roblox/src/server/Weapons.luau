@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local lock = require(Shared.BladeLock)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
 local Match = require(script.Parent.Match)
@@ -32,6 +33,10 @@ local function headOf(u): Vector3?
 end
 
 -- ---------------------------------------------------------------- rules shared by players and bots
+-- Shots sent evenly arrive bunched up, so one may come this many seconds early. What it gains, the next one has to wait:
+-- over a few shots nobody fires faster than the gun does.
+local EARLY = 0.1
+
 -- Every shot uses the same rate and ammo rules. Returns the weapon def if the shot is allowed.
 function Weapons.takeShot(u)
 	local st = state[u]
@@ -40,22 +45,17 @@ function Weapons.takeShot(u)
 	end
 	local def, w = Units.held(u)
 	local now = os.clock()
-	if now < w.reloadDone or w.mag <= 0 then
+	local early = if Units.isPlayer(u) then EARLY else 0
+	if now < w.reloadDone or w.mag <= 0 or now < w.nextShot - early then
 		return nil
 	end
-	-- Rate check, with 30% slack for network jitter. A burst gets burstGap between shots, then the cooldown.
-	if w.burstLeft > 0 then
-		if now < w.nextShot - def.burstGap * 0.3 then
-			return nil
-		end
-		w.burstLeft -= 1
-	else
-		if now < w.nextShot - def.cooldown * 0.3 then
-			return nil
-		end
-		w.burstLeft = def.burst - 1
-	end
-	w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
+	-- A burst gets burstGap between shots, then the cooldown.
+	w.burstLeft = if w.burstLeft > 0 then w.burstLeft - 1 else def.burst - 1
+	-- the trigger counts as held for as long as the shots keep coming
+	local since = now - w.lastShot
+	w.spin = Spin.after(def, w.spin, since, since < def.cooldown + 2 * EARLY)
+	w.lastShot = now
+	w.nextShot = math.max(now, w.nextShot) + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
 	return def
 end
@@ -215,7 +215,12 @@ local function applyHits(u, def, origin: Vector3, hits: { { victim: any, pos: Ve
 	end
 	for victim, amount in total do
 		local head = kill[victim]
-		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head, at = at[victim] })
+		if def.chill then
+			Combat.chill(victim, u, def.chill)
+		end
+		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, {
+			bleed = def.bleed, kill = def.headInstakill and head, at = at[victim], shieldMult = def.shieldMult, healthMult = def.healthMult,
+		})
 	end
 end
 

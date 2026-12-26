@@ -1,4 +1,4 @@
--- How Comets, Bounce Orbs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
+-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
 -- decides what it hits; every client flies its own copy of the same path to draw it, so nothing is sent while it is in
 -- the air. Both take the same fixed steps, so both see the same bounces.
 local T = require(script.Parent.Tuning)

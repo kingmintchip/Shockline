@@ -43,6 +43,10 @@ function Effects.boom(kind: string, at: Vector3)
 		return
 	end
 	local d = T.Projectiles[kind]
+	if d.direct then -- a disc breaks up without a blast
+		ball(at, d.color, 0.8 * S, 0.15)
+		return
+	end
 	ball(at, d.color, d.radius * 1.1, 0.35)
 	ball(at, Color3.new(1, 1, 1), d.radius * 0.5, 0.18)
 	if d.push > 0 then
