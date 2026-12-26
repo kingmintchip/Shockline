@@ -28,11 +28,12 @@ local function loadPads()
 	end
 	for _, m in markers:GetChildren() do
 		if m:GetAttribute("Kind") == "JumpPad" or m:GetAttribute("Kind") == "Lift" then
-			table.insert(pads, { pos = m.Position, push = m:GetAttribute("Push"), lift = m:GetAttribute("Kind") == "Lift" })
+			table.insert(pads, { pos = m.Position, push = m:GetAttribute("Push"), rise = m:GetAttribute("Rise"), lift = m:GetAttribute("Kind") == "Lift" })
 		end
 	end
 end
 local lastPad, padPush = nil, nil
+local rising, drift = nil, nil
 
 -- Every frame while alive.
 function Movement.step(hum: Humanoid, hrp: BasePart)
@@ -48,22 +49,42 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 			end
 		end
 		if here and here ~= lastPad then
-			local up = if here.lift then T.padUp * 12.2 / 11.2 else T.padUp
+			-- a pad with a Rise throws 1.2 m higher than the platform it serves
+			local up = if here.rise then math.sqrt(2 * T.gravity * (here.rise + 1.2 * T.S))
+				elseif here.lift then T.padUp * 12.2 / 11.2
+				else T.padUp
 			hrp.AssemblyLinearVelocity = Vector3.new(0, up, 0)
 			hum:ChangeState(Enum.HumanoidStateType.Freefall)
-			padPush = if here.push then { push = here.push, y = here.pos.Y + T.padRise } else nil
+			rising, drift = if here.rise then here.pos else nil, nil
+			padPush = if here.push then { push = here.push, y = here.pos.Y + (here.rise or T.padRise) } else nil
 		end
 		lastPad = here
+		if not here then
+			rising, drift = nil, nil
+		end
 	elseif padPush and feet.Y > padPush.y then
 		local v = hrp.AssemblyLinearVelocity
-		hrp.AssemblyLinearVelocity = Vector3.new(padPush.push.X * T.padDrift, v.Y, padPush.push.Z * T.padDrift)
-		padPush = nil
+		drift = padPush.push * T.padDrift
+		hrp.AssemblyLinearVelocity = Vector3.new(drift.X, v.Y, drift.Z)
+		padPush, rising = nil, nil
+	elseif rising then
+		-- a high pad goes up between a bridge and a platform: stay over its middle until clear, or you hit your head
+		local v = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new((rising.X - feet.X) * 8, v.Y, (rising.Z - feet.Z) * 8)
+	elseif drift then
+		-- the Humanoid brakes in the air when no key is held; keep drifting unless the player steers
+		if hum.MoveDirection.Magnitude > 0.1 then
+			drift = nil
+		else
+			hrp.AssemblyLinearVelocity = Vector3.new(drift.X, hrp.AssemblyLinearVelocity.Y, drift.Z)
+		end
 	end
 end
 
 -- A new life: forget the last pad.
 function Movement.reset()
 	lastPad, padPush = nil, nil
+	rising, drift = nil, nil
 end
 
 function Movement.start()

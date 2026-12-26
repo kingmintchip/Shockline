@@ -16,16 +16,38 @@ RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as R
 LOOKS = {
     "confetti": {"sky": 0xfff4fa, "ground": 0xe8d4e0, "sun": 0xfff6ea, "fog": [0xf2ecfa, 70, 190],
                  "skyGrad": [0x6cc4f0, 0xbfe4f8, 0xfbdcec]},
+    "gunmetal": {"sky": 0xdfe6ee, "ground": 0x15181c, "sun": 0xf4f8ff, "fog": [0x0e1013, 30, 90],
+                 "skyGrad": [0x050607, 0x0e1013, 0x2a3038]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
 # lighting, atmosphere, grade and bloom hold Roblox property values (a colour is [r, g, b], 0 to 255). backdrop is a
 # colour for an unlit shell that hides the sky. lights are lamps: pos and range in metres.
 LIGHTING = {
+    # Metalheart: no sky, a cold white light down the shaft, yellow round the platform, a team lamp over each base.
+    # First values, not yet seen in Studio.
+    "gunmetal": {
+        "lighting": {"ClockTime": 12, "Brightness": 1.8, "ExposureCompensation": 0, "EnvironmentDiffuseScale": 0.2,
+                     "EnvironmentSpecularScale": 0.3, "Ambient": [52, 56, 68], "OutdoorAmbient": [72, 78, 92],
+                     "ColorShift_Top": [244, 248, 255]},
+        "atmosphere": {"Density": 0.12, "Haze": 0, "Color": [14, 16, 19], "Decay": [14, 16, 19]},
+        "grade": {"Saturation": 0.1, "Contrast": 0.12, "Brightness": 0},
+        "bloom": {"Intensity": 0.4, "Size": 20, "Threshold": 1.4},
+        "backdrop": [14, 16, 19],
+        "lights": [
+            {"pos": [0, 1.0, 0], "color": [255, 194, 26], "brightness": 1.5, "range": 9},
+            {"pos": [-14, 8, 0], "color": [255, 160, 32], "brightness": 1.5, "range": 14},
+            {"pos": [14, 8, 0], "color": [61, 139, 255], "brightness": 1.5, "range": 14},
+        ],
+    },
 }
 
-# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js (metres, seconds, dir is x, z).
+# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
+# a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
 LANES = {
+    "gunmetal": {"on": 20, "off": 20, "speed": 0.95, "list": [
+        {"box": [-11.6, -9.4, -9.6, 2], "y": 0, "dir": [0, 1]}, {"box": [9.6, -2, 11.6, 9.4], "y": 0, "dir": [0, -1]},
+        {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
 }
 
 

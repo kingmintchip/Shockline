@@ -7,6 +7,7 @@
 local Lighting = game:GetService("Lighting")
 
 local T = require(script.Parent.Tuning)
+local Lanes = require(script.Parent.Lanes)
 local S = T.S
 
 local MapBuilder = {}
@@ -300,6 +301,7 @@ function MapBuilder.build(map): Folder
 	end
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
+	Lanes.build(map, root)
 
 	local visual = MapBuilder.findVisual(map)
 	if visual then
