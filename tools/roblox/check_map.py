@@ -8,7 +8,8 @@ Runs the real MapBuilder.luau in lune (https://github.com/lune-org/lune) on the 
   * look     scenery at body height that you would walk straight through (a warning, not a failure)
   * budget   pieces, triangles and textures, against what a phone can draw
 Bodies are tried at two sizes: 0.28 m (a Roblox character's root part, which fits through gaps the browser game's 0.4 m
-body can't) and 0.4 m. Exits 1 if anything but a warning turns up. Needs numpy.
+body can't) and 0.4 m. Jumps across gaps count only if the map lists them as hops, so a "trap" may have a way out by
+jumping a gap: look before fixing. Exits 1 if anything but a warning turns up. Needs numpy.
 """
 import json, math, os, struct, subprocess, sys, tempfile
 from collections import deque
@@ -74,6 +75,20 @@ roblox.implementMethod("Model", "GetBoundingBox", function(m)
 	end
 	return rot * CFrame.new((lo + hi) * 0.5), hi - lo
 end)
+roblox.implementMethod("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
+-- Good enough for what the shared modules use it for: straight down onto the collision parts (a wedge counts as its box).
+roblox.implementMethod("Workspace", "Raycast", function(ws, from, dir)
+	local best
+	for _, p in ws:FindFirstChild("ShocklineMap", true):FindFirstChild("Collision"):GetChildren() do
+		local at, half = p.CFrame.Position, (p.CFrame - p.CFrame.Position):VectorToWorldSpace(p.Size * 0.5)
+		local top = at.Y + math.abs(half.Y)
+		if math.abs(from.X - at.X) <= math.abs(half.X) and math.abs(from.Z - at.Z) <= math.abs(half.Z)
+			and top <= from.Y and top >= from.Y + dir.Y and (not best or top > best) then
+			best = top
+		end
+	end
+	return best and { Position = Vector3.new(from.X, best, from.Z) }
+end)
 
 local function luauFile(path, env)
 	return luau.load(fs.readFile(path), { debugName = path, environment = env or {} })()
@@ -90,11 +105,18 @@ local function build(quarter)
 	local workspace = game:GetService("Workspace")
 	local env = {
 		game = game, workspace = workspace, warn = function(m) error(m) end,
-		script = { Parent = { Tuning = "tuning" } }, require = function() return { S = S, gravity = 15 * S } end,
 		Vector3 = setmetatable({ zero = Vector3.new(), one = Vector3.new(1, 1, 1), xAxis = Vector3.new(1, 0, 0),
 			yAxis = Vector3.new(0, 1, 0), zAxis = Vector3.new(0, 0, 1) }, { __index = Vector3 }),
 		CFrame = CFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
+		RaycastParams = { new = function() return {} end }, task = { spawn = function() end },
 	}
+	-- MapBuilder's neighbours in shared/ load the same way it does
+	local loaded = {}
+	env.script = { Parent = setmetatable({}, { __index = function(_, k) return k end }) }
+	env.require = function(k)
+		if not loaded[k] then loaded[k] = luauFile(root .. "/roblox/src/shared/" .. k .. ".luau", env) end
+		return loaded[k]
+	end
 	local model = Instance.new("Model")
 	model.Name = name .. "_visual"
 	model:SetAttribute("Key", quarter)
@@ -107,7 +129,7 @@ local function build(quarter)
 		place(part, pivots[quarter] * CFrame.new(p.center[1], p.center[2], p.center[3]))
 		part.Parent = model
 	end
-	luauFile(root .. "/roblox/src/shared/MapBuilder.luau", env).build(MAP)
+	env.require("MapBuilder").build(MAP)
 
 	local worst = 0
 	for i, p in parts(model) do
@@ -143,7 +165,7 @@ for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChi
 			min = { at.X - half.X, at.Y - half.Y, at.Z - half.Z }, max = { at.X + half.X, at.Y + half.Y, at.Z + half.Z } })
 	end
 end
-out.markers, out.size = MAP.markers, MAP.size
+out.markers, out.size, out.hops = MAP.markers, MAP.size, MAP.hops or {}
 print("RESULT" .. serde.encode("json", out))
 '''
 
@@ -328,6 +350,15 @@ def check_body(level, r):
                         n = space.at(x + i * CELL, y, z + k * CELL)
                         if n and abs(space.where(n)[1] - y) < 0.1:
                             boost.setdefault(n, []).append(end)
+
+    # gaps the map says can be jumped (this check doesn't work out jumps across gaps by itself)
+    for h in level["hops"]:
+        a, b = space.at(*h[:3]), space.at(*h[3:])
+        if a is None or b is None:
+            problems.append(f"hop {h} starts or ends inside something")
+            continue
+        boost.setdefault(a, []).append(b)
+        boost.setdefault(b, []).append(a)
 
     edges = lambda n: list(space.moves(n)) + boost.get(n, [])
     reach = flood(starts, edges)

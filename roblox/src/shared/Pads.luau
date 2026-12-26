@@ -1,0 +1,129 @@
+-- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
+-- ride again. The same code flies players (on their own machine) and bots (on the server).
+local T = require(script.Parent.Tuning)
+local S = T.S
+
+local Pads = {}
+
+export type Pad = { pos: Vector3, push: Vector3?, rise: number?, lift: boolean }
+
+-- Reads the pads from the built map (workspace.ShocklineMap).
+function Pads.list(root: Instance): { Pad }
+	local pads = {}
+	for _, m in root:WaitForChild("Markers"):GetChildren() do
+		local kind = m:GetAttribute("Kind")
+		if kind == "JumpPad" or kind == "Lift" then
+			table.insert(pads, { pos = m.Position, push = m:GetAttribute("Push"), rise = m:GetAttribute("Rise"), lift = kind == "Lift" })
+		end
+	end
+	return pads
+end
+
+-- One flier's pad state. Call step every frame while alive, reset on a new life.
+-- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
+-- only on the high ones.
+function Pads.rider(pads: { Pad }, hold: boolean?)
+	local rider = {}
+	local last, over, drift, clearY = nil, nil, nil, nil
+
+	function rider.reset()
+		last, over, drift, clearY = nil, nil, nil, nil
+	end
+
+	function rider.step(hum: Humanoid, hrp: BasePart)
+		local feet = hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0)
+		local v = hrp.AssemblyLinearVelocity
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			local here: Pad? = nil
+			for _, p in pads do
+				local off = feet - p.pos
+				if Vector2.new(off.X, off.Z).Magnitude < T.padRadius and math.abs(off.Y) < 1.5 then
+					here = p
+					break
+				end
+			end
+			if here and here ~= last then
+				-- a pad with a Rise throws 1.2 m higher than the platform it serves
+				local up = if here.rise then math.sqrt(2 * T.gravity * (here.rise + 1.2 * S))
+					elseif here.lift then T.padUp * 12.2 / 11.2
+					else T.padUp
+				hrp.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+				over = if here.push and (here.rise or hold) then here.pos else nil
+				drift = if here.push then here.push * T.padDrift else nil
+				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
+			elseif not here then
+				over, drift, clearY = nil, nil, nil
+			end
+			last = here
+		elseif clearY then
+			if feet.Y > clearY then
+				hrp.AssemblyLinearVelocity = Vector3.new(drift.X, v.Y, drift.Z)
+				over, clearY = nil, nil
+			elseif over then
+				-- a high pad goes up between a bridge and a platform: off its middle, you hit your head
+				hrp.AssemblyLinearVelocity = Vector3.new((over.X - feet.X) * 8, v.Y, (over.Z - feet.Z) * 8)
+			end
+		elseif drift then
+			-- the Humanoid brakes in the air when no key is held; keep drifting unless the player steers
+			if hum.MoveDirection.Magnitude > 0.1 then
+				drift = nil
+			else
+				hrp.AssemblyLinearVelocity = Vector3.new(drift.X, v.Y, drift.Z)
+			end
+		end
+	end
+
+	return rider
+end
+
+local function link(root: Instance, a: Vector3, b: Vector3, label: string, bothWays: boolean)
+	local ends = {}
+	for i, at in { a, b } do
+		local p = Instance.new("Part")
+		p.Name = label .. i
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Transparency = 1
+		p.Size = Vector3.one * 0.2
+		p.Position = at
+		p.Parent = root
+		local att = Instance.new("Attachment")
+		att.Parent = p
+		ends[i] = att
+	end
+	local l = Instance.new("PathfindingLink")
+	l.Attachment0, l.Attachment1 = ends[1], ends[2]
+	l.Label = label
+	l.IsBidirectional = bothWays
+	l.Parent = root
+end
+
+-- Tells Roblox's pathfinding about pad rides, and about the map's own hops (map.hops: gaps worth jumping, in metres).
+-- Without these, a bot that drops into Gunmetal's shaft can never leave it. Hop waypoints carry the label "Hop".
+function Pads.addLinks(map, root: Instance)
+	local folder = Instance.new("Folder")
+	folder.Name = "PathLinks"
+	folder.Parent = root
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { root:WaitForChild("Collision") }
+	for _, p in Pads.list(root) do
+		if p.push then
+			local top = p.pos + p.push * 2.9 * S + Vector3.new(0, (p.rise or T.padRise) + 1 * S, 0)
+			local hit = workspace:Raycast(top, Vector3.new(0, -3 * S, 0), params)
+			if hit and hit.Position.Y > p.pos.Y + 1 * S then
+				link(folder, p.pos, hit.Position, "Pad", false)
+			else
+				warn(`[Shockline] The jump pad at {p.pos} lands on nothing.`)
+			end
+		end
+	end
+	for _, h in map.hops or {} do
+		link(folder, Vector3.new(h[1], h[2], h[3]) * S, Vector3.new(h[4], h[5], h[6]) * S, "Hop", true)
+	end
+end
+
+return Pads

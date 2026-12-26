@@ -18,6 +18,8 @@ LOOKS = {
                  "skyGrad": [0x6cc4f0, 0xbfe4f8, 0xfbdcec]},
     "starlite": {"sky": 0xffb48a, "ground": 0x4a3058, "sun": 0xffa070, "fog": [0x6a3a6e, 55, 170],
                  "skyGrad": [0x1c1840, 0x7a3a78, 0xf2a65a]},
+    "gunmetal": {"sky": 0xdfe6ee, "ground": 0x15181c, "sun": 0xf4f8ff, "fog": [0x0e1013, 30, 90],
+                 "skyGrad": [0x050607, 0x0e1013, 0x2a3038]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -35,10 +37,35 @@ LIGHTING = {
         "lights": [{"pos": [-23, 6.4, 0], "range": 16, "color": [255, 122, 61], "brightness": 1.5},
                    {"pos": [23, 6.4, 0], "range": 16, "color": [43, 179, 177], "brightness": 1.5},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [242, 123, 165], "brightness": 1.5}]},
+    # Metalheart: no sky, a cold white light down the shaft, yellow round the platform, a team lamp over each base.
+    # First values, not yet seen in Studio.
+    "gunmetal": {
+        "lighting": {"ClockTime": 12, "Brightness": 1.8, "ExposureCompensation": 0, "EnvironmentDiffuseScale": 0.2,
+                     "EnvironmentSpecularScale": 0.3, "Ambient": [52, 56, 68], "OutdoorAmbient": [72, 78, 92],
+                     "ColorShift_Top": [244, 248, 255]},
+        "atmosphere": {"Density": 0.12, "Haze": 0, "Color": [14, 16, 19], "Decay": [14, 16, 19]},
+        "grade": {"Saturation": 0.1, "Contrast": 0.12, "Brightness": 0},
+        "bloom": {"Intensity": 0.4, "Size": 20, "Threshold": 1.4},
+        "backdrop": [14, 16, 19],
+        "lights": [
+            {"pos": [0, 1.0, 0], "color": [255, 194, 26], "brightness": 1.5, "range": 9},
+            {"pos": [-14, 8, 0], "color": [255, 160, 32], "brightness": 1.5, "range": 14},
+            {"pos": [14, 8, 0], "color": [61, 139, 255], "brightness": 1.5, "range": 14},
+        ],
+    },
 }
 
-# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js (metres, seconds, dir is x, z).
+# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
+# a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
 LANES = {
+    "gunmetal": {"on": 20, "off": 20, "speed": 0.95, "list": [
+        {"box": [-11.6, -9.4, -9.6, 2], "y": 0, "dir": [0, 1]}, {"box": [9.6, -2, 11.6, 9.4], "y": 0, "dir": [0, -1]},
+        {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
+}
+
+# Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
+HOPS = {
+    "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
 }
 
 
@@ -97,6 +124,29 @@ def paint(mat):
     if mat.get("alphaMode") == "BLEND":
         out["alpha"] = round(pbr.get("baseColorFactor", [1, 1, 1, 1])[3], 2)  # glass
     return out
+
+
+def bake_glow(j, binchunk):
+    """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
+    for mat in j["materials"]:
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "emissiveTexture" not in mat or "baseColorTexture" not in pbr:
+            continue
+        from PIL import Image, ImageChops  # only needed for maps with glow textures
+        pics = []
+        for t in (pbr["baseColorTexture"], mat["emissiveTexture"]):
+            bv = j["bufferViews"][j["images"][j["textures"][t["index"]]["source"]]["bufferView"]]
+            at = bv.get("byteOffset", 0)
+            pics.append(Image.open(io.BytesIO(binchunk[at:at + bv["byteLength"]])).convert("RGB"))
+        out = io.BytesIO()
+        ImageChops.lighter(pics[0], pics[1].resize(pics[0].size)).save(out, "JPEG", quality=90)
+        binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
+        img = j["images"][j["textures"][pbr["baseColorTexture"]["index"]]["source"]]
+        j["bufferViews"].append({"buffer": 0, "byteOffset": len(binchunk), "byteLength": len(out.getvalue())})
+        img["bufferView"], img["mimeType"] = len(j["bufferViews"]) - 1, "image/jpeg"
+        binchunk += out.getvalue()
+    j["buffers"][0]["byteLength"] = len(binchunk)
+    return binchunk
 
 
 def bake_glow(j, binchunk):
@@ -212,6 +262,8 @@ def main(name):
         L.append(f"\tlighting = {lua(LIGHTING[name])},")
     if name in LANES:
         L.append(f"\tlanes = {lua(LANES[name])},")
+    if name in HOPS:
+        L.append(f"\thops = {lua(HOPS[name])},")
     L.append(f"\tprobes = {lua(probes)},")
     L.append(f"\tzones = {lua(zones)},")
     L.append("\t-- colours for the untextured pieces of the imported look (the importer drops them)")

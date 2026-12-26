@@ -6,13 +6,15 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
 - `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
+- `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_guns.glb` - the real Carbine and Pistol with first-person hands, in one import (33 meshes, about
   15,900 triangles). Not wired in yet: the game still shows block guns.
 - `assets/guns` - `GunRig.luau` (generated: piece positions, muzzle points, colours) and `Guns.luau`, which turns the
   import into `ReplicatedStorage.ShocklineModels`. See "Real guns" below.
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
-  the map builder and the character builder.
+  the map builder and the character builder. `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and
+  `Pads.luau` the jump pads, for players and bots.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, next match), `Spawns`, `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
@@ -30,7 +32,7 @@ Without the imports the game still runs: you see the blue collision boxes instea
 own avatars.
 
 ### Playing another map
-Import that map's `assets/<map>_visual.glb` the same way, remove the other map's look from Workspace, and set the `Map`
+Import that map's `assets/<map>_visual.glb` the same way (other maps' looks can stay; the builder puts them away) and set the `Map`
 attribute (text) on `ServerScriptService.Shockline.Main` to its name, such as `starlite`. The default is `confetti`.
 
 ## Rules carried over
@@ -47,6 +49,21 @@ attribute (text) on `ServerScriptService.Shockline.Main` to its name, such as `s
 with the real `MapBuilder` outside Studio. It fails on spots a player can enter but not leave, blocked spawns, pickups
 out of reach, broken jump pads, an import left turned the wrong way, or a look too heavy for phones. Run it before
 importing a map.
+
+## Starlite
+Import `assets/starlite_visual.glb` and set `Map` to `starlite`. In Studio, check:
+- The orange trim and sign are on the west wing (-X), over the Ember spawns. The map looks the same after a half turn.
+- The two middle pads land you on the rocket sign's platform, and the two outer pads on the canopies.
+- It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first
+  values, not yet compared with the browser.
+
+## Gunmetal
+Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
+`gunmetal`. The looks of other maps can stay in Workspace: the builder puts them away. In Studio, check:
+- Ember's orange trim is on the west side (-X), over the Ember spawns. The map looks the same after a half turn.
+- Both shaft pads land you on the middle platform, from any edge of the pad. They are the only way out of the shaft.
+- The four speed lanes push the way their arrows point, for bots too, and bots leave the shaft.
+- Lighting: `LIGHTING` in `tools/roblox/export_map.py` holds first values, not yet compared with the browser.
 
 ## Regenerate
 `python3 tools/roblox/export_map.py confetti` and `python3 tools/roblox/export_spaceman.py` rebuild the assets and the
