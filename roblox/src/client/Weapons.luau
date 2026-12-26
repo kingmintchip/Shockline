@@ -148,6 +148,10 @@ function Weapons.zoomFactor(): number
 	return if zoomed then 1 / weapon().zoom else 1
 end
 
+function Weapons.range(): number
+	return weapon().range
+end
+
 -- The server's count, which wins over ours.
 function Weapons.setAmmo(id: string, mag: number, reserve: number)
 	ammo[id] = { mag = mag, reserve = reserve }

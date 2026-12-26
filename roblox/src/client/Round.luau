@@ -1,6 +1,7 @@
 -- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
 local Players = game:GetService("Players")
 
+local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Touch = require(script.Parent.Touch)
@@ -38,10 +39,25 @@ local function refresh()
 	Scoreboard.setPinned(phase() == "Results")
 end
 
+-- The mode, how to win it and which side you're on, once you're on the map: the server marks your body with your team, then
+-- last of all with your gun.
+local announced = false
+local function announce()
+	local char = player.Character
+	if announced or phase() ~= "Playing" or inLobby() or not char or char:GetAttribute("Gun") == nil then
+		return
+	end
+	announced = true
+	local team = T.Teams[char:GetAttribute("Team")]
+	local side = if team then `You're {team.name}\n` else ""
+	Hud.center(`{side}{workspace:GetAttribute("Mode") or ""}\n{workspace:GetAttribute("Goal") or ""}`, 5, if team then team.color else nil)
+end
+
 local function onPhase()
 	refresh()
 	if phase() == "Playing" then
-		Hud.center(`{workspace:GetAttribute("Mode") or ""}\nFirst to {workspace:GetAttribute("ScoreLimit") or 0}`, 4)
+		announced = false
+		announce()
 	else
 		Hud.center("", 0)
 	end
@@ -50,6 +66,14 @@ end
 function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
+	local function onCharacter(char: Model)
+		char:GetAttributeChangedSignal("Gun"):Once(announce)
+		announce()
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		onCharacter(player.Character)
+	end
 	onPhase()
 end
 

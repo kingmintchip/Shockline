@@ -8,6 +8,9 @@
 --   GunAnim    its reload and melee moves
 --   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
 --   Tracers    shot lines
+--   TeamMarks  outlines in team colours, and your teammates' names
+--   Hill       the zone in Hill Hop
+--   Vote       choosing the next map and mode in the lobby
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -20,22 +23,26 @@ local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local HeldGuns = require(script.Parent.HeldGuns)
+local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
+local TeamMarks = require(script.Parent.TeamMarks)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
+local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
 
 local player = Players.LocalPlayer
 
 Input.start()
 Aim.start()
-Movement.start()
 Scoreboard.start()
 Round.start()
+TeamMarks.start()
+Vote.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -50,7 +57,9 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
+	Hill.step(now, char)
 	Hud.step(dt, now, char)
+	Hud.onTarget(alive and not Round.inLobby() and Aim.onTarget())
 	Input.step(Round.inLobby())
 end)
 
@@ -72,7 +81,7 @@ task.spawn(function()
 end)
 
 -- ---------------------------------------------------------------- messages from the server
-Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
+Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	if kind == "ammo" then
 		Weapons.setAmmo(a, b, c)
 	elseif kind == "hit" then
@@ -80,7 +89,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
 	elseif kind == "hurt" then
 		Hud.hurt()
 	elseif kind == "feed" then
-		Hud.feed(a, b, c)
+		Hud.feed(a, b, c, d, e)
 	elseif kind == "center" then
 		Hud.center(a, b)
 	end
@@ -98,10 +107,10 @@ Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
 	Weapons.reset()
-	Movement.reset()
 	char:WaitForChild("Humanoid")
 	Movement.setCrouch(false)
 	Weapons.equip()
+	Movement.reset()
 end
 player.CharacterAdded:Connect(onCharacter)
 if player.Character then

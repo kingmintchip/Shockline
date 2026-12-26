@@ -52,6 +52,21 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
+-- The body falls apart at the joints. Roblox can do that itself (BreakJointsOnDeath), but it breaks every weld as well, and
+-- the robot's skin and the armor, which don't collide, then drop through the floor. This keeps them on the limbs.
+local function fallApart(char: Model)
+	for _, d in char:GetDescendants() do
+		if d:IsA("Motor6D") then
+			d:Destroy()
+		end
+	end
+	for _, p in char:GetChildren() do
+		if p:IsA("BasePart") then
+			p.CanCollide = true
+		end
+	end
+end
+
 -- Sets a new character's movement and stands it at `pos`, looking toward `look`. Paint it first: armor changes its height.
 function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	local hum = char:WaitForChild("Humanoid") :: Humanoid
@@ -60,7 +75,10 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	hum.JumpPower = T.jumpVel
 	hum.MaxHealth = 100
 	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
+	hum.BreakJointsOnDeath = false
+	hum.Died:Once(function()
+		fallApart(char)
+	end)
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
 	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
@@ -76,7 +94,6 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 	end
 	Hitbox.attach(char)
-	char:SetAttribute("TeamIndex", ti) -- so a client can tell friend from foe (client Aim.luau)
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
@@ -111,6 +128,9 @@ function Spawns.spawn(u)
 	end
 	char:WaitForChild("Humanoid")
 	Spawns.paint(u, char)
+	char:SetAttribute("Team", Units.teamIndex(u)) -- client TeamMarks.luau outlines both teams and names your side
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Roblox's name tags would give enemies away
 	local pos = pickSpawn(u)
 	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then

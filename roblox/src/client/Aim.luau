@@ -46,8 +46,8 @@ local function isFoe(char: Model): boolean
 	if char == mine then
 		return false
 	end
-	local team = char:GetAttribute("TeamIndex")
-	return team == nil or mine == nil or team ~= mine:GetAttribute("TeamIndex")
+	local team = char:GetAttribute("Team")
+	return team == nil or mine == nil or team ~= mine:GetAttribute("Team")
 end
 
 -- Calls fn(angle from the aim, direction, distance) for the head and chest of every enemy.
@@ -92,6 +92,15 @@ function Aim.bend(cf: CFrame): CFrame
 		end
 	end)
 	return if bestDir then CFrame.lookAlong(cf.Position, bestDir) else cf
+end
+
+-- Whether a shot fired now would hit an enemy, leaving out spread. For the red crosshair, so it counts for a mouse too.
+function Aim.onTarget(): boolean
+	local cf = Aim.bend(camera.CFrame)
+	local hit = workspace:Raycast(cf.Position, cf.LookVector * Weapons.range(), Hitbox.shotParams(player.Character))
+	local folder = hit and hit.Instance.Parent
+	local char = folder and folder.Name == "Hitbox" and folder.Parent
+	return if char and char:IsA("Model") then isFoe(char) else false
 end
 
 local lastLook: Vector3? = nil
