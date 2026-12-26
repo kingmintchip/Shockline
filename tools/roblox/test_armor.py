@@ -5,6 +5,7 @@ built from the classic avatar's part sizes, stretched into other shapes. Checks 
   * the armor lines up whatever scale and turn Studio's importer gave it
   * every avatar ends with its neck at the same height and gets the identical hitbox
   * a character in the arena gets a gun, and its shots start at that gun's barrel, also while it reloads and strikes
+  * a ragdoll starts in the pose its owner died in, with every limb still attached
   * arms stay attached at every joint in every pose, the gun points where the player looks, and the hands reach it
 Usage: python3 tools/roblox/test_armor.py [path to lune] [folder to write each posed avatar to, for preview_armor.py]
 """
@@ -229,6 +230,7 @@ local POSES = {
 	{ name = "mag", pitch = 0, reload = 0.42 }, { name = "load", pitch = 0, reload = 0.74 }, { name = "strike", pitch = 0, melee = 0.3 },
 	{ name = "throw", pitch = 0, throw = 0.3 }, { name = "thrown", pitch = 0, throw = 0.55 },
 	{ name = "cock", pitch = 0, slash = 0.14 }, { name = "slash", pitch = 0, slash = 0.35 }, { name = "backslash", pitch = 0, slash = 0.35, side = -1 },
+	{ name = "flinch", pitch = 0, flinch = 1 },
 	{ name = "hurt", pitch = 0, shield = 0.5 }, { name = "broken", pitch = 0, shield = 0 },
 }
 local GUN_IDS = { "carbine", "pistol", "rail", "scatter", "rocket", "orb", "blade" }
@@ -293,7 +295,7 @@ for i, shape in SHAPES do
 				continue -- only the Cleaver slashes, and it does nothing else
 			end
 			local at = GunPose.apply(rig, { pitch = pose.pitch, reload = pose.reload, melee = pose.melee, support = support,
-				magWell = if pts.MagWell then pt("MagWell") else nil, slash = pose.slash, side = pose.side, throw = pose.throw, oneHanded = blade })
+				magWell = if pts.MagWell then pt("MagWell") else nil, slash = pose.slash, side = pose.side, throw = pose.throw, flinch = pose.flinch, oneHanded = blade })
 			Armor.showShield(char, pose.shield or 1)
 			settle(char, transforms)
 			settle(char, transforms) -- the gun hangs off the hand
@@ -374,6 +376,67 @@ for _, shape in SHAPES do
 	HeldGuns.step(1 / 60, 21) -- forgets a character that has gone
 end
 print("ok: every shape holds, reloads, strikes, slashes and throws with all seven weapons, and shots start at the barrel")
+-- ---------------------------------------------------------------- 5. ragdolls: a limp body starts exactly as it stood
+TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
+loaded["client/Round"] = { watch = function() end }
+services.CollectionService.GetTags = function() return {} end
+env.PhysicalProperties = roblox.PhysicalProperties
+roblox.implementMethod("Model", "GetPivot", function(m) return m.PrimaryPart.CFrame end)
+local Ragdolls = load("client/Ragdolls")
+for i, shape in SHAPES do
+	for _, how in { "limp", "explode", "melt" } do
+		local char = avatar(shape)
+		Armor.dress(char, Color3.fromRGB(255, 106, 31))
+		Hitbox.attach(char)
+		char:FindFirstChild("HumanoidRootPart").AssemblyLinearVelocity = Vector3.new() -- lune has no default for it
+		char.Parent = ws
+		local rig, pose = GunPose.rig(char), {}
+		for name, j in rig.joints do
+			j.inst = setmetatable({}, { __newindex = function(_, _, v) pose[name] = v end })
+		end
+		GunPose.apply(rig, { pitch = -0.5, melee = 0.3, support = Vector3.new(0, 0, -1) })
+		settle(char, pose)
+		local hrp = char:FindFirstChild("HumanoidRootPart").CFrame.Position
+		Ragdolls.fall(char, hrp + Vector3.new(0, 0, 10), 14, if how == "limp" then nil else how)
+		local body = ws:FindFirstChild("Body")
+		assert(body, "no body")
+		for _, d in char:GetDescendants() do
+			assert(not d:IsA("BasePart") or d.Transparency == 1, `{d.Name} of the real body still shows`)
+		end
+		local linked, sockets = {}, 0
+		for _, d in body:GetDescendants() do
+			assert(how == "melt" or not d:IsA("Motor6D"), "a joint is still stiff")
+			if d:IsA("BallSocketConstraint") then
+				local a0, a1 = d.Attachment0, d.Attachment1
+				local w0, w1 = a0.Parent.CFrame * a0.CFrame, a1.Parent.CFrame * a1.CFrame
+				near(w0.Position, w1.Position, `{shape.name}'s ragdoll {a1.Parent.Name}`, 0.001)
+				local swing = math.deg(math.acos(math.clamp(w0.RightVector:Dot(w1.RightVector), -1, 1)))
+				assert(swing <= d.UpperAngle and d.UpperAngle < 180, "a joint starts past its limit")
+				linked[a1.Parent.Name] = a0.Parent.Name
+				sockets += 1
+			elseif d:IsA("WeldConstraint") and d.Part1.Name ~= "Collider" then
+				linked[d.Part1.Name] = d.Part0.Name
+			end
+		end
+		local n = 0
+		for _ in linked do n += 1 end
+		assert(n == (if how == "limp" then 14 else 0) and sockets == (if how == "limp" then 10 else 0), `{how}: {n} limbs hang on, {sockets} loose`)
+		for _, name in ORDER do
+			near(body:FindFirstChild(name).CFrame.Position, char:FindFirstChild(name).CFrame.Position, `{shape.name}'s ragdoll {name}`)
+		end
+		assert(body:FindFirstChild("Armor") and not body:FindFirstChild("Hitbox") and not body:FindFirstChild("HumanoidRootPart"), "what the body wears")
+		if how == "limp" then
+			local head, foot = body.Head.Collider.AssemblyLinearVelocity, body.LeftFoot.Collider.AssemblyLinearVelocity
+			assert(head.Z < foot.Z and foot.Z < 0, "topples away from the killer")
+		end
+		Ragdolls.step(10.5)
+		Ragdolls.step(16.8)
+		Ragdolls.step(18)
+		assert(not ws:FindFirstChild("Body") and not ws:FindFirstChild("Puddle"), "bodies are cleared away")
+		char.Parent = nil
+	end
+end
+print("ok: every shape goes limp, blows apart and melts from the pose it died in")
 if outDir then
 	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
 end

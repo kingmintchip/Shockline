@@ -1,5 +1,6 @@
 -- Spawning: where a unit comes in, and setting up its character.
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -52,6 +53,21 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
+-- Who bumps into whom: ragdolls touch the map, but no fighter and no other ragdoll.
+for _, name in { "Fighters", "Ragdolls" } do
+	PhysicsService:RegisterCollisionGroup(name)
+end
+PhysicsService:CollisionGroupSetCollidable("Ragdolls", "Fighters", false)
+PhysicsService:CollisionGroupSetCollidable("Ragdolls", "Ragdolls", false)
+
+local function setGroup(char: Model, name: string)
+	for _, d in char:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CollisionGroup = name
+		end
+	end
+end
+
 -- Sets a new character's movement and stands it at `pos`, looking toward `look`. Paint it first: armor changes its height.
 function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	local hum = char:WaitForChild("Humanoid") :: Humanoid
@@ -60,7 +76,12 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	hum.JumpPower = T.jumpVel
 	hum.MaxHealth = 100
 	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
+	-- Clients drop a ragdoll and hide this body (client Ragdolls.luau). Breaking the joints would break the welds that hold
+	-- the armor and the robot's skin as well, and those would fall through the floor.
+	hum.BreakJointsOnDeath = false
+	hum.Died:Once(function()
+		setGroup(char, "Ragdolls") -- out of everyone's way
+	end)
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
 	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
@@ -76,6 +97,7 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 	end
 	Hitbox.attach(char)
+	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end

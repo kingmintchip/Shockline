@@ -64,6 +64,18 @@ function Hitbox.attach(char: Model)
 	end)
 end
 
+-- The character whose hitbox a shot hit, or nil if it hit the map.
+function Hitbox.ownerOf(part: Instance): Model?
+	local folder = part.Parent
+	return if folder and folder.Name == "Hitbox" then folder.Parent :: Model? else nil
+end
+
+-- Are these two characters on different sides? In free-for-all nobody has a team.
+function Hitbox.areFoes(a: Model?, b: Model?): boolean
+	local team = a and a:GetAttribute("Team")
+	return a ~= b and (team == nil or b == nil or b:GetAttribute("Team") ~= team)
+end
+
 -- What a shot can hit: the map and everyone's hitbox except the shooter's.
 function Hitbox.shotParams(shooter: Model?): RaycastParams
 	local list: { Instance } = {}

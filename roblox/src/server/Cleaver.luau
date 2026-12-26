@@ -95,7 +95,7 @@ local function land(u, target)
 	if away.Magnitude > 0.01 then
 		Projectiles.push(target, away.Unit * 6 * S + Vector3.new(0, 2.5 * S, 0))
 	end
-	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true })
+	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true, heavy = true })
 end
 
 -- Every frame: cuts that are due, and bots in mid lunge.

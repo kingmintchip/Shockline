@@ -13,6 +13,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
+local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
 local Tracers = require(script.Parent.Tracers)
@@ -36,6 +37,7 @@ local enabled = true -- off between matches
 local grenades = table.clone(T.Grenades.start)
 local grenade = T.Grenades.order[1] -- the kind you throw next
 local nextThrow = 0
+local nextMelee = 0
 local target: Model? = nil -- who an Ion Cleaver slash would go for
 
 local function fillAmmo()
@@ -88,6 +90,7 @@ local function shoot()
 			local hitPos = if res then res.Position else eye + dir * d.range
 			pellets[i] = { hitPos, res and res.Instance }
 			Tracers.shot(d, muzzle, hitPos)
+			Impacts.shot(res)
 			if not d.pellets then
 				Remotes.Fire:FireServer(eye, dir, res and res.Instance, hitPos)
 			end
@@ -150,7 +153,7 @@ local function slash()
 	Remotes.Slash:FireServer(target)
 	local far = false
 	if target then
-		far = Movement.lunge(target, ViewModel.cut)
+		far = Movement.lunge(target, d, ViewModel.cut)
 	end
 	ViewModel.slash(if far then d.lungeTime else 0)
 	refreshAmmo()
@@ -158,12 +161,10 @@ end
 
 -- Everyone you could hurt.
 local function foes(): { Model }
-	local mine = player.Character
-	local team = mine and mine:GetAttribute("Team")
 	local list = {}
 	for _, char in CollectionService:GetTagged("ShocklineUnit") do
 		local hum = char:FindFirstChildOfClass("Humanoid")
-		if char ~= mine and hum and hum.Health > 0 and (team == nil or char:GetAttribute("Team") ~= team) then
+		if hum and hum.Health > 0 and Hitbox.areFoes(player.Character, char :: Model) then
 			table.insert(list, char :: Model)
 		end
 	end
@@ -221,9 +222,31 @@ function Weapons.melee()
 		slash()
 		return
 	end
-	Remotes.Melee:FireServer()
+	local now = os.clock()
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if now < nextMelee or not map then
+		return
+	end
+	nextMelee = now + T.meleeCooldown
+	burstLeft = 0
+	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
+	Remotes.Melee:FireServer(who)
 	Weapons.setZoom(false)
-	ViewModel.melee()
+	local far = who ~= nil and Movement.lunge(who, T.meleeLunge, function(reached)
+		ViewModel.strike()
+		if reached then
+			Impacts.strike(who)
+		end
+	end)
+	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
+	if who and not far then
+		task.delay(T.meleeWindup, function()
+			local hum = who:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				Impacts.strike(who)
+			end
+		end)
+	end
 end
 
 -- Pulls or lets go of the trigger.
@@ -321,7 +344,7 @@ end
 function Weapons.reset()
 	carry, slot = table.clone(T.Loadout), 1
 	grenades, grenade = table.clone(T.Grenades.start), T.Grenades.order[1]
-	nextThrow = 0
+	nextThrow, nextMelee = 0, 0
 	fillAmmo()
 	refreshGrenades()
 	burstLeft, reloadingUntil, nextShot = 0, 0, 0

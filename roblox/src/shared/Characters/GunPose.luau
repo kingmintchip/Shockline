@@ -18,11 +18,12 @@ export type Pose = {
 	throw: number?, -- 0 to 1 through throwing a grenade, with the left hand
 	oneHanded: boolean?, -- the left hand stays off the gun
 	kick: number?, -- recoil, 0 to 1
+	flinch: number?, -- just been hit, 0 to 1
 	support: Vector3?, -- where the left hand holds the gun, from its grip
 	magWell: Vector3?, -- where the magazine goes in
 }
 
-type Joint = { inst: any, c0: CFrame, c1: CFrame }
+type Joint = { inst: any, c0: CFrame, c1: CFrame, parent: BasePart? }
 
 local JOINTS = {
 	Root = "LowerTorso", Waist = "UpperTorso", Neck = "Head",
@@ -31,15 +32,15 @@ local JOINTS = {
 }
 
 -- The joint's frame on its parent part and on its own part, for either kind of joint.
-local function readJoint(char: Model, name: string, partName: string): Joint?
+function GunPose.joint(char: Model, name: string, partName: string): Joint?
 	local part = char:FindFirstChild(partName)
 	for _, d in if part then part:GetChildren() else {} do
 		if d.Name == name and d:IsA("Motor6D") then
-			return { inst = d, c0 = d.C0, c1 = d.C1 }
+			return { inst = d, c0 = d.C0, c1 = d.C1, parent = d.Part0 }
 		elseif d.Name == name and d:IsA("AnimationConstraint") then
 			local a0, a1 = (d :: any).Attachment0, (d :: any).Attachment1
 			if a0 and a1 then
-				return { inst = d, c0 = a0.CFrame, c1 = a1.CFrame }
+				return { inst = d, c0 = a0.CFrame, c1 = a1.CFrame, parent = a0.Parent }
 			end
 		end
 	end
@@ -49,7 +50,7 @@ end
 function GunPose.rig(char: Model)
 	local joints: { [string]: Joint } = {}
 	for name, partName in JOINTS do
-		local j = readJoint(char, name, partName)
+		local j = GunPose.joint(char, name, partName)
 		if not j then
 			return nil
 		end
@@ -148,12 +149,13 @@ function GunPose.apply(rig, pose: Pose): CFrame
 	local twist = math.rad((if pose.oneHanded then -10 else -38) + 60 * strike + 35 * cut)
 	local waistAt = lower * J.Waist.c0
 	local upright = CFrame.new(waistAt.Position)
-	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25, 0, 0)
+	local flinch = pose.flinch or 0 -- rocks the body back and round
+	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25 + 0.22 * flinch, 0.18 * flinch, 0)
 	local torso = upright * lean * CFrame.Angles(0, twist, 0) * J.Waist.c1.Rotation:Inverse() * CFrame.new(-J.Waist.c1.Position)
 	solve(J.Waist, lower, torso)
 
 	local neckAt = (torso * J.Neck.c0).Position
-	local look = CFrame.Angles(pose.pitch * 0.8, 0, 0)
+	local look = CFrame.Angles(pose.pitch * 0.8 + 0.3 * flinch, 0, 0)
 	solve(J.Neck, torso, CFrame.new(neckAt) * look * CFrame.new(-J.Neck.c1.Position))
 
 	-- the gun: in front of the chest, along the aim

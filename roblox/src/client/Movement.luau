@@ -1,5 +1,5 @@
 -- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
--- and the Ion Cleaver's lunge.
+-- and lunging at someone with the Ion Cleaver or a melee strike.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -28,7 +28,7 @@ local rider = nil
 -- ---------------------------------------------------------------- blasts and lunges
 local thrown: Vector3? = nil -- sideways speed from a blast, kept up while you are in the air
 local thrownAt = 0
-local prey: { char: Model, ends: number, done: () -> () }? = nil
+local prey: { char: Model, rule: any, ends: number, done: (reached: boolean) -> () }? = nil
 
 -- A blast throws you. Works for your own Comet at your feet, too.
 function Movement.push(velocity: Vector3)
@@ -44,33 +44,39 @@ function Movement.push(velocity: Vector3)
 	thrown, thrownAt = Vector3.new(v.X, 0, v.Z), os.clock()
 end
 
-local BLADE = T.Weapons.blade
+local function offTo(rule, hrp: BasePart, their: BasePart): Vector3
+	local off = their.Position - hrp.Position
+	return if rule.flat then Vector3.new(off.X, 0, off.Z) else off
+end
 
--- Flies you at a character with the Ion Cleaver; `done` is called when you get there or give up.
+-- Flies you at a character. `rule` is T.Weapons.blade or T.meleeLunge; `done` is called when you get there or give up.
 -- Returns false if they are already in reach.
-function Movement.lunge(at: Model, done: () -> ()): boolean
+function Movement.lunge(at: Model, rule: any, done: (reached: boolean) -> ()): boolean
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local their = at:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hrp or not their or (their.Position - hrp.Position).Magnitude <= BLADE.hitRange then
+	if not hrp or not their or offTo(rule, hrp, their).Magnitude <= rule.hitRange then
 		return false
 	end
-	prey = { char = at, ends = os.clock() + BLADE.lungeTime, done = done }
+	prey = { char = at, rule = rule, ends = os.clock() + rule.lungeTime, done = done }
 	return true
 end
 
 local function stepLunge(hum: Humanoid, hrp: BasePart)
 	local p = prey :: any
 	local their = p.char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local off = if their and p.char:IsDescendantOf(workspace) then their.Position - hrp.Position else nil
-	if not off or off.Magnitude < BLADE.hitRange * 0.75 or os.clock() > p.ends then
+	local rule = p.rule
+	local off = if their and p.char:IsDescendantOf(workspace) then offTo(rule, hrp, their) else nil
+	local reached = off ~= nil and off.Magnitude < rule.stopAt
+	if not off or reached or os.clock() > p.ends then
 		prey = nil
 		hrp.AssemblyLinearVelocity *= 0.2 -- stop where the cut lands instead of sailing past
-		p.done()
+		p.done(reached)
 		return
 	end
 	hum:ChangeState(Enum.HumanoidStateType.Freefall)
-	hrp.AssemblyLinearVelocity = off.Unit * BLADE.lungeSpeed + Vector3.new(0, 1.5 * T.S, 0)
+	local up = if rule.flat then math.max(hrp.AssemblyLinearVelocity.Y, rule.rise) else rule.rise
+	hrp.AssemblyLinearVelocity = off.Unit * rule.lungeSpeed + Vector3.new(0, up, 0)
 end
 
 -- Every frame while alive.

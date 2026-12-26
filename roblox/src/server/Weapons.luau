@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local lock = require(Shared.BladeLock)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
@@ -14,6 +15,7 @@ local Remotes = require(script.Parent.Remotes)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local state = Units.state
+local S = T.S
 
 local Weapons = {}
 
@@ -82,29 +84,109 @@ function Weapons.reload(u)
 	end)
 end
 
-function Weapons.melee(u)
-	local st = state[u]
+-- ---------------------------------------------------------------- melee
+-- A strike winds up, then lands if someone is in reach. If they are a little further off, you lunge at them and it lands
+-- when you arrive. Players lunge on their own machine and say who they went for; the server moves the bots.
+type Strike = { target: any, at: number, ends: number }
+local strikes: { [any]: Strike } = {} -- by who strikes
+local LUNGE = T.meleeLunge
+
+local function rootOf(u): BasePart?
 	local c = u.Character
-	if not st or not st.alive or not c or os.clock() < st.nextMelee then
-		return
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- From one unit to another, along the ground.
+local function gap(u, target): Vector3?
+	local a, b = rootOf(u), rootOf(target)
+	if not a or not b then
+		return nil
 	end
-	st.nextMelee = os.clock() + T.meleeCooldown
-	Remotes.Act:FireAllClients(c, "melee")
-	local me = c:GetPivot()
-	local best, bestD = nil, T.meleeRange + 1.5
-	for other, os2 in state do
-		local oc = other.Character
-		if os2.alive and oc and Units.isFoe(u, other) then
-			local off = oc:GetPivot().Position - me.Position
-			local d = off.Magnitude
-			if d < bestD and d > 0 and me.LookVector:Dot(off.Unit) > 0.5 then
-				best, bestD = other, d
-			end
+	local off = b.CFrame.Position - a.CFrame.Position
+	return Vector3.new(off.X, 0, off.Z)
+end
+
+-- Could this player have gone for this character?
+local function checkTarget(p: Player, char: any)
+	local target = if typeof(char) == "Instance" then Units.byChar[char] else nil
+	local root, their = rootOf(p), target and rootOf(target)
+	if not root or not their or not state[target] or not state[target].alive or not Units.isFoe(p, target) then
+		return nil
+	end
+	local off = their.CFrame.Position - root.CFrame.Position
+	local flat = Vector3.new(off.X, 0, off.Z)
+	if off.Magnitude > LUNGE.lungeRange + 2 * S -- lag slack
+		or (flat.Magnitude > 1 * S and flat.Unit:Dot(root.CFrame.LookVector) < 0.4)
+		or workspace:Raycast(root.CFrame.Position, off, solidParams) then
+		return nil
+	end
+	return target
+end
+
+local function botTarget(u)
+	local root, eye = rootOf(u), headOf(u)
+	if not root or not eye then
+		return nil
+	end
+	local foes = {}
+	for o, st in state do
+		if st.alive and o.Character and Units.isFoe(u, o) then
+			table.insert(foes, o.Character)
 		end
 	end
-	if best then
-		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
-		Combat.damage(best, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", { bleed = true, kill = behind })
+	local aim = (root.CFrame * CFrame.Angles(u.Character:GetAttribute("Pitch") or 0, 0, 0)).LookVector
+	local char = lock(eye, aim, foes, solidParams, LUNGE)
+	return if char then Units.byChar[char] else nil
+end
+
+-- `char` is who a player says they went for. A strike at nobody still shows.
+function Weapons.melee(u, char: any)
+	local st = state[u]
+	local now = os.clock()
+	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee then
+		return
+	end
+	st.nextMelee = now + T.meleeCooldown * (if Units.isPlayer(u) then 0.9 else 1) -- some slack for network jitter
+	Remotes.Act:FireAllClients(u.Character, "melee")
+	local target = if Units.isPlayer(u) then checkTarget(u, char) else botTarget(u)
+	if target then
+		-- a player's lunge is seen here a little late, so give it a moment longer to arrive
+		local late = if Units.isPlayer(u) then 0.25 else 0
+		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + LUNGE.lungeTime + late }
+	end
+end
+
+local function land(u, target, off: Vector3)
+	local a, b = rootOf(u) :: BasePart, rootOf(target) :: BasePart
+	local behind = b.CFrame.LookVector:Dot(a.CFrame.LookVector) > 0.5
+	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
+	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
+	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
+		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
+	})
+end
+
+-- Every frame: strikes that are due, and bots in mid lunge.
+function Weapons.step(now: number)
+	for u, s in strikes do
+		local st, their = state[u], state[s.target]
+		local off = if st and st.alive and their and their.alive and not Match.over then gap(u, s.target) else nil
+		if not off then
+			strikes[u] = nil
+		elseif now >= s.at then
+			local d = off.Magnitude
+			local last = now > s.ends
+			-- at the last moment, a player who is nearly there gets it: they may have arrived on their own screen
+			if d < LUNGE.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
+				strikes[u] = nil
+				land(u, s.target, off)
+			elseif last then
+				strikes[u] = nil
+			elseif not Units.isPlayer(u) then
+				local root = rootOf(u) :: BasePart
+				root.AssemblyLinearVelocity = off.Unit * LUNGE.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, LUNGE.rise), 0)
+			end
+		end
 	end
 end
 
@@ -125,14 +207,15 @@ end
 
 -- Hurts everyone a shot hit. `hits` is one entry for each ray that found someone; pellets in the same body count as one hit.
 local function applyHits(u, def, origin: Vector3, hits: { { victim: any, pos: Vector3, head: boolean } })
-	local total, kill = {}, {}
+	local total, kill, at = {}, {}, {}
 	for _, h in hits do
 		total[h.victim] = (total[h.victim] or 0) + def.damage * falloff(def, (h.pos - origin).Magnitude)
 		kill[h.victim] = kill[h.victim] or h.head
+		at[h.victim] = h.pos
 	end
 	for victim, amount in total do
 		local head = kill[victim]
-		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head })
+		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head, at = at[victim] })
 	end
 end
 

@@ -28,7 +28,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
-  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Tracers`, `TeamMarks` (team outlines and
+  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
+  (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
@@ -52,7 +53,8 @@ can then vote for it between matches. To start on it, set the `Map` attribute (t
 ## Rules carried over
 - Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
 - 70 shield (recharges 4.5 s after a hit) plus 45 health (health packs only). Unshielded headshots x3.3.
-- Melee bleeds through shields; from behind it kills outright. Recoil moves only the gun model, never your aim.
+- Melee breaks a full shield and leaves 43 of 45 health; from behind it kills outright. It lunges at a foe up to 4.2 m away
+  who is near the crosshair (`Tuning.meleeLunge`). Recoil moves only the gun model, never your aim.
 - Invisible collision is built from the same slabs the browser game uses: blue blocks shots and bodies, red (railings
   and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
   in the command bar shows them.
@@ -76,6 +78,22 @@ In Studio, check:
 - A lunge stops at the victim, and doesn't snap back with a real connection (Test > Clients and Servers, with lag).
 - Grenades come to rest on floors and ramps, and yours doesn't jump when the server takes over.
 - The swap prompt, countdowns and the Rail's scope read well on a phone-sized screen.
+
+## Hits and deaths
+All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
+- **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
+  and a body hit is red with a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
+- **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
+- **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
+  yours until you respawn. Power weapons sometimes blow the body apart, and the Ion Cleaver melts it (`Tuning.Deaths`).
+- New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
+- Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
+
+In Studio, check:
+- The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
+- Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
+- Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
+- Nobody trips over a body, and you get first person back when you respawn.
 
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),

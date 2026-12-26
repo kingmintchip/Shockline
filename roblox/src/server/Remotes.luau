@@ -16,7 +16,7 @@ local Remotes = {
 	Fire = remote("Fire"), -- client -> server: a shot (and its hit, if any)
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
-	Melee = remote("Melee"), -- client -> server
+	Melee = remote("Melee"), -- client -> server: and who you went for, if anyone
 	Pellets = remote("Pellets"), -- client -> server: a Scatter Cannon shot, with every pellet's hit
 	Launch = remote("Launch"), -- client -> server: fired something that flies
 	Throw = remote("Throw"), -- client -> server: a grenade
@@ -29,6 +29,8 @@ local Remotes = {
 	Boom = remote("Boom"), -- server -> everyone: something burst
 	Push = remote("Push"), -- server -> one client: a blast throws you
 	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
+	HitFx = remote("HitFx"), -- server -> everyone: someone was hurt, and whether shield or body took it
+	Death = remote("Death"), -- server -> everyone: someone died, and what threw the body
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }
 folder.Parent = Shared

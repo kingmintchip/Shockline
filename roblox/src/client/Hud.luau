@@ -135,7 +135,7 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+local hitMark = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
@@ -144,6 +144,15 @@ hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
 hurt.Parent = gui
 local hitFade, hurtFade, centerUntil = 0, 0, 0
+-- The hit marker says what your shot did, and jumps out bigger the more it matters.
+local HIT = {
+	shield = { color = Color3.fromRGB(143, 248, 255), size = 40 },
+	pop = { color = Color3.fromRGB(143, 248, 255), size = 64 },
+	body = { color = Color3.fromRGB(255, 214, 90), size = 46 },
+	kill = { color = Color3.fromRGB(255, 80, 80), size = 72 },
+}
+local hitSize = 40
+local hurtMost = 0.35
 local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
 
@@ -231,15 +240,18 @@ function Hud.swapPrompt(weaponName: string?, key: string, held: number)
 	end
 end
 
--- You hit someone (red if it killed them).
-function Hud.hit(killed: boolean)
+-- You hit someone: cyan on a shield (big when it breaks), yellow on a body, red if it killed them.
+function Hud.hit(kind: string)
 	hitFade = 1
-	hitMark.TextColor3 = if killed then Color3.fromRGB(255, 80, 80) else Color3.new(1, 1, 1)
+	hitSize = HIT[kind].size
+	hitMark.TextColor3 = HIT[kind].color
 end
 
--- You were hit.
-function Hud.hurt()
+-- You were hit: cyan while your shield takes it, red when it doesn't.
+function Hud.hurt(kind: string)
 	hurtFade = 1
+	hurt.BackgroundColor3 = if kind == "shield" then Color3.fromRGB(80, 230, 255) else Color3.fromRGB(255, 40, 40)
+	hurtMost = if kind == "shield" then 0.2 else 0.35
 end
 
 -- "Ember 12 - 9 Tide", each side in its colour.
@@ -267,10 +279,11 @@ function Hud.step(dt: number, now: number, char: Model?)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
-	hitFade = math.max(0, hitFade - dt * 4)
+	hitFade = math.max(0, hitFade - dt * 3.5)
+	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
 	hitMark.TextTransparency = 1 - hitFade
 	hurtFade = math.max(0, hurtFade - dt * 2)
-	hurt.BackgroundTransparency = 1 - hurtFade * 0.35
+	hurt.BackgroundTransparency = 1 - hurtFade * hurtMost
 	if now > centerUntil then
 		centerText.Text = ""
 	end
