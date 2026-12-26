@@ -197,6 +197,16 @@ def main():
         p = pivots[bone]
         L.append(f"\t\t{{ name = \"{name}\", part0 = \"{p0}\", part1 = \"{p1}\", pivot = {{{', '.join(str(round(float(v), 4)) for v in p)}}} }},")
     L.append("\t},")
+    L.append("\t-- each material's colour (the importer drops plain glTF colours), sRGB")
+    L.append("\tpaints = {")
+    for m in mats:
+        pbr = m.get("pbrMetallicRoughness", {})
+        base = pbr.get("baseColorFactor", [1, 1, 1, 1])[:3]
+        em = m.get("emissiveFactor", [0, 0, 0])
+        col = em if max(em) > 0.05 else base
+        srgb = lambda c: round(255 * (12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055))
+        L.append(f"\t\t{m['name'][2:]} = {{{', '.join(str(srgb(c)) for c in col)}}},")
+    L.append("\t},")
     L.append("\t-- materials that glow (set to Neon) and the one that takes the team colour")
     L.append("\tglow = { \"ShieldGlow\", \"PackLight1\", \"PackLight2\", \"PackLight3\", \"AccentGlow\", \"Visor\" },")
     L.append("\tteam = \"Team\",")

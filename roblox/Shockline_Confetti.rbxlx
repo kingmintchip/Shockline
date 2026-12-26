@@ -52,6 +52,21 @@ return {
 		{ name = "RightKnee", part0 = "RightUpperLeg", part1 = "RightLowerLeg", pivot = {0.1209, 0.372, -0.0} },
 		{ name = "RightAnkle", part0 = "RightLowerLeg", part1 = "RightFoot", pivot = {0.1209, 0.1395, -0.0} },
 	},
+	-- each material's colour (the importer drops plain glTF colours), sRGB
+	paints = {
+		Suit = {42, 39, 49},
+		Shell = {238, 227, 204},
+		Rib = {28, 26, 34},
+		ShellShade = {201, 188, 159},
+		Team = {47, 127, 214},
+		Metal = {141, 147, 160},
+		ShieldGlow = {63, 246, 255},
+		PackLight1 = {63, 246, 255},
+		PackLight2 = {63, 246, 255},
+		PackLight3 = {63, 246, 255},
+		AccentGlow = {58, 152, 255},
+		Visor = {63, 246, 255},
+	},
 	-- materials that glow (set to Neon) and the one that takes the team colour
 	glow = { "ShieldGlow", "PackLight1", "PackLight2", "PackLight3", "AccentGlow", "Visor" },
 	team = "Team",
@@ -173,8 +188,14 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf = model:GetBoundingBox()
 	local delta = (wantMin + wantMax) / 2 - cf.Position
 	model:PivotTo(model:GetPivot() + delta)
+	local paints = map.paints or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
+			local paint = paints[d.Name]
+			if paint then
+				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
+				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
@@ -304,6 +325,32 @@ return {
 	visualMin = {-26, -2, -26}, visualMax = {26, 9.6, 26},
 	look = { sky = 16774394, ground = 15258848, sun = 16774890, fog = {15920378, 70, 190}, skyGrad = {7128304, 12575992, 16506092} },
 	zones = {{ name = "Hill", min = {-6.0, -1.5, -6.0}, max = {6.0, 8.0, 6.0} }},
+	-- colours for the untextured pieces of the imported look (the importer drops them)
+	paints = {
+		["Decks-col2"] = { color = {247, 168, 200}, neon = false, metal = false },
+		["Decks-col3"] = { color = {143, 211, 244}, neon = false, metal = false },
+		["Decks-col4"] = { color = {158, 230, 200}, neon = false, metal = false },
+		["Decks-col5"] = { color = {255, 230, 107}, neon = false, metal = false },
+		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
+		["BigTop2"] = { color = {42, 75, 215}, neon = false, metal = false },
+		["BigTop3"] = { color = {232, 64, 42}, neon = false, metal = false },
+		["Columns2"] = { color = {158, 230, 200}, neon = false, metal = false },
+		["Columns3"] = { color = {247, 168, 200}, neon = false, metal = false },
+		["Columns4"] = { color = {255, 230, 107}, neon = false, metal = false },
+		["Columns5"] = { color = {143, 211, 244}, neon = false, metal = false },
+		["Arches"] = { color = {143, 211, 244}, neon = false, metal = false },
+		["Arches2"] = { color = {232, 64, 42}, neon = false, metal = false },
+		["Arches3"] = { color = {247, 168, 200}, neon = false, metal = false },
+		["Drums2"] = { color = {247, 168, 200}, neon = false, metal = false },
+		["Drums4"] = { color = {143, 211, 244}, neon = false, metal = false },
+		["Drums5"] = { color = {158, 230, 200}, neon = false, metal = false },
+		["Drums6"] = { color = {255, 230, 107}, neon = false, metal = false },
+		["Balustrades"] = { color = {232, 64, 42}, neon = false, metal = false },
+		["Balustrades2"] = { color = {21, 21, 21}, neon = false, metal = false },
+		["Balustrades3"] = { color = {42, 75, 215}, neon = false, metal = false },
+		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
+	},
 	markers = {
 		{ kind = "Pickup", sub = "Scatter", pos = {0.0, -1.5, 3.5}, push = nil },
 		{ kind = "Pickup", sub = "Rail", pos = {0.0, 0.0, -23.75}, push = nil },
@@ -608,9 +655,11 @@ function Spaceman.build(import: Model): Model
 				d.CanTouch = false
 				d.Massless = true
 				d.CastShadow = true
-				if glow[mat] then
-					d.Material = Enum.Material.Neon
+				local c = RIG.paints[mat]
+				if c then
+					d.Color = Color3.fromRGB(c[1], c[2], c[3])
 				end
+				d.Material = if glow[mat] then Enum.Material.Neon elseif mat == "Metal" then Enum.Material.Metal else Enum.Material.SmoothPlastic
 				d:SetAttribute("Mat", mat)
 				d.Parent = skin
 				local w = Instance.new("WeldConstraint")
@@ -1487,7 +1536,7 @@ local function makeGun(id: string): Model
 	else
 		m = Instance.new("Model")
 		local body = Instance.new("Part")
-		body.Size = if id == "carbine" then Vector3.new(0.09, 0.14, 0.75) * S else Vector3.new(0.06, 0.13, 0.28) * S
+		body.Size = if id == "carbine" then Vector3.new(0.07, 0.11, 0.6) * S else Vector3.new(0.05, 0.11, 0.24) * S
 		body.Color = Color3.fromRGB(235, 232, 225)
 		body.Material = Enum.Material.SmoothPlastic
 		body.Parent = m
@@ -1523,7 +1572,7 @@ local function equip()
 end
 
 local function muzzle(): Vector3
-	return (camera.CFrame * CFrame.new(0.2 * S, -0.18 * S, -0.7 * S)).Position
+	return (camera.CFrame * CFrame.new(0.26 * S, -0.22 * S, -1.1 * S)).Position
 end
 
 -- ---------------------------------------------------------------- tracers
@@ -1751,9 +1800,9 @@ RunService.RenderStepped:Connect(function(dt)
 	if gun and gun.PrimaryPart then
 		kick = math.max(0, kick - dt * 1.2)
 		local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 * S else 0
-		local place = CFrame.new(0.2 * S, -0.2 * S + bob, -0.55 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
+		local place = CFrame.new(0.26 * S, -0.27 * S + bob, -0.8 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
 		if zoomed then
-			place = CFrame.new(0, -0.12 * S, -0.5 * S + kick * S)
+			place = CFrame.new(0, -0.16 * S, -0.75 * S + kick * S)
 		end
 		gun:PivotTo(camera.CFrame * place)
 		for _, p in gun:GetDescendants() do

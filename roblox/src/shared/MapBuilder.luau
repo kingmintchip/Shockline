@@ -108,8 +108,14 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf = model:GetBoundingBox()
 	local delta = (wantMin + wantMax) / 2 - cf.Position
 	model:PivotTo(model:GetPivot() + delta)
+	local paints = map.paints or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
+			local paint = paints[d.Name]
+			if paint then
+				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
+				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false

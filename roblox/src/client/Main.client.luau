@@ -148,7 +148,7 @@ local function makeGun(id: string): Model
 	else
 		m = Instance.new("Model")
 		local body = Instance.new("Part")
-		body.Size = if id == "carbine" then Vector3.new(0.09, 0.14, 0.75) * S else Vector3.new(0.06, 0.13, 0.28) * S
+		body.Size = if id == "carbine" then Vector3.new(0.07, 0.11, 0.6) * S else Vector3.new(0.05, 0.11, 0.24) * S
 		body.Color = Color3.fromRGB(235, 232, 225)
 		body.Material = Enum.Material.SmoothPlastic
 		body.Parent = m
@@ -184,7 +184,7 @@ local function equip()
 end
 
 local function muzzle(): Vector3
-	return (camera.CFrame * CFrame.new(0.2 * S, -0.18 * S, -0.7 * S)).Position
+	return (camera.CFrame * CFrame.new(0.26 * S, -0.22 * S, -1.1 * S)).Position
 end
 
 -- ---------------------------------------------------------------- tracers
@@ -412,9 +412,9 @@ RunService.RenderStepped:Connect(function(dt)
 	if gun and gun.PrimaryPart then
 		kick = math.max(0, kick - dt * 1.2)
 		local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 * S else 0
-		local place = CFrame.new(0.2 * S, -0.2 * S + bob, -0.55 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
+		local place = CFrame.new(0.26 * S, -0.27 * S + bob, -0.8 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
 		if zoomed then
-			place = CFrame.new(0, -0.12 * S, -0.5 * S + kick * S)
+			place = CFrame.new(0, -0.16 * S, -0.75 * S + kick * S)
 		end
 		gun:PivotTo(camera.CFrame * place)
 		for _, p in gun:GetDescendants() do

@@ -36,6 +36,21 @@ return {
 		{ name = "RightKnee", part0 = "RightUpperLeg", part1 = "RightLowerLeg", pivot = {0.1209, 0.372, -0.0} },
 		{ name = "RightAnkle", part0 = "RightLowerLeg", part1 = "RightFoot", pivot = {0.1209, 0.1395, -0.0} },
 	},
+	-- each material's colour (the importer drops plain glTF colours), sRGB
+	paints = {
+		Suit = {42, 39, 49},
+		Shell = {238, 227, 204},
+		Rib = {28, 26, 34},
+		ShellShade = {201, 188, 159},
+		Team = {47, 127, 214},
+		Metal = {141, 147, 160},
+		ShieldGlow = {63, 246, 255},
+		PackLight1 = {63, 246, 255},
+		PackLight2 = {63, 246, 255},
+		PackLight3 = {63, 246, 255},
+		AccentGlow = {58, 152, 255},
+		Visor = {63, 246, 255},
+	},
 	-- materials that glow (set to Neon) and the one that takes the team colour
 	glow = { "ShieldGlow", "PackLight1", "PackLight2", "PackLight3", "AccentGlow", "Visor" },
 	team = "Team",

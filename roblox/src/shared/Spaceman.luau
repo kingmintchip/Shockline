@@ -116,9 +116,11 @@ function Spaceman.build(import: Model): Model
 				d.CanTouch = false
 				d.Massless = true
 				d.CastShadow = true
-				if glow[mat] then
-					d.Material = Enum.Material.Neon
+				local c = RIG.paints[mat]
+				if c then
+					d.Color = Color3.fromRGB(c[1], c[2], c[3])
 				end
+				d.Material = if glow[mat] then Enum.Material.Neon elseif mat == "Metal" then Enum.Material.Metal else Enum.Material.SmoothPlastic
 				d:SetAttribute("Mat", mat)
 				d.Parent = skin
 				local w = Instance.new("WeldConstraint")
