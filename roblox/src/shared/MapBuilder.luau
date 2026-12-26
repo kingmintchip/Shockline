@@ -5,6 +5,7 @@
 --   * Lighting and gravity for the map.
 -- Safe to run more than once: it replaces what it built before.
 local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
@@ -95,6 +96,26 @@ function MapBuilder.findVisual(map): Model?
 		end
 	end
 	return nil
+end
+
+-- Keeps the looks of the maps not being played out of the world, so one place file can hold them all, and players only
+-- load the one they see. Brings this map's look back if it was put away before.
+function MapBuilder.stowOthers(map)
+	local want = map.name .. "_visual"
+	local store = ServerStorage:FindFirstChild("ShocklineVisuals") or Instance.new("Folder")
+	store.Name = "ShocklineVisuals"
+	store.Parent = ServerStorage
+	for _, d in workspace:GetDescendants() do
+		local name = string.lower(d.Name)
+		if d:IsA("Model") and string.sub(name, -7) == "_visual" and name ~= want then
+			d.Parent = store
+		end
+	end
+	for _, d in store:GetChildren() do
+		if string.lower(d.Name) == want then
+			d.Parent = workspace
+		end
+	end
 end
 
 -- File > Import 3D sometimes turns a model around the vertical axis (Confetti came in turned 180 degrees). Probes say
@@ -304,6 +325,7 @@ function MapBuilder.build(map): Folder
 	root.Parent = workspace
 	Lanes.build(map, root)
 
+	MapBuilder.stowOthers(map)
 	local visual = MapBuilder.findVisual(map)
 	if visual then
 		MapBuilder.fitVisual(map, visual)
