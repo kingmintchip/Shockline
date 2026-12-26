@@ -84,7 +84,7 @@ local function blast(owner, kind: string, at: Vector3)
 			Projectiles.push(h.unit, away * d.push * h.near + Vector3.new(0, d.up * h.near, 0))
 		end
 		local amount = d.damage * (d.floor + (1 - d.floor) * h.near) * (if h.unit == owner then d.selfMult else 1)
-		Combat.damage(h.unit, owner, amount, false, nil, d.name, { bleed = true, shieldOnly = d.shieldOnly })
+		Combat.damage(h.unit, owner, amount, false, nil, d.name, { bleed = true, shieldOnly = d.shieldOnly, from = at })
 	end
 end
 

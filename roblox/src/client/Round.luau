@@ -12,6 +12,9 @@ local player = Players.LocalPlayer
 local Round = {}
 
 local LOBBY_ZOOM = 12 -- studs behind your character in the lobby
+local DEATH_ZOOM = 9 -- and behind your body when you die
+
+local fallen = false -- watching your own body
 
 local function inLobby(): boolean
 	return player:GetAttribute("InLobby") == true
@@ -25,9 +28,9 @@ end
 local function refresh()
 	local lobby = inLobby()
 	-- First person to fight, third person to hang around.
-	if lobby then
+	if lobby or fallen then
 		player.CameraMode = Enum.CameraMode.Classic
-		player.CameraMinZoomDistance = LOBBY_ZOOM
+		player.CameraMinZoomDistance = if lobby then LOBBY_ZOOM else DEATH_ZOOM
 	else
 		player.CameraMinZoomDistance = 0.5
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
@@ -37,6 +40,15 @@ local function refresh()
 	Hud.setFighting(fighting)
 	Touch.setFighting(fighting)
 	Scoreboard.setPinned(phase() == "Results")
+end
+
+-- You died: the camera steps back and follows your body until you respawn.
+function Round.watch(body: BasePart?)
+	if body then
+		fallen = true
+		workspace.CurrentCamera.CameraSubject = body
+		refresh()
+	end
 end
 
 -- The mode, how to win it and which side you're on, once you're on the map: the server marks your body with your team, then
@@ -67,6 +79,11 @@ function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
 	local function onCharacter(char: Model)
+		if fallen then
+			fallen = false
+			workspace.CurrentCamera.CameraSubject = char:WaitForChild("Humanoid") :: Humanoid
+			refresh()
+		end
 		char:GetAttributeChangedSignal("Gun"):Once(announce)
 		announce()
 	end

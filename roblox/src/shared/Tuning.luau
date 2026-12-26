@@ -24,6 +24,12 @@ local T = {
 	meleeDamage = 72, -- bleeds through shields; from behind it kills outright
 	meleeRange = 2.3 * S,
 	meleeCooldown = 0.9,
+	meleeWindup = 0.08, -- from the button to the blow
+	-- Who a strike goes for, and the lunge that carries you to them if they are out of reach (fields as on the Cleaver).
+	meleeLunge = {
+		lungeRange = 4.2 * S, lockCone = 0.82, nearRange = 1.4 * S, nearCone = 0.5, hitRange = 2.3 * S, stopAt = 2.3 * 0.8 * S,
+		lungeSpeed = 13 * S, lungeTime = 0.22, rise = 0.8 * S, flat = true,
+	},
 
 	respawnTime = 3.5,
 	timeLimit = 600,
@@ -98,7 +104,8 @@ T.Weapons = {
 	blade = {
 		id = "blade", name = "Ion Cleaver", mode = "semi", burst = 1, burstGap = 0, kind = "blade",
 		cooldown = 0.55, damage = 250, spread = 0, mag = 10, reserve = 0, reload = 0, zoom = 0, range = 6 * S,
-		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, cock = 0.075,
+		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, nearRange = 2.4 * S, nearCone = 0.75, cock = 0.075,
+		stopAt = 2.4 * 0.75 * S, rise = 1.5 * S,
 		tracer = Color3.fromRGB(255, 122, 42),
 		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
@@ -141,6 +148,18 @@ T.Grenades = {
 	perPickup = 2,
 	respawn = 20,
 	cooldown = 0.9,
+}
+
+-- Deaths (KICK in game.js, DEATH_FX in config.js): how hard a kill throws the body, in studs a second, and how often it
+-- blows the body apart or melts it instead. By weapon name, as in the kill feed.
+T.Deaths = {
+	kick = {
+		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
+		["Bounce Orb"] = 5 * S, ["Frag"] = 5 * S, ["Melee"] = 4 * S, ["Melee (from behind)"] = 4 * S,
+	},
+	otherKick = 1.6 * S,
+	explode = { ["Comet Launcher"] = 0.75, ["Bounce Orb"] = 0.5, ["Scatter Cannon"] = 0.4, ["Longshot Rail"] = 0.35 },
+	melt = { ["Ion Cleaver"] = 1 },
 }
 
 T.Teams = {

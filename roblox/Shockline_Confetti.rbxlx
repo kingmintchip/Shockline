@@ -16,16 +16,17 @@
       <Item class="ModuleScript" referent="3">
         <Properties>
           <string name="Name">BladeLock</string>
-          <string name="Source"><![CDATA[-- Who an Ion Cleaver slash will go for: the nearest foe in reach, close to the crosshair and in sight (bladeTarget in
--- src/game.js). The client uses it for the red crosshair and the bots for their swings.
+          <string name="Source"><![CDATA[-- Who an Ion Cleaver slash or a melee strike will go for: the nearest foe in reach, close to the crosshair and in sight
+-- (bladeTarget and meleeStrike in src/game.js). The client uses it for the red crosshair and to pick who to lunge at, and
+-- the bots for their swings.
 local T = require(script.Parent.Tuning)
 local Hitbox = require(script.Parent.Characters.Hitbox)
 
 local CHEST = 1.08 * T.S -- height of the point it aims at, above the feet
 
--- foes: characters that may be hit. params: the map.
-return function(eye: Vector3, aim: Vector3, foes: { Model }, params: RaycastParams): (Model?, number)
-	local def = T.Weapons.blade
+-- foes: characters that may be hit. params: the map. rule: T.meleeLunge for a melee strike; the Cleaver's if left out.
+return function(eye: Vector3, aim: Vector3, foes: { Model }, params: RaycastParams, rule: any?): (Model?, number)
+	local def = rule or T.Weapons.blade
 	local best: Model?, bestD = nil, def.lungeRange
 	for _, char in foes do
 		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -33,7 +34,7 @@ return function(eye: Vector3, aim: Vector3, foes: { Model }, params: RaycastPara
 			local chest = root.CFrame.Position + Vector3.new(0, CHEST - Hitbox.rootHeight(char), 0)
 			local off = chest - eye
 			local d = off.Magnitude
-			local cone = def.lockCone - (if d < def.hitRange then 0.15 else 0)
+			local cone = if d < def.nearRange then def.nearCone else def.lockCone
 			if d < bestD and d > 0.01 and off.Unit:Dot(aim) >= cone and not workspace:Raycast(eye, off, params) then
 				best, bestD = char, d
 			end
@@ -555,11 +556,12 @@ export type Pose = {
 	throw: number?, -- 0 to 1 through throwing a grenade, with the left hand
 	oneHanded: boolean?, -- the left hand stays off the gun
 	kick: number?, -- recoil, 0 to 1
+	flinch: number?, -- just been hit, 0 to 1
 	support: Vector3?, -- where the left hand holds the gun, from its grip
 	magWell: Vector3?, -- where the magazine goes in
 }
 
-type Joint = { inst: any, c0: CFrame, c1: CFrame }
+type Joint = { inst: any, c0: CFrame, c1: CFrame, parent: BasePart? }
 
 local JOINTS = {
 	Root = "LowerTorso", Waist = "UpperTorso", Neck = "Head",
@@ -568,15 +570,15 @@ local JOINTS = {
 }
 
 -- The joint's frame on its parent part and on its own part, for either kind of joint.
-local function readJoint(char: Model, name: string, partName: string): Joint?
+function GunPose.joint(char: Model, name: string, partName: string): Joint?
 	local part = char:FindFirstChild(partName)
 	for _, d in if part then part:GetChildren() else {} do
 		if d.Name == name and d:IsA("Motor6D") then
-			return { inst = d, c0 = d.C0, c1 = d.C1 }
+			return { inst = d, c0 = d.C0, c1 = d.C1, parent = d.Part0 }
 		elseif d.Name == name and d:IsA("AnimationConstraint") then
 			local a0, a1 = (d :: any).Attachment0, (d :: any).Attachment1
 			if a0 and a1 then
-				return { inst = d, c0 = a0.CFrame, c1 = a1.CFrame }
+				return { inst = d, c0 = a0.CFrame, c1 = a1.CFrame, parent = a0.Parent }
 			end
 		end
 	end
@@ -586,7 +588,7 @@ end
 function GunPose.rig(char: Model)
 	local joints: { [string]: Joint } = {}
 	for name, partName in JOINTS do
-		local j = readJoint(char, name, partName)
+		local j = GunPose.joint(char, name, partName)
 		if not j then
 			return nil
 		end
@@ -685,12 +687,13 @@ function GunPose.apply(rig, pose: Pose): CFrame
 	local twist = math.rad((if pose.oneHanded then -10 else -38) + 60 * strike + 35 * cut)
 	local waistAt = lower * J.Waist.c0
 	local upright = CFrame.new(waistAt.Position)
-	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25, 0, 0)
+	local flinch = pose.flinch or 0 -- rocks the body back and round
+	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25 + 0.22 * flinch, 0.18 * flinch, 0)
 	local torso = upright * lean * CFrame.Angles(0, twist, 0) * J.Waist.c1.Rotation:Inverse() * CFrame.new(-J.Waist.c1.Position)
 	solve(J.Waist, lower, torso)
 
 	local neckAt = (torso * J.Neck.c0).Position
-	local look = CFrame.Angles(pose.pitch * 0.8, 0, 0)
+	local look = CFrame.Angles(pose.pitch * 0.8 + 0.3 * flinch, 0, 0)
 	solve(J.Neck, torso, CFrame.new(neckAt) * look * CFrame.new(-J.Neck.c1.Position))
 
 	-- the gun: in front of the chest, along the aim
@@ -825,6 +828,18 @@ function Hitbox.attach(char: Model)
 	hum.Died:Once(function()
 		folder:Destroy() -- a body on the floor doesn't stop shots
 	end)
+end
+
+-- The character whose hitbox a shot hit, or nil if it hit the map.
+function Hitbox.ownerOf(part: Instance): Model?
+	local folder = part.Parent
+	return if folder and folder.Name == "Hitbox" then folder.Parent :: Model? else nil
+end
+
+-- Are these two characters on different sides? In free-for-all nobody has a team.
+function Hitbox.areFoes(a: Model?, b: Model?): boolean
+	local team = a and a:GetAttribute("Team")
+	return a ~= b and (team == nil or b == nil or b:GetAttribute("Team") ~= team)
 end
 
 -- Everyone's hitbox folder; its Parent is the character.
@@ -2672,6 +2687,12 @@ local T = {
 	meleeDamage = 72, -- bleeds through shields; from behind it kills outright
 	meleeRange = 2.3 * S,
 	meleeCooldown = 0.9,
+	meleeWindup = 0.08, -- from the button to the blow
+	-- Who a strike goes for, and the lunge that carries you to them if they are out of reach (fields as on the Cleaver).
+	meleeLunge = {
+		lungeRange = 4.2 * S, lockCone = 0.82, nearRange = 1.4 * S, nearCone = 0.5, hitRange = 2.3 * S, stopAt = 2.3 * 0.8 * S,
+		lungeSpeed = 13 * S, lungeTime = 0.22, rise = 0.8 * S, flat = true,
+	},
 
 	respawnTime = 3.5,
 	timeLimit = 600,
@@ -2746,7 +2767,8 @@ T.Weapons = {
 	blade = {
 		id = "blade", name = "Ion Cleaver", mode = "semi", burst = 1, burstGap = 0, kind = "blade",
 		cooldown = 0.55, damage = 250, spread = 0, mag = 10, reserve = 0, reload = 0, zoom = 0, range = 6 * S,
-		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, cock = 0.075,
+		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, nearRange = 2.4 * S, nearCone = 0.75, cock = 0.075,
+		stopAt = 2.4 * 0.75 * S, rise = 1.5 * S,
 		tracer = Color3.fromRGB(255, 122, 42),
 		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
@@ -2789,6 +2811,18 @@ T.Grenades = {
 	perPickup = 2,
 	respawn = 20,
 	cooldown = 0.9,
+}
+
+-- Deaths (KICK in game.js, DEATH_FX in config.js): how hard a kill throws the body, in studs a second, and how often it
+-- blows the body apart or melts it instead. By weapon name, as in the kill feed.
+T.Deaths = {
+	kick = {
+		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
+		["Bounce Orb"] = 5 * S, ["Frag"] = 5 * S, ["Melee"] = 4 * S, ["Melee (from behind)"] = 4 * S,
+	},
+	otherKick = 1.6 * S,
+	explode = { ["Comet Launcher"] = 0.75, ["Bounce Orb"] = 0.5, ["Scatter Cannon"] = 0.4, ["Longshot Rail"] = 0.35 },
+	melt = { ["Ion Cleaver"] = 1 },
 }
 
 T.Teams = {
@@ -4102,7 +4136,7 @@ local function land(u, target)
 	if away.Magnitude > 0.01 then
 		Projectiles.push(target, away.Unit * 6 * S + Vector3.new(0, 2.5 * S, 0))
 	end
-	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true })
+	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true, heavy = true })
 end
 
 -- Every frame: cuts that are due, and bots in mid lunge.
@@ -4162,7 +4196,20 @@ local state = Units.state
 
 local Combat = {}
 
-function Combat.kill(victim, killer, how: string)
+-- Tells everyone how the body falls: away from `from`, or in one of the special deaths (rollDeathFx in src/game.js). It is
+-- rolled here so that everyone sees the same.
+local function sendDeath(victim, killer, how: string, from: Vector3?)
+	local D = T.Deaths
+	local kc = killer and killer ~= victim and killer.Character
+	local weapon = string.gsub(how, " %(headshot%)$", "")
+	local special = if math.random() < (D.melt[weapon] or 0) then "melt"
+		elseif math.random() < (D.explode[weapon] or 0) then "explode"
+		else nil
+	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special)
+end
+
+-- `from`: where the blow came from, if not from the killer (a blast).
+function Combat.kill(victim, killer, how: string, from: Vector3?)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
@@ -4171,6 +4218,7 @@ function Combat.kill(victim, killer, how: string)
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
+		sendDeath(victim, killer, how, from) -- first, while the body still stands as it did
 		hum.Health = 0
 	end
 	if not Units.isPlayer(victim) then
@@ -4204,6 +4252,9 @@ export type Hit = {
 	bleed: boolean?, -- what is left when the shield breaks goes on to health; otherwise it is lost
 	kill: boolean?, -- kills outright, shield or not
 	shieldOnly: boolean?, -- never touches health
+	at: Vector3?, -- where it landed, for the sparks; the chest if left out
+	from: Vector3?, -- where a blast went off, for the way the body falls
+	heavy: boolean?, -- a melee strike: a bigger show
 }
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
@@ -4232,15 +4283,19 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
 	Units.setVitals(victim)
+	local kind = if not wasShielded then "body" elseif st.shield > 0 then "shield" else "pop"
+	if wasShielded or not rules.shieldOnly then
+		Remotes.HitFx:FireAllClients(victim.Character, attacker and attacker.Character, kind, rules.at, rules.heavy)
+	end
 	if attacker ~= victim then
 		Units.hud(attacker, "hit", st.health <= 0, head)
 	end
-	Units.hud(victim, "hurt")
+	Units.hud(victim, "hurt", kind)
 	if not Units.isPlayer(victim) then
 		Bots.hurt(victim, attacker)
 	end
 	if st.health <= 0 then
-		Combat.kill(victim, attacker, if head and (rules.kill or not wasShielded and headMult) then how .. " (headshot)" else how)
+		Combat.kill(victim, attacker, if head and (rules.kill or not wasShielded and headMult) then how .. " (headshot)" else how, rules.from)
 	end
 end
 
@@ -4700,6 +4755,7 @@ RunService.Heartbeat:Connect(function(dt)
 	Combat.step(now, dt)
 	Pickups.step(now)
 	Projectiles.step(dt)
+	Weapons.step(now)
 	Cleaver.step(now)
 	Hill.step(now, dt)
 	Match.step(now)
@@ -5279,7 +5335,7 @@ local function blast(owner, kind: string, at: Vector3)
 			Projectiles.push(h.unit, away * d.push * h.near + Vector3.new(0, d.up * h.near, 0))
 		end
 		local amount = d.damage * (d.floor + (1 - d.floor) * h.near) * (if h.unit == owner then d.selfMult else 1)
-		Combat.damage(h.unit, owner, amount, false, nil, d.name, { bleed = true, shieldOnly = d.shieldOnly })
+		Combat.damage(h.unit, owner, amount, false, nil, d.name, { bleed = true, shieldOnly = d.shieldOnly, from = at })
 	end
 end
 
@@ -5373,7 +5429,7 @@ local Remotes = {
 	Fire = remote("Fire"), -- client -> server: a shot (and its hit, if any)
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
-	Melee = remote("Melee"), -- client -> server
+	Melee = remote("Melee"), -- client -> server: and who you went for, if anyone
 	Pellets = remote("Pellets"), -- client -> server: a Scatter Cannon shot, with every pellet's hit
 	Launch = remote("Launch"), -- client -> server: fired something that flies
 	Throw = remote("Throw"), -- client -> server: a grenade
@@ -5386,6 +5442,8 @@ local Remotes = {
 	Boom = remote("Boom"), -- server -> everyone: something burst
 	Push = remote("Push"), -- server -> one client: a blast throws you
 	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
+	HitFx = remote("HitFx"), -- server -> everyone: someone was hurt, and whether shield or body took it
+	Death = remote("Death"), -- server -> everyone: someone died, and what threw the body
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }
 folder.Parent = Shared
@@ -5587,6 +5645,7 @@ return Roster
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -5639,17 +5698,17 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
--- The body falls apart at the joints. Roblox can do that itself (BreakJointsOnDeath), but it breaks every weld as well, and
--- the robot's skin and the armor, which don't collide, then drop through the floor. This keeps them on the limbs.
-local function fallApart(char: Model)
+-- Who bumps into whom: ragdolls touch the map, but no fighter and no other ragdoll.
+for _, name in { "Fighters", "Ragdolls" } do
+	PhysicsService:RegisterCollisionGroup(name)
+end
+PhysicsService:CollisionGroupSetCollidable("Ragdolls", "Fighters", false)
+PhysicsService:CollisionGroupSetCollidable("Ragdolls", "Ragdolls", false)
+
+local function setGroup(char: Model, name: string)
 	for _, d in char:GetDescendants() do
-		if d:IsA("Motor6D") then
-			d:Destroy()
-		end
-	end
-	for _, p in char:GetChildren() do
-		if p:IsA("BasePart") then
-			p.CanCollide = true
+		if d:IsA("BasePart") then
+			d.CollisionGroup = name
 		end
 	end
 end
@@ -5662,9 +5721,11 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	hum.JumpPower = T.jumpVel
 	hum.MaxHealth = 100
 	hum.Health = 100
+	-- Clients drop a ragdoll and hide this body (client Ragdolls.luau). Breaking the joints would break the welds that hold
+	-- the armor and the robot's skin as well, and those would fall through the floor.
 	hum.BreakJointsOnDeath = false
 	hum.Died:Once(function()
-		fallApart(char)
+		setGroup(char, "Ragdolls") -- out of everyone's way
 	end)
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
@@ -5681,6 +5742,7 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 	end
 	Hitbox.attach(char)
+	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
@@ -6174,6 +6236,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local lock = require(Shared.BladeLock)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
@@ -6183,6 +6246,7 @@ local Remotes = require(script.Parent.Remotes)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local state = Units.state
+local S = T.S
 
 local Weapons = {}
 
@@ -6251,29 +6315,109 @@ function Weapons.reload(u)
 	end)
 end
 
-function Weapons.melee(u)
-	local st = state[u]
+-- ---------------------------------------------------------------- melee
+-- A strike winds up, then lands if someone is in reach. If they are a little further off, you lunge at them and it lands
+-- when you arrive. Players lunge on their own machine and say who they went for; the server moves the bots.
+type Strike = { target: any, at: number, ends: number }
+local strikes: { [any]: Strike } = {} -- by who strikes
+local LUNGE = T.meleeLunge
+
+local function rootOf(u): BasePart?
 	local c = u.Character
-	if not st or not st.alive or not c or os.clock() < st.nextMelee then
-		return
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- From one unit to another, along the ground.
+local function gap(u, target): Vector3?
+	local a, b = rootOf(u), rootOf(target)
+	if not a or not b then
+		return nil
 	end
-	st.nextMelee = os.clock() + T.meleeCooldown
-	Remotes.Act:FireAllClients(c, "melee")
-	local me = c:GetPivot()
-	local best, bestD = nil, T.meleeRange + 1.5
-	for other, os2 in state do
-		local oc = other.Character
-		if os2.alive and oc and Units.isFoe(u, other) then
-			local off = oc:GetPivot().Position - me.Position
-			local d = off.Magnitude
-			if d < bestD and d > 0 and me.LookVector:Dot(off.Unit) > 0.5 then
-				best, bestD = other, d
-			end
+	local off = b.CFrame.Position - a.CFrame.Position
+	return Vector3.new(off.X, 0, off.Z)
+end
+
+-- Could this player have gone for this character?
+local function checkTarget(p: Player, char: any)
+	local target = if typeof(char) == "Instance" then Units.byChar[char] else nil
+	local root, their = rootOf(p), target and rootOf(target)
+	if not root or not their or not state[target] or not state[target].alive or not Units.isFoe(p, target) then
+		return nil
+	end
+	local off = their.CFrame.Position - root.CFrame.Position
+	local flat = Vector3.new(off.X, 0, off.Z)
+	if off.Magnitude > LUNGE.lungeRange + 2 * S -- lag slack
+		or (flat.Magnitude > 1 * S and flat.Unit:Dot(root.CFrame.LookVector) < 0.4)
+		or workspace:Raycast(root.CFrame.Position, off, solidParams) then
+		return nil
+	end
+	return target
+end
+
+local function botTarget(u)
+	local root, eye = rootOf(u), headOf(u)
+	if not root or not eye then
+		return nil
+	end
+	local foes = {}
+	for o, st in state do
+		if st.alive and o.Character and Units.isFoe(u, o) then
+			table.insert(foes, o.Character)
 		end
 	end
-	if best then
-		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
-		Combat.damage(best, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", { bleed = true, kill = behind })
+	local aim = (root.CFrame * CFrame.Angles(u.Character:GetAttribute("Pitch") or 0, 0, 0)).LookVector
+	local char = lock(eye, aim, foes, solidParams, LUNGE)
+	return if char then Units.byChar[char] else nil
+end
+
+-- `char` is who a player says they went for. A strike at nobody still shows.
+function Weapons.melee(u, char: any)
+	local st = state[u]
+	local now = os.clock()
+	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee then
+		return
+	end
+	st.nextMelee = now + T.meleeCooldown * (if Units.isPlayer(u) then 0.9 else 1) -- some slack for network jitter
+	Remotes.Act:FireAllClients(u.Character, "melee")
+	local target = if Units.isPlayer(u) then checkTarget(u, char) else botTarget(u)
+	if target then
+		-- a player's lunge is seen here a little late, so give it a moment longer to arrive
+		local late = if Units.isPlayer(u) then 0.25 else 0
+		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + LUNGE.lungeTime + late }
+	end
+end
+
+local function land(u, target, off: Vector3)
+	local a, b = rootOf(u) :: BasePart, rootOf(target) :: BasePart
+	local behind = b.CFrame.LookVector:Dot(a.CFrame.LookVector) > 0.5
+	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
+	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
+	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
+		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
+	})
+end
+
+-- Every frame: strikes that are due, and bots in mid lunge.
+function Weapons.step(now: number)
+	for u, s in strikes do
+		local st, their = state[u], state[s.target]
+		local off = if st and st.alive and their and their.alive and not Match.over then gap(u, s.target) else nil
+		if not off then
+			strikes[u] = nil
+		elseif now >= s.at then
+			local d = off.Magnitude
+			local last = now > s.ends
+			-- at the last moment, a player who is nearly there gets it: they may have arrived on their own screen
+			if d < LUNGE.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
+				strikes[u] = nil
+				land(u, s.target, off)
+			elseif last then
+				strikes[u] = nil
+			elseif not Units.isPlayer(u) then
+				local root = rootOf(u) :: BasePart
+				root.AssemblyLinearVelocity = off.Unit * LUNGE.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, LUNGE.rise), 0)
+			end
+		end
 	end
 end
 
@@ -6294,14 +6438,15 @@ end
 
 -- Hurts everyone a shot hit. `hits` is one entry for each ray that found someone; pellets in the same body count as one hit.
 local function applyHits(u, def, origin: Vector3, hits: { { victim: any, pos: Vector3, head: boolean } })
-	local total, kill = {}, {}
+	local total, kill, at = {}, {}, {}
 	for _, h in hits do
 		total[h.victim] = (total[h.victim] or 0) + def.damage * falloff(def, (h.pos - origin).Magnitude)
 		kill[h.victim] = kill[h.victim] or h.head
+		at[h.victim] = h.pos
 	end
 	for victim, amount in total do
 		local head = kill[victim]
-		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head })
+		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head, at = at[victim] })
 	end
 end
 
@@ -6726,6 +6871,7 @@ return Aim
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Quality = require(script.Parent.Quality)
 local S = T.S
 
 local camera = workspace.CurrentCamera
@@ -6752,6 +6898,7 @@ local function ball(at: Vector3, color: Color3, size: number, seconds: number)
 	light.Color = color
 	light.Range = math.min(size * 2, 60)
 	light.Brightness = 6
+	light.Enabled = Quality.level() > 0.5
 	light.Parent = p
 	p.Parent = workspace
 	table.insert(balls, { part = p, light = light, start = os.clock(), time = seconds, size = size })
@@ -6789,6 +6936,11 @@ function Effects.step(dt: number, now: number)
 	shake *= math.exp(-7 * dt)
 end
 
+-- Jolts your gun: a melee strike given or taken.
+function Effects.knock(amount: number)
+	shake = math.max(shake, amount)
+end
+
 -- How far the gun in your hands is thrown about right now.
 function Effects.jolt(): CFrame
 	if shake < 0.01 then
@@ -6822,6 +6974,7 @@ export type Pose = { [string]: CFrame } -- "Gun" moves everything; HandL, Mag, C
 local GunAnim = {}
 
 GunAnim.meleeTime = 0.5
+GunAnim.meleeCock = 0.1 -- how far into a strike the gun is drawn back
 
 -- Reloads stretch to the weapon's reload time, so the magazine is home just before the gun can fire again.
 local RELOAD: { [string]: { [string]: { Key } } } = {
@@ -6992,7 +7145,7 @@ local SLASH_EASE = {
 	function(k: number): number return k * k * (3 - 2 * k) end, -- recover
 }
 
--- The hit lands on the server as you press, so both strikes connect early and spend their time coming back.
+-- The blow lands just after you press, so strikes connect early and spend their time coming back.
 local MELEE: { [string]: { [string]: { Key } } } = {
 	carbine = { -- swing the whole gun across and into them
 		Gun = {
@@ -7124,6 +7277,7 @@ type Held = {
 	mags: { BasePart },
 	pitch: number,
 	kick: number,
+	flinch: number,
 	side: number, -- which side the next slash comes from
 	act: string?,
 	actStart: number,
@@ -7230,7 +7384,7 @@ function HeldGuns.step(dt: number, now: number)
 			if not rig then
 				continue -- still loading
 			end
-			h = { rig = rig, mags = {}, pitch = 0, kick = 0, side = 1, actStart = 0, actTime = 1 } :: any
+			h = { rig = rig, mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
@@ -7246,6 +7400,7 @@ function HeldGuns.step(dt: number, now: number)
 		-- Pitch arrives about ten times a second, so glide between values
 		h.pitch += ((char:GetAttribute("Pitch") or 0) - h.pitch) * math.min(1, dt * 15)
 		h.kick = math.max(0, h.kick - dt * 8)
+		h.flinch = math.max(0, h.flinch - dt * 5)
 		local t = if h.act then (now - h.actStart) / h.actTime else 1
 		if t >= 1 then
 			h.act = nil
@@ -7254,7 +7409,7 @@ function HeldGuns.step(dt: number, now: number)
 		local slash = if h.act == "slash" then t else nil
 		showMag(h, not (reload and reload > 0.15 and reload < 0.65))
 		GunPose.apply(h.rig, {
-			pitch = h.pitch, kick = h.kick, reload = reload, melee = if h.act == "melee" then t else nil,
+			pitch = h.pitch, kick = h.kick, flinch = h.flinch, reload = reload, melee = if h.act == "melee" then t else nil,
 			slash = slash, side = h.side, throw = if h.act == "throw" then t else nil,
 			support = h.support, magWell = h.magWell, oneHanded = T.Weapons[h.id :: string].kind == "blade",
 		})
@@ -7269,6 +7424,14 @@ function HeldGuns.act(char: Model?, what: string, seconds: number?)
 		if what == "slash" then
 			h.side = -h.side
 		end
+	end
+end
+
+-- Someone was hit: rocks their body back, up to 1.
+function HeldGuns.flinch(char: Model, amount: number)
+	local h = held[char]
+	if h then
+		h.flinch = math.max(h.flinch, amount)
 	end
 end
 
@@ -7591,7 +7754,7 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
@@ -7600,6 +7763,15 @@ hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
 hurt.Parent = full
 local hitFade, hurtFade, centerUntil = 0, 0, 0
+-- The hit marker says what your shot did, and jumps out bigger the more it matters.
+local HIT = {
+	shield = { color = Color3.fromRGB(143, 248, 255), size = 40 },
+	pop = { color = Color3.fromRGB(143, 248, 255), size = 64 },
+	body = { color = Color3.fromRGB(255, 214, 90), size = 46 },
+	kill = { color = Color3.fromRGB(255, 80, 80), size = 72 },
+}
+local hitSize = 40
+local hurtMost = 0.35
 local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
 
@@ -7681,15 +7853,18 @@ function Hud.swapPrompt(weaponName: string?, key: string, held: number)
 	end
 end
 
--- You hit someone (red if it killed them).
-function Hud.hit(killed: boolean)
+-- You hit someone: cyan on a shield (big when it breaks), yellow on a body, red if it killed them.
+function Hud.hit(kind: string)
 	hitFade = 1
-	hitMark.TextColor3 = if killed then Color3.fromRGB(255, 80, 80) else Color3.new(1, 1, 1)
+	hitSize = HIT[kind].size
+	hitMark.TextColor3 = HIT[kind].color
 end
 
--- You were hit.
-function Hud.hurt()
+-- You were hit: cyan while your shield takes it, red when it doesn't.
+function Hud.hurt(kind: string)
 	hurtFade = 1
+	hurt.BackgroundColor3 = if kind == "shield" then Color3.fromRGB(80, 230, 255) else Color3.fromRGB(255, 40, 40)
+	hurtMost = if kind == "shield" then 0.2 else 0.35
 end
 
 -- "Ember 12 - 9 Tide", each side in its colour.
@@ -7723,10 +7898,11 @@ function Hud.step(dt: number, now: number, char: Model?)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
-	hitFade = math.max(0, hitFade - dt * 4)
+	hitFade = math.max(0, hitFade - dt * 3.5)
+	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
 	hitMark.TextTransparency = 1 - hitFade
 	hurtFade = math.max(0, hurtFade - dt * 2)
-	hurt.BackgroundTransparency = 1 - hurtFade * 0.35
+	hurt.BackgroundTransparency = 1 - hurtFade * hurtMost
 	if now > centerUntil then
 		centerText.Text = ""
 	end
@@ -7737,6 +7913,232 @@ return Hud
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="56">
+          <Properties>
+            <string name="Name">Impacts</string>
+            <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
+--   shield   cyan sparks, and the body lights up cyan
+--   pop      the shield breaks: a big burst and a brighter, longer flash
+--   body     red sparks and a short red flash
+--   a wall   a few yellow sparks
+-- Your own hits show at once, without waiting for the server (Impacts.shot, Impacts.strike). Everyone else's, and the ones
+-- on you, come from the server (Impacts.hit).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Effects = require(script.Parent.Effects)
+local HeldGuns = require(script.Parent.HeldGuns)
+local Hud = require(script.Parent.Hud)
+local Quality = require(script.Parent.Quality)
+local ViewModel = require(script.Parent.ViewModel)
+local S = T.S
+
+local player = Players.LocalPlayer
+
+local Impacts = {}
+
+type Look = { color: Color3, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
+local LOOKS: { [string]: Look } = {
+	wall = { color = Color3.fromRGB(255, 208, 144), count = 5, speed = 3, size = 0.07 },
+	shield = { color = Color3.fromRGB(143, 248, 255), count = 9, speed = 4, size = 0.12, fill = 0.35, time = 0.3, flinch = 0.4 },
+	pop = { color = Color3.fromRGB(143, 248, 255), count = 40, speed = 7, size = 0.16, fill = 0.05, time = 0.55, flinch = 1 },
+	body = { color = Color3.fromRGB(255, 70, 60), count = 10, speed = 4, size = 0.12, fill = 0.45, time = 0.2, flinch = 0.7 },
+}
+
+-- ---------------------------------------------------------------- sparks
+-- A handful of emitters per look, used in turn: each may still be busy with the last burst when the next one comes.
+local POOL = 8
+local pools: { [string]: { at: number, emitters: { ParticleEmitter } } } = {}
+
+local function makeEmitter(look: Look): ParticleEmitter
+	local spot = Instance.new("Attachment")
+	spot.Name = "ShocklineSparks"
+	local e = Instance.new("ParticleEmitter")
+	e.Rate = 0
+	e.Color = ColorSequence.new(Color3.new(1, 1, 1), look.color)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(look.size * S, 0)
+	e.Lifetime = NumberRange.new(0.2, 0.45)
+	e.Speed = NumberRange.new(look.speed * 0.4 * S, look.speed * 1.4 * S)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Acceleration = Vector3.new(0, -9 * S, 0)
+	e.Parent = spot
+	spot.Parent = workspace.Terrain
+	return e
+end
+
+local function sparks(kind: string, at: Vector3, more: number?)
+	local look = LOOKS[kind]
+	local pool = pools[kind]
+	if not pool then
+		pool = { at = 0, emitters = {} }
+		pools[kind] = pool
+	end
+	pool.at = pool.at % POOL + 1
+	local e = pool.emitters[pool.at]
+	if not e then
+		e = makeEmitter(look)
+		pool.emitters[pool.at] = e
+	end
+	(e.Parent :: Attachment).WorldPosition = at
+	e:Emit(math.max(2, math.ceil(look.count * (more or 1) * Quality.level())))
+end
+
+-- ---------------------------------------------------------------- flashes
+-- Two Highlights on one body don't mix, so in team modes the flash fills in the team outline (TeamMarks.luau).
+type Flash = { look: Look, start: number }
+local flashes: { [Model]: Flash } = {}
+
+local function endFlash(char: Model)
+	flashes[char] = nil
+	local own, line = char:FindFirstChild("HitFlash"), char:FindFirstChild("TeamOutline")
+	if own then
+		own:Destroy()
+	end
+	if line then
+		(line :: Highlight).FillTransparency = 1
+	end
+end
+
+local function drawFlash(char: Model, f: Flash, now: number)
+	local t = (now - f.start) / (f.look.time :: number)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if t >= 1 or not char:IsDescendantOf(workspace) or not hum or hum.Health <= 0 then
+		endFlash(char)
+		return
+	end
+	local line = char:FindFirstChild("TeamOutline") :: Highlight?
+	local own = char:FindFirstChild("HitFlash") :: Highlight?
+	if line and own then
+		own:Destroy()
+	elseif not line and not own then
+		local h = Instance.new("Highlight")
+		h.Name = "HitFlash"
+		h.DepthMode = Enum.HighlightDepthMode.Occluded
+		h.OutlineTransparency = 1
+		h.Parent = char
+		own = h
+	end
+	local h = (line or own) :: Highlight
+	h.FillColor = f.look.color
+	h.FillTransparency = (f.look.fill :: number) + (1 - (f.look.fill :: number)) * t * t
+end
+
+local function flash(char: Model, look: Look)
+	local f = flashes[char]
+	-- a shield breaking outshines the shots around it
+	if not f or f.look ~= LOOKS.pop or look == LOOKS.pop then
+		flashes[char] = { look = look, start = os.clock() }
+	end
+end
+
+-- ---------------------------------------------------------------- what happened
+local predicted: { [Model]: number } = {} -- when you last hit them on your own screen
+
+local function chestOf(char: Model): Vector3
+	return char:GetPivot().Position + Vector3.new(0, 0.2 * S, 0)
+end
+
+-- `heavy`: a melee strike.
+local function show(char: Model, kind: string, at: Vector3?, heavy: boolean?)
+	local look = LOOKS[kind]
+	if char == player.Character then
+		return -- you can't see your own body, and the HUD tells you
+	end
+	sparks(kind, at or chestOf(char), if heavy then 2 else 1)
+	flash(char, look)
+	HeldGuns.flinch(char, if heavy then 1 else look.flinch :: number)
+end
+
+local function kindFor(char: Model): string
+	return if (char:GetAttribute("Shield") or 0) > 0 then "shield" else "body"
+end
+
+local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?)
+	predicted[char] = os.clock()
+	show(char, kind, at, heavy)
+	Hud.hit(kind)
+end
+
+-- Your own shot has just landed on `res`.
+function Impacts.shot(res: RaycastResult?)
+	if not res then
+		return
+	end
+	local char = Hitbox.ownerOf(res.Instance)
+	if not char then
+		sparks("wall", res.Position + res.Normal * 0.05)
+	elseif Hitbox.areFoes(player.Character, char) then
+		mine(char, kindFor(char), res.Position)
+	end
+end
+
+local function weigh(seconds: number)
+	ViewModel.contact(seconds)
+	Effects.knock(0.35)
+end
+
+-- Your melee strike has just connected.
+function Impacts.strike(char: Model)
+	mine(char, kindFor(char), nil, true)
+	weigh(0.07)
+end
+
+-- Someone else's shot ended at `to`. If that was a wall, it sparks; bodies are left to Impacts.hit.
+function Impacts.landed(from: Vector3, to: Vector3)
+	local map = workspace:FindFirstChild("ShocklineMap")
+	local way = to - from
+	if not map or way.Magnitude < 1 or Quality.level() < 0.5 then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { map:FindFirstChild("Collision") :: Instance }
+	local res = workspace:Raycast(to - way.Unit * 0.5, way.Unit, params)
+	if res then
+		sparks("wall", res.Position + res.Normal * 0.05)
+	end
+end
+
+-- From the server: someone was hurt.
+function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+	if not victim or not victim.Parent then
+		return -- out of this client's sight
+	end
+	local me = player.Character
+	local byMe = attacker ~= nil and attacker == me and victim ~= me
+	if byMe and kind ~= "pop" and os.clock() - (predicted[victim] or -1) < 0.4 then
+		return -- already shown
+	end
+	show(victim, kind, at, heavy)
+	if byMe then
+		Hud.hit(kind)
+	end
+	if heavy and victim == me then
+		weigh(0)
+	end
+end
+
+-- Every frame.
+function Impacts.step(now: number)
+	for char, f in flashes do
+		drawFlash(char, f, now)
+	end
+	for char, at in predicted do
+		if now - at > 1 then
+			predicted[char] = nil
+		end
+	end
+end
+
+return Impacts
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="57">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -7877,7 +8279,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="57">
+        <Item class="LocalScript" referent="58">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -7911,10 +8313,13 @@ local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
+local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
+local Quality = require(script.Parent.Quality)
+local Ragdolls = require(script.Parent.Ragdolls)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
 local TeamMarks = require(script.Parent.TeamMarks)
@@ -7935,6 +8340,7 @@ Vote.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
+	Quality.step(dt)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -7948,6 +8354,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
 	Projectiles.step(dt)
 	Effects.step(dt, now)
+	Impacts.step(now)
+	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
@@ -7983,9 +8391,11 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
 	elseif kind == "hit" then
-		Hud.hit(a)
+		if a then
+			Hud.hit("kill") -- lesser hits come with HitFx
+		end
 	elseif kind == "hurt" then
-		Hud.hurt()
+		Hud.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
 	elseif kind == "center" then
@@ -7999,6 +8409,7 @@ Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to
 		local barrel = HeldGuns.fire(shooter) or from
 		for _, at in if typeof(to) == "table" then to else { to } do
 			Tracers.shot(T.Weapons[id], barrel, at)
+			Impacts.landed(barrel, at)
 		end
 	end
 end)
@@ -8011,6 +8422,13 @@ Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
+Remotes.HitFx.OnClientEvent:Connect(Impacts.hit)
+Remotes.Death.OnClientEvent:Connect(Ragdolls.fall)
+workspace.ChildRemoved:Connect(function(d)
+	if d.Name == "ShocklineMap" then
+		Ragdolls.clear() -- the floor they lay on has gone
+	end
+end)
 
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
@@ -8027,11 +8445,11 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
--- and the Ion Cleaver's lunge.
+-- and lunging at someone with the Ion Cleaver or a melee strike.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8067,7 +8485,7 @@ local rider = nil
 -- ---------------------------------------------------------------- blasts and lunges
 local thrown: Vector3? = nil -- sideways speed from a blast, kept up while you are in the air
 local thrownAt = 0
-local prey: { char: Model, ends: number, done: () -> () }? = nil
+local prey: { char: Model, rule: any, ends: number, done: (reached: boolean) -> () }? = nil
 
 -- A blast throws you. Works for your own Comet at your feet, too.
 function Movement.push(velocity: Vector3)
@@ -8083,33 +8501,39 @@ function Movement.push(velocity: Vector3)
 	thrown, thrownAt = Vector3.new(v.X, 0, v.Z), os.clock()
 end
 
-local BLADE = T.Weapons.blade
+local function offTo(rule, hrp: BasePart, their: BasePart): Vector3
+	local off = their.Position - hrp.Position
+	return if rule.flat then Vector3.new(off.X, 0, off.Z) else off
+end
 
--- Flies you at a character with the Ion Cleaver; `done` is called when you get there or give up.
+-- Flies you at a character. `rule` is T.Weapons.blade or T.meleeLunge; `done` is called when you get there or give up.
 -- Returns false if they are already in reach.
-function Movement.lunge(at: Model, done: () -> ()): boolean
+function Movement.lunge(at: Model, rule: any, done: (reached: boolean) -> ()): boolean
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local their = at:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hrp or not their or (their.Position - hrp.Position).Magnitude <= BLADE.hitRange then
+	if not hrp or not their or offTo(rule, hrp, their).Magnitude <= rule.hitRange then
 		return false
 	end
-	prey = { char = at, ends = os.clock() + BLADE.lungeTime, done = done }
+	prey = { char = at, rule = rule, ends = os.clock() + rule.lungeTime, done = done }
 	return true
 end
 
 local function stepLunge(hum: Humanoid, hrp: BasePart)
 	local p = prey :: any
 	local their = p.char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local off = if their and p.char:IsDescendantOf(workspace) then their.Position - hrp.Position else nil
-	if not off or off.Magnitude < BLADE.hitRange * 0.75 or os.clock() > p.ends then
+	local rule = p.rule
+	local off = if their and p.char:IsDescendantOf(workspace) then offTo(rule, hrp, their) else nil
+	local reached = off ~= nil and off.Magnitude < rule.stopAt
+	if not off or reached or os.clock() > p.ends then
 		prey = nil
 		hrp.AssemblyLinearVelocity *= 0.2 -- stop where the cut lands instead of sailing past
-		p.done()
+		p.done(reached)
 		return
 	end
 	hum:ChangeState(Enum.HumanoidStateType.Freefall)
-	hrp.AssemblyLinearVelocity = off.Unit * BLADE.lungeSpeed + Vector3.new(0, 1.5 * T.S, 0)
+	local up = if rule.flat then math.max(hrp.AssemblyLinearVelocity.Y, rule.rise) else rule.rise
+	hrp.AssemblyLinearVelocity = off.Unit * rule.lungeSpeed + Vector3.new(0, up, 0)
 end
 
 -- Every frame while alive.
@@ -8147,7 +8571,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -8437,7 +8861,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -8619,7 +9043,384 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="62">
+          <Properties>
+            <string name="Name">Quality</string>
+            <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
+local Quality = {}
+
+local level = 1
+local frame = 1 / 60 -- seconds a frame takes, averaged over a second or so
+local since = 0
+
+-- 1 for everything, 0.5 for half as many sparks and bodies, 0.25 for the bare minimum.
+function Quality.level(): number
+	return level
+end
+
+-- Every frame. Drops quickly when frames get slow, and comes back only after a good while, so it doesn't flicker.
+function Quality.step(dt: number)
+	frame += (math.min(dt, 0.2) - frame) * math.min(1, dt)
+	since += dt
+	local fits = if frame > 1 / 28 then 0.25 elseif frame > 1 / 42 then 0.5 else 1
+	if fits < level and since > 2 or fits > level and since > 15 then
+		level = if fits < level then fits else level * 2
+		since = 0
+	end
+end
+
+return Quality
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="63">
+          <Properties>
+            <string name="Name">Ragdolls</string>
+            <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
+-- in src/ragdoll.js. Power weapons sometimes blow it apart instead, and the Ion Cleaver melts it (T.Deaths).
+-- It is only for show: every client drops its own copy of the body and hides the real one, so bodies cost the server
+-- nothing and never get in anyone's way (the "Ragdolls" collision group touches the map and nothing else).
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Flight = require(Shared.Projectiles)
+local GunPose = require(Shared.Characters.GunPose)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Quality = require(script.Parent.Quality)
+local Round = require(script.Parent.Round)
+local S = T.S
+
+local Ragdolls = {}
+
+local LIFE = 7 -- seconds a body stays
+local FADE = 0.6
+local MOST = 6 -- bodies at once, on a device that can take it
+local MELT_TIME = 1.4
+
+-- How each joint hangs once the body is limp: how far it swings and twists, in degrees. The torso, knees and ankles stay
+-- nearly stiff, as in the browser game, so bodies topple instead of folding up. No entry in `swing`: welded.
+type Limb = { part: string, joint: string, swing: number?, twist: number? }
+local LIMBS: { Limb } = {
+	{ part = "UpperTorso", joint = "Waist", swing = 12, twist = 10 },
+	{ part = "Head", joint = "Neck", swing = 40, twist = 40 },
+	{ part = "LeftUpperArm", joint = "LeftShoulder", swing = 115, twist = 60 },
+	{ part = "LeftLowerArm", joint = "LeftElbow", swing = 80, twist = 30 },
+	{ part = "LeftHand", joint = "LeftWrist" },
+	{ part = "RightUpperArm", joint = "RightShoulder", swing = 115, twist = 60 },
+	{ part = "RightLowerArm", joint = "RightElbow", swing = 80, twist = 30 },
+	{ part = "RightHand", joint = "RightWrist" },
+	{ part = "LeftUpperLeg", joint = "LeftHip", swing = 70, twist = 25 },
+	{ part = "LeftLowerLeg", joint = "LeftKnee", swing = 22, twist = 8 },
+	{ part = "LeftFoot", joint = "LeftAnkle" },
+	{ part = "RightUpperLeg", joint = "RightHip", swing = 70, twist = 25 },
+	{ part = "RightLowerLeg", joint = "RightKnee", swing = 22, twist = 8 },
+	{ part = "RightFoot", joint = "RightAnkle" },
+}
+-- Anything a living character has that a body on the floor doesn't need.
+local LIVING = {
+	Hitbox = true, HeldGun = true, TeamOutline = true, TeamName = true, HitFlash = true, HumanoidRootPart = true,
+}
+
+type Body = { model: Model, born: number, melt: { floor: number, puddle: BasePart, from: CFrame }? }
+local bodies: { Body } = {}
+
+-- ---------------------------------------------------------------- building a body
+local function copyOf(char: Model): Model?
+	local was = char.Archivable
+	char.Archivable = true -- players' characters can't be copied otherwise
+	local body = char:Clone()
+	char.Archivable = was
+	if not body then
+		return nil
+	end
+	for _, tag in CollectionService:GetTags(body) do
+		CollectionService:RemoveTag(body, tag) -- or guns, outlines and lock-ons would take it for a fighter
+	end
+	for _, d in body:GetChildren() do
+		if LIVING[d.Name] or d:IsA("LuaSourceContainer") then
+			d:Destroy()
+		end
+	end
+	local hum = body:FindFirstChildOfClass("Humanoid")
+	if hum then -- it stays, because shirts and trousers only show on a model with a Humanoid
+		hum.BreakJointsOnDeath = false
+		hum.RequiresNeck = false
+		hum.EvaluateStateMachine = false
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.Health = hum.MaxHealth
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if animator then
+			animator:Destroy()
+		end
+	end
+	for _, d in body:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			d.CollisionGroup = "Ragdolls"
+		end
+	end
+	return body
+end
+
+-- The boxes that hit the floor and carry the weight: the limbs themselves have every shape an avatar can have.
+local function addCollider(limb: BasePart): BasePart
+	local p = Instance.new("Part")
+	p.Name = "Collider"
+	p.Size = (limb.Size * 0.85):Max(Vector3.one * 0.3)
+	p.CFrame = limb.CFrame
+	p.Transparency = 1
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.CollisionGroup = "Ragdolls"
+	p.CustomPhysicalProperties = PhysicalProperties.new(1, 0.7, 0, 1, 1)
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1 = limb, p
+	w.Parent = p
+	p.Parent = limb
+	return p
+end
+
+-- A ball socket measures its swing between the X axes of its two attachments, so X has to point down the limb.
+local function down(limb: Limb): CFrame
+	local y = if limb.part == "UpperTorso" or limb.part == "Head" then 1 else -1
+	return CFrame.fromMatrix(Vector3.zero, Vector3.new(0, y, 0), Vector3.xAxis)
+end
+
+-- How far a joint is swung and twisted right now, in degrees. `rel` is one attachment seen from the other.
+local function bend(rel: CFrame): (number, number)
+	local x = rel.XVector
+	local swing = math.acos(math.clamp(x.X, -1, 1))
+	local axis = Vector3.xAxis:Cross(x)
+	local turned = if axis.Magnitude > 1e-4 then CFrame.fromAxisAngle(axis.Unit, swing):Inverse() * rel else rel
+	return math.deg(swing), math.deg(math.atan2(turned.YVector.Z, turned.YVector.Y))
+end
+
+local function socket(part0: BasePart, part1: BasePart, at0: CFrame, at1: CFrame, limb: Limb)
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.CFrame, a1.CFrame = at0 * down(limb), at1 * down(limb)
+	a0.Parent, a1.Parent = part0, part1
+	-- a pose past the limits (a folded elbow, a running knee) keeps its bend, or the joint would snap back and fling the body
+	local swing, twist = bend((part0.CFrame * a0.CFrame):Inverse() * (part1.CFrame * a1.CFrame))
+	local b = Instance.new("BallSocketConstraint")
+	b.Attachment0, b.Attachment1 = a0, a1
+	b.LimitsEnabled = true
+	b.UpperAngle = math.min(179, math.max(limb.swing :: number, swing + 5))
+	b.TwistLimitsEnabled = true
+	b.TwistLowerAngle = math.max(-179, math.min(-(limb.twist :: number), twist - 5))
+	b.TwistUpperAngle = math.min(179, math.max(limb.twist :: number, twist + 5))
+	b.MaxFrictionTorque = 2
+	b.Parent = part1
+end
+
+-- Swaps the joints for loose ones, or for none at all if `apart`. Returns the colliders.
+local function loosen(body: Model, apart: boolean): { BasePart }
+	local colliders = {}
+	local lower = body:FindFirstChild("LowerTorso") :: BasePart?
+	if lower then
+		table.insert(colliders, addCollider(lower))
+	end
+	local old: { Instance } = {}
+	for _, d in body:GetDescendants() do
+		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") or d:IsA("BallSocketConstraint") then
+			table.insert(old, d)
+		end
+	end
+	for _, limb in LIMBS do
+		local part = body:FindFirstChild(limb.part) :: BasePart?
+		local j = part and GunPose.joint(body, limb.joint, limb.part)
+		if not part then
+			continue
+		end
+		table.insert(colliders, addCollider(part))
+		if not j or not j.parent or apart then
+			continue
+		end
+		if limb.swing then
+			socket(j.parent, part, j.c0, j.c1, limb)
+		else
+			local w = Instance.new("WeldConstraint")
+			w.Part0, w.Part1 = j.parent, part
+			w.Parent = part
+		end
+	end
+	for _, d in old do
+		d:Destroy()
+	end
+	return colliders
+end
+
+-- ---------------------------------------------------------------- deaths
+local function hide(char: Model)
+	for _, d in char:GetDescendants() do
+		if d:IsA("BasePart") or d:IsA("Decal") then
+			(d :: any).Transparency = 1
+		end
+	end
+end
+
+-- The velocity of each piece as the body starts to fall. A shot or a strike moves the upper body more than the feet, so it
+-- topples away from the killer. `push`: which way it is thrown, times how hard.
+local function throw(colliders: { BasePart }, vel: Vector3, push: Vector3, feet: number, apart: boolean, middle: Vector3)
+	for _, p in colliders do
+		local v = vel + push * (0.3 + math.clamp((p.CFrame.Position.Y - feet) / (1.6 * S), 0, 1))
+		if apart then
+			local out = p.CFrame.Position - middle
+			out = Vector3.new(out.X, math.max(out.Y, 0.1), out.Z).Unit
+			v += out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
+			p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
+		end
+		p.AssemblyLinearVelocity = v
+	end
+end
+
+local function startMelt(body: Model, feet: number, middle: Vector3): any
+	local floor = feet
+	local map = workspace:FindFirstChild("ShocklineMap")
+	local res = map and workspace:Raycast(middle, Vector3.new(0, -8 * S, 0), Flight.mapParams(map))
+	if res then
+		floor = res.Position.Y
+	end
+	for _, d in body:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.Material = Enum.Material.Neon
+			d.Color = Color3.fromRGB(255, 190, 110)
+		elseif d:IsA("SurfaceAppearance") then
+			d:Destroy()
+		end
+	end
+	local puddle = Instance.new("Part")
+	puddle.Name = "Puddle"
+	puddle.Shape = Enum.PartType.Cylinder
+	puddle.Material = Enum.Material.Neon
+	puddle.Color = Color3.fromRGB(255, 122, 42)
+	puddle.Anchored = true
+	puddle.CanCollide = false
+	puddle.CanQuery = false
+	puddle.CanTouch = false
+	puddle.CastShadow = false
+	puddle.Size = Vector3.new(0.1, 0.1, 0.1)
+	puddle.CFrame = CFrame.new(middle.X, floor + 0.05, middle.Z) * CFrame.Angles(0, 0, math.pi / 2)
+	return { floor = floor, puddle = puddle, from = body:GetPivot() }
+end
+
+local function remove(i: number)
+	local b = table.remove(bodies, i) :: Body
+	b.model:Destroy()
+	if b.melt then
+		b.melt.puddle:Destroy()
+	end
+end
+
+-- Someone has died. `from`: where the killing blow came from. `kick`: how hard it throws them. `special`: "explode" or
+-- "melt" (server Combat.luau).
+function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: string?)
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not char or not root or not char:IsDescendantOf(workspace) then
+		return
+	end
+	local vel, middle = root.AssemblyLinearVelocity, root.CFrame.Position
+	local feet = middle.Y - (if char:FindFirstChildOfClass("Humanoid") then Hitbox.rootHeight(char) else 3)
+	if vel.Magnitude > 30 * S then
+		vel = vel.Unit * 30 * S
+	end
+	local body = copyOf(char)
+	hide(char)
+	if not body then
+		return
+	end
+	body.Name = "Body"
+	body.PrimaryPart = body:FindFirstChild("LowerTorso") :: BasePart?
+	local b: Body = { model = body, born = os.clock() }
+	if special == "melt" then
+		b.melt = startMelt(body, feet, middle)
+		;(b.melt :: any).puddle.Parent = workspace
+		body.Parent = workspace
+	else
+		local colliders = loosen(body, special == "explode")
+		body.Parent = workspace
+		local push = Vector3.zero
+		if from then
+			local away = Vector3.new(middle.X - from.X, 0, middle.Z - from.Z)
+			if away.Magnitude > 0.01 then
+				push = (away.Unit + Vector3.new(0, 0.25, 0)) * kick
+			end
+		end
+		throw(colliders, vel, push, feet, special == "explode", middle)
+	end
+	table.insert(bodies, b)
+	while #bodies > math.max(1, MOST * Quality.level()) do
+		remove(1)
+	end
+	if char == Players.LocalPlayer.Character then
+		Round.watch(body:FindFirstChild("UpperTorso") :: BasePart?)
+	end
+end
+
+local function drawMelt(b: Body, age: number)
+	local m = b.melt :: any
+	local t = math.min(1, age / MELT_TIME)
+	-- sinks into its own puddle, slowly at first; the last of it fades, so nothing hangs out under a catwalk
+	b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
+	for _, d in b.model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
+			d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+		end
+	end
+	local wide = 1.5 * S * (1 - (1 - t) ^ 2)
+	m.puddle.Size = Vector3.new(0.1, math.max(0.1, wide), math.max(0.1, wide))
+	-- then cools to slag
+	m.puddle.Color = Color3.fromRGB(255, 122, 42):Lerp(Color3.fromRGB(45, 38, 38), math.clamp((age - MELT_TIME) / 3, 0, 1))
+end
+
+-- Every frame.
+function Ragdolls.step(now: number)
+	for i = #bodies, 1, -1 do
+		local b = bodies[i]
+		local age = now - b.born
+		if age > LIFE then
+			remove(i)
+			continue
+		end
+		if b.melt and age < MELT_TIME + 3.1 then
+			drawMelt(b, age)
+		end
+		local fade = (age - (LIFE - FADE)) / FADE
+		if fade > 0 then
+			if b.melt then
+				b.melt.puddle.Transparency = fade
+			else
+				for _, d in b.model:GetDescendants() do
+					if d:IsA("BasePart") or d:IsA("Decal") then
+						(d :: any).LocalTransparencyModifier = fade
+					end
+				end
+			end
+		end
+	end
+end
+
+-- No bodies left over, for a new match or a new map.
+function Ragdolls.clear()
+	for i = #bodies, 1, -1 do
+		remove(i)
+	end
+end
+
+return Ragdolls
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -8636,6 +9437,9 @@ local player = Players.LocalPlayer
 local Round = {}
 
 local LOBBY_ZOOM = 12 -- studs behind your character in the lobby
+local DEATH_ZOOM = 9 -- and behind your body when you die
+
+local fallen = false -- watching your own body
 
 local function inLobby(): boolean
 	return player:GetAttribute("InLobby") == true
@@ -8649,9 +9453,9 @@ end
 local function refresh()
 	local lobby = inLobby()
 	-- First person to fight, third person to hang around.
-	if lobby then
+	if lobby or fallen then
 		player.CameraMode = Enum.CameraMode.Classic
-		player.CameraMinZoomDistance = LOBBY_ZOOM
+		player.CameraMinZoomDistance = if lobby then LOBBY_ZOOM else DEATH_ZOOM
 	else
 		player.CameraMinZoomDistance = 0.5
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
@@ -8661,6 +9465,15 @@ local function refresh()
 	Hud.setFighting(fighting)
 	Touch.setFighting(fighting)
 	Scoreboard.setPinned(phase() == "Results")
+end
+
+-- You died: the camera steps back and follows your body until you respawn.
+function Round.watch(body: BasePart?)
+	if body then
+		fallen = true
+		workspace.CurrentCamera.CameraSubject = body
+		refresh()
+	end
 end
 
 -- The mode, how to win it and which side you're on, once you're on the map: the server marks your body with your team, then
@@ -8691,6 +9504,11 @@ function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
 	local function onCharacter(char: Model)
+		if fallen then
+			fallen = false
+			workspace.CurrentCamera.CameraSubject = char:WaitForChild("Humanoid") :: Humanoid
+			refresh()
+		end
 		char:GetAttributeChangedSignal("Gun"):Once(announce)
 		announce()
 	end
@@ -8705,7 +9523,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -8864,7 +9682,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -8965,7 +9783,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -9130,7 +9948,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
@@ -9182,7 +10000,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -9217,6 +10035,7 @@ local kick = 0 -- decays every frame
 local raise = 0 -- 1 just after a swap, 0 once the gun is up
 local reloadStart, reloadTime = 0, 0
 local meleeStart = -math.huge
+local meleeUntil, stopUntil = 0, 0 -- the gun is held back during a lunge, and stops for a moment as it hits
 local throwStart = -math.huge
 local fireStart = -math.huge
 local slashStart, slashSide = -math.huge, -1
@@ -9317,12 +10136,20 @@ function ViewModel.setLoaded(on: boolean)
 	loaded = on
 end
 
--- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
-function ViewModel.melee()
-	local now = os.clock()
-	if now - meleeStart >= T.meleeCooldown then
-		meleeStart = now
-	end
+-- Strikes with the gun. `lunge`: seconds you may be flying at someone first, with the gun drawn back.
+function ViewModel.melee(lunge: number)
+	meleeStart = os.clock()
+	meleeUntil = meleeStart + lunge
+end
+
+-- The lunge has ended, in a hit or not: strike now.
+function ViewModel.strike()
+	meleeUntil = 0
+end
+
+-- The strike connected: hold it there for a moment, so the blow has weight (hitStop in src/game.js, but only your gun).
+function ViewModel.contact(seconds: number)
+	stopUntil = os.clock() + seconds
 end
 
 -- Swaps the magazine by hand for as long as the reload takes. A swap cancels it.
@@ -9351,6 +10178,11 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 				moved[name] = cf * (moved[name] or CFrame.identity)
 			end
 		end
+	end
+	if now < stopUntil then
+		meleeStart += dt
+	elseif now < meleeUntil then
+		meleeStart = math.max(meleeStart, now - GunAnim.meleeCock * GunAnim.meleeTime)
 	end
 	local strike = (now - meleeStart) / GunAnim.meleeTime
 	if strike < 1 then
@@ -9418,7 +10250,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -9576,7 +10408,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -9594,6 +10426,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
+local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
 local Tracers = require(script.Parent.Tracers)
@@ -9617,6 +10450,7 @@ local enabled = true -- off between matches
 local grenades = table.clone(T.Grenades.start)
 local grenade = T.Grenades.order[1] -- the kind you throw next
 local nextThrow = 0
+local nextMelee = 0
 local target: Model? = nil -- who an Ion Cleaver slash would go for
 
 -- Aim help for sticks and thumbs. Aim.luau sets this (it needs Weapons, so Weapons can't require it).
@@ -9674,6 +10508,7 @@ local function shoot()
 			local hitPos = if res then res.Position else eye + dir * d.range
 			pellets[i] = { hitPos, res and res.Instance }
 			Tracers.shot(d, muzzle, hitPos)
+			Impacts.shot(res)
 			if not d.pellets then
 				Remotes.Fire:FireServer(eye, dir, res and res.Instance, hitPos)
 			end
@@ -9736,7 +10571,7 @@ local function slash()
 	Remotes.Slash:FireServer(target)
 	local far = false
 	if target then
-		far = Movement.lunge(target, ViewModel.cut)
+		far = Movement.lunge(target, d, ViewModel.cut)
 	end
 	ViewModel.slash(if far then d.lungeTime else 0)
 	refreshAmmo()
@@ -9744,12 +10579,10 @@ end
 
 -- Everyone you could hurt.
 local function foes(): { Model }
-	local mine = player.Character
-	local team = mine and mine:GetAttribute("Team")
 	local list = {}
 	for _, char in CollectionService:GetTagged("ShocklineUnit") do
 		local hum = char:FindFirstChildOfClass("Humanoid")
-		if char ~= mine and hum and hum.Health > 0 and (team == nil or char:GetAttribute("Team") ~= team) then
+		if hum and hum.Health > 0 and Hitbox.areFoes(player.Character, char :: Model) then
 			table.insert(list, char :: Model)
 		end
 	end
@@ -9806,9 +10639,31 @@ function Weapons.melee()
 		slash()
 		return
 	end
-	Remotes.Melee:FireServer()
+	local now = os.clock()
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if now < nextMelee or not map then
+		return
+	end
+	nextMelee = now + T.meleeCooldown
+	burstLeft = 0
+	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
+	Remotes.Melee:FireServer(who)
 	Weapons.setZoom(false)
-	ViewModel.melee()
+	local far = who ~= nil and Movement.lunge(who, T.meleeLunge, function(reached)
+		ViewModel.strike()
+		if reached then
+			Impacts.strike(who)
+		end
+	end)
+	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
+	if who and not far then
+		task.delay(T.meleeWindup, function()
+			local hum = who:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				Impacts.strike(who)
+			end
+		end)
+	end
 end
 
 -- Pulls or lets go of the trigger.
@@ -9924,7 +10779,7 @@ end
 function Weapons.reset()
 	carry, slot = table.clone(T.Loadout), 1
 	grenades, grenade = table.clone(T.Grenades.start), T.Grenades.order[1]
-	nextThrow = 0
+	nextThrow, nextMelee = 0, 0
 	fillAmmo()
 	refreshGrenades()
 	burstLeft, reloadingUntil, nextShot = 0, 0, 0
