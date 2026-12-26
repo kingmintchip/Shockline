@@ -1,20 +1,28 @@
 -- Shockline Roblox test: the server runs the match.
 -- Slayer, free-for-all by default (set the TeamMode attribute on this script to true for Team Slayer, Ember vs Tide).
+-- Bots: the Bots attribute sets how many (default 5), BotDifficulty picks easy, normal or hard.
 -- Clients shoot and report hits; the server checks each hit (rate, ammo, range, line of sight) before it counts.
+--
+-- A "unit" is anyone who fights: a Player, or a bot (a table that looks enough like a Player: DisplayName,
+-- Character, IsBot). Match state is kept per unit.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterPlayer = game:GetService("StarterPlayer")
 local Teams = game:GetService("Teams")
+local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local MapBuilder = require(Shared.MapBuilder)
 local Spaceman = require(Shared.Spaceman)
 local MAP = require(Shared.Maps.Confetti)
+local Bots = require(script.Parent.Bots)
 local S = T.S
 
 local TEAM_MODE = script:GetAttribute("TeamMode") == true
+local BOT_COUNT = script:GetAttribute("Bots") or 5
+local BOT_TIER = script:GetAttribute("BotDifficulty") or "normal"
 
 -- ---------------------------------------------------------------- remotes
 local remotes = Instance.new("Folder")
@@ -29,7 +37,7 @@ local Fire = remote("Fire") -- client -> server: a shot (and its hit, if any)
 local Reload = remote("Reload") -- client -> server
 local Swap = remote("Swap") -- client -> server: weapon slot
 local Melee = remote("Melee") -- client -> server
-local ShotFx = remote("ShotFx", true) -- server -> others: tracer from a muzzle
+local ShotFx = remote("ShotFx", true) -- server -> everyone: tracer from a muzzle
 local Hud = remote("Hud") -- server -> one client: hit marker, kill feed, messages, ammo
 remotes.Parent = Shared
 
@@ -58,24 +66,35 @@ end
 workspace:SetAttribute("Mode", if TEAM_MODE then "Team Slayer" else "Free-for-all")
 workspace:SetAttribute("ScoreLimit", if TEAM_MODE then T.teamScoreLimit else T.scoreLimit)
 
--- ---------------------------------------------------------------- per-player state
+-- ---------------------------------------------------------------- per-unit state
 type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
-type PState = {
+type UState = {
 	slot: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
 	lastHit: number,
-	lastAttacker: Player?,
+	lastAttacker: any,
 	alive: boolean,
 	nextMelee: number,
 	kills: number,
 	deaths: number,
 }
-local state: { [Player]: PState } = {}
+local state: { [any]: UState } = {}
+local byChar: { [Model]: any } = {} -- character model -> unit
 local teamScore = { 0, 0 }
 local matchOver = false
 local matchEnds = os.clock() + T.timeLimit
+
+local function isPlayer(u): boolean
+	return typeof(u) == "Instance"
+end
+
+local function hud(u, ...)
+	if isPlayer(u) and u.Parent then
+		Hud:FireClient(u, ...)
+	end
+end
 
 local function freshWeapons()
 	local w = {}
@@ -98,38 +117,61 @@ local function leaderstats(p: Player)
 	ls.Parent = p
 end
 
-local function sendAmmo(p: Player)
-	local st = state[p]
+local function syncStats(u)
+	local st = state[u]
 	if not st then
+		return
+	end
+	if isPlayer(u) then
+		local ls = u:FindFirstChild("leaderstats")
+		if ls then
+			ls.Kills.Value = st.kills
+			ls.Deaths.Value = st.deaths
+		end
+	end
+	-- everyone's score, bots included, for the HUD scoreboard
+	local board = {}
+	for o, s in state do
+		table.insert(board, `{o.DisplayName}:{s.kills}:{s.deaths}`)
+	end
+	workspace:SetAttribute("Board", table.concat(board, ";"))
+end
+
+local function sendAmmo(u)
+	local st = state[u]
+	if not st or not isPlayer(u) then
 		return
 	end
 	local id = T.Loadout[st.slot]
 	local w = st.weapons[id]
-	Hud:FireClient(p, "ammo", id, w.mag, w.reserve)
+	Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
 end
 
-local function setVitals(p: Player)
-	local st = state[p]
-	local char = p.Character
+local function setVitals(u)
+	local st = state[u]
+	local char = u.Character
 	if st and char then
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
 	end
 end
 
-local function teamIndex(p: Player): number?
-	if not TEAM_MODE or not p.Team then
+local function teamIndex(u): number?
+	if not TEAM_MODE then
 		return nil
 	end
+	if not isPlayer(u) then
+		return u.TeamIndex
+	end
 	for i, t in teamObjs do
-		if t == p.Team then
+		if t == u.Team then
 			return i
 		end
 	end
 	return nil
 end
 
-local function isFoe(a: Player, b: Player): boolean
+local function isFoe(a, b): boolean
 	if a == b then
 		return false
 	end
@@ -137,11 +179,22 @@ local function isFoe(a: Player, b: Player): boolean
 	return ta == nil or ta ~= tb
 end
 
+local function unitFromPart(part: Instance?)
+	local m = part and part:FindFirstAncestorOfClass("Model")
+	while m do
+		if byChar[m] then
+			return byChar[m]
+		end
+		m = m:FindFirstAncestorOfClass("Model")
+	end
+	return nil
+end
+
 -- ---------------------------------------------------------------- spawning
 -- Pick the spawn whose nearest living enemy is farthest away (own team's spawns first in team mode).
-local function pickSpawn(p: Player): Vector3
+local function pickSpawn(u): Vector3
 	local list = {}
-	local ti = teamIndex(p)
+	local ti = teamIndex(u)
 	for _, m in mapRoot.Markers:GetChildren() do
 		if m:GetAttribute("Kind") == "Spawn" then
 			local sub = m:GetAttribute("Sub")
@@ -152,15 +205,14 @@ local function pickSpawn(p: Player): Vector3
 	end
 	local best, bestScore = list[1] or Vector3.new(0, 5, 0), -math.huge
 	for _, pos in list do
-		local nearest = math.huge
+		local nearest = 60 * S
 		for other, st in state do
 			local c = other.Character
-			local hrp = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if st.alive and hrp and isFoe(p, other) then
-				nearest = math.min(nearest, (hrp.Position - pos).Magnitude)
+			if st.alive and c and c.Parent and isFoe(u, other) then
+				nearest = math.min(nearest, (c:GetPivot().Position - pos).Magnitude)
 			end
 		end
-		local score = nearest + math.random() * 2 * S
+		local score = nearest + math.random() * 4 * S
 		if score > bestScore then
 			best, bestScore = pos, score
 		end
@@ -168,17 +220,42 @@ local function pickSpawn(p: Player): Vector3
 	return best
 end
 
-local function spawnPlayer(p: Player)
-	if matchOver or not p.Parent then
+local function makeBotCharacter(u): Model?
+	local sc = StarterPlayer:FindFirstChild("StarterCharacter")
+	local char: Model
+	if sc then
+		char = sc:Clone()
+	else
+		char = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+	end
+	char.Name = u.DisplayName
+	return char
+end
+
+local function spawnUnit(u)
+	if matchOver or (isPlayer(u) and not u.Parent) or not state[u] then
 		return
 	end
-	local st = state[p]
+	local st = state[u]
 	st.weapons = freshWeapons()
 	st.slot = 1
 	st.shield, st.health = T.maxShield, T.maxHealth
 	st.lastAttacker = nil
-	p:LoadCharacter()
-	local char = p.Character
+	local old = u.Character
+	if old then
+		byChar[old] = nil
+	end
+	local char: Model?
+	if isPlayer(u) then
+		u:LoadCharacter()
+		char = u.Character
+	else
+		if old then
+			old:Destroy()
+		end
+		char = makeBotCharacter(u)
+		u.Character = char
+	end
 	if not char then
 		return
 	end
@@ -189,15 +266,23 @@ local function spawnPlayer(p: Player)
 	hum.MaxHealth = 100
 	hum.Health = 100
 	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
-	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- ladders and walls are not climbable in Shockline
-	local pos = pickSpawn(p)
-	local look = Vector3.new(-pos.X, pos.Y, -pos.Z) -- face the middle of the map
-	char:PivotTo(CFrame.lookAt(pos + Vector3.new(0, 3.2, 0), look + Vector3.new(0, 3.2, 0)))
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	local pos = pickSpawn(u)
+	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
+	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
+	char:PivotTo(CFrame.lookAt(pos + up, look + up))
+	if not isPlayer(u) then
+		char.Parent = workspace
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart
+		hrp:SetNetworkOwner(nil)
+		Bots.spawned(u)
+	end
+	byChar[char] = u
 	st.alive = true
-	local ti = teamIndex(p)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(p.UserId % #T.FfaColors) + 1])
-	setVitals(p)
-	sendAmmo(p)
+	local ti = teamIndex(u)
+	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	setVitals(u)
+	sendAmmo(u)
 end
 
 -- ---------------------------------------------------------------- damage and kills
@@ -209,52 +294,51 @@ local function endMatch(text: string)
 	Hud:FireAllClients("center", text .. "\nNew match in 10 s", 10)
 	task.delay(10, function()
 		teamScore = { 0, 0 }
-		for p, st in state do
+		for u, st in state do
 			st.kills, st.deaths = 0, 0
-			local ls = p:FindFirstChild("leaderstats")
-			if ls then
-				ls.Kills.Value = 0
-				ls.Deaths.Value = 0
-			end
+			syncStats(u)
 		end
 		matchOver = false
 		matchEnds = os.clock() + T.timeLimit
-		workspace:SetAttribute("TeamScore", "0 - 0")
-		for p in state do
-			task.spawn(spawnPlayer, p)
+		if TEAM_MODE then
+			workspace:SetAttribute("TeamScore", "0 - 0")
+		end
+		for u in state do
+			task.spawn(spawnUnit, u)
 		end
 	end)
 end
 
-local function kill(victim: Player, killer: Player?, how: string)
+local function kill(victim, killer, how: string)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
 	end
 	st.alive = false
 	st.deaths += 1
-	local ls = victim:FindFirstChild("leaderstats")
-	if ls then
-		ls.Deaths.Value = st.deaths
-	end
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.Health = 0
 	end
+	if not isPlayer(victim) then
+		Bots.died(victim)
+		if char then
+			byChar[char] = nil
+			Debris:AddItem(char, T.respawnTime - 0.1)
+		end
+	end
 	if killer and killer ~= victim and state[killer] then
 		local ks = state[killer]
 		ks.kills += 1
-		local kls = killer:FindFirstChild("leaderstats")
-		if kls then
-			kls.Kills.Value = ks.kills
-		end
+		syncStats(killer)
 		local ti = teamIndex(killer)
 		if ti then
 			teamScore[ti] += 1
 			workspace:SetAttribute("TeamScore", `{teamScore[1]} - {teamScore[2]}`)
 		end
 	end
+	syncStats(victim)
 	Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how)
 	local limit = workspace:GetAttribute("ScoreLimit")
 	if killer and state[killer] then
@@ -266,18 +350,19 @@ local function kill(victim: Player, killer: Player?, how: string)
 		end
 	end
 	task.delay(T.respawnTime, function()
-		if victim.Parent and not state[victim].alive then
-			spawnPlayer(victim)
+		if state[victim] and not state[victim].alive then
+			spawnUnit(victim)
 		end
 	end)
 end
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
-local function damage(victim: Player, attacker: Player, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
+local function damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
 	end
+	local wasShielded = st.shield > 0
 	local dealt = amount
 	if bleed then
 		-- melee: bleeds through shields
@@ -301,10 +386,39 @@ local function damage(victim: Player, attacker: Player, amount: number, head: bo
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
 	setVitals(victim)
-	Hud:FireClient(attacker, "hit", st.health <= 0, head)
-	Hud:FireClient(victim, "hurt", attacker.Character and attacker.Character:GetPivot().Position or nil)
+	hud(attacker, "hit", st.health <= 0, head)
+	hud(victim, "hurt")
+	if not isPlayer(victim) then
+		Bots.hurt(victim, attacker)
+	end
 	if st.health <= 0 then
-		kill(victim, attacker, if head and st.shield <= 0 and headMult then how .. " (headshot)" else how)
+		kill(victim, attacker, if head and not wasShielded and headMult then how .. " (headshot)" else how)
+	end
+end
+
+-- ---------------------------------------------------------------- melee (players and bots)
+local function melee(u)
+	local st = state[u]
+	local c = u.Character
+	if not st or not st.alive or not c or os.clock() < st.nextMelee then
+		return
+	end
+	st.nextMelee = os.clock() + T.meleeCooldown
+	local me = c:GetPivot()
+	local best, bestD = nil, T.meleeRange + 1.5
+	for other, os2 in state do
+		local oc = other.Character
+		if os2.alive and oc and isFoe(u, other) then
+			local off = oc:GetPivot().Position - me.Position
+			local d = off.Magnitude
+			if d < bestD and d > 0 and me.LookVector:Dot(off.Unit) > 0.5 then
+				best, bestD = other, d
+			end
+		end
+	end
+	if best then
+		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
+		damage(best, u, if behind then 999 else T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", true)
 	end
 end
 
@@ -313,78 +427,44 @@ local solidParams = RaycastParams.new()
 solidParams.FilterType = Enum.RaycastFilterType.Include
 solidParams.FilterDescendantsInstances = { mapRoot.Collision }
 
-local function headOf(p: Player): Vector3?
-	local c = p.Character
+local function headOf(u): Vector3?
+	local c = u.Character
 	local h = c and c:FindFirstChild("Head") :: BasePart?
 	return h and h.Position
 end
 
-local function playerFromPart(part: Instance?): Player?
-	local m = part and part:FindFirstAncestorOfClass("Model")
-	while m and not m:FindFirstChildOfClass("Humanoid") do
-		m = m:FindFirstAncestorOfClass("Model")
-	end
-	return m and Players:GetPlayerFromCharacter(m)
-end
-
-Fire.OnServerEvent:Connect(function(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePart?, hitPos: Vector3?)
-	local st = state[p]
-	if matchOver or not st or not st.alive or typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
-		return
+-- Every shot uses the same rate and ammo rules. Returns the weapon def if the shot is allowed.
+local function takeShot(u)
+	local st = state[u]
+	if matchOver or not st or not st.alive then
+		return nil
 	end
 	local id = T.Loadout[st.slot]
 	local def = T.Weapons[id]
 	local w = st.weapons[id]
 	local now = os.clock()
 	if now < w.reloadDone or w.mag <= 0 then
-		return
+		return nil
 	end
 	-- Rate check, with 30% slack for network jitter. A burst gets burstGap between shots, then the cooldown.
 	if w.burstLeft > 0 then
 		if now < w.nextShot - def.burstGap * 0.3 then
-			return
+			return nil
 		end
 		w.burstLeft -= 1
-		w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	else
 		if now < w.nextShot - def.cooldown * 0.3 then
-			return
+			return nil
 		end
 		w.burstLeft = def.burst - 1
-		w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	end
+	w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	w.mag -= 1
-	local head = headOf(p)
-	if not head or (origin - head).Magnitude > 6 then
-		return -- shot from somewhere the server doesn't think you are
-	end
-	ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, id)
-	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
-		return
-	end
-	local victim = playerFromPart(hitPart)
-	if not victim or not isFoe(p, victim) or not state[victim] or not state[victim].alive then
-		return
-	end
-	-- The hit must be near where the victim really is (lag slack), within range, and not through a wall.
-	local vc = victim.Character
-	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
-		return
-	end
-	local dist = (hitPos - origin).Magnitude
-	if dist > def.range then
-		return
-	end
-	local toHit = hitPos - origin
-	local wall = workspace:Raycast(origin, toHit * 0.98, solidParams)
-	if wall then
-		return
-	end
-	damage(victim, p, def.damage, hitPart.Name == "Head", def.headMult, def.name)
-end)
+	return def
+end
 
-Reload.OnServerEvent:Connect(function(p: Player)
-	local st = state[p]
+local function reload(u)
+	local st = state[u]
 	if not st or not st.alive then
 		return
 	end
@@ -399,9 +479,45 @@ Reload.OnServerEvent:Connect(function(p: Player)
 		local take = math.min(def.mag - w.mag, w.reserve)
 		w.mag += take
 		w.reserve -= take
-		sendAmmo(p)
+		sendAmmo(u)
 	end)
+end
+
+Fire.OnServerEvent:Connect(function(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePart?, hitPos: Vector3?)
+	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
+		return
+	end
+	local head = headOf(p)
+	if not head or (origin - head).Magnitude > 6 then
+		return -- shot from somewhere the server doesn't think you are
+	end
+	local def = takeShot(p)
+	if not def then
+		return
+	end
+	ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
+	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
+		return
+	end
+	local victim = unitFromPart(hitPart)
+	if not victim or not isFoe(p, victim) or not state[victim] or not state[victim].alive then
+		return
+	end
+	-- The hit must be near where the victim really is (lag slack), within range, and not through a wall.
+	local vc = victim.Character
+	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
+		return
+	end
+	if (hitPos - origin).Magnitude > def.range then
+		return
+	end
+	if workspace:Raycast(origin, (hitPos - origin) * 0.98, solidParams) then
+		return
+	end
+	damage(victim, p, def.damage, hitPart.Name == "Head", def.headMult, def.name)
 end)
+
+Reload.OnServerEvent:Connect(reload)
 
 Swap.OnServerEvent:Connect(function(p: Player, slot: number)
 	local st = state[p]
@@ -412,31 +528,35 @@ Swap.OnServerEvent:Connect(function(p: Player, slot: number)
 	end
 end)
 
--- Melee: a hit within reach and roughly in front. From behind it kills outright.
-Melee.OnServerEvent:Connect(function(p: Player)
-	local st = state[p]
-	local c = p.Character
-	if not st or not st.alive or not c or os.clock() < st.nextMelee then
-		return
-	end
-	st.nextMelee = os.clock() + T.meleeCooldown
-	local me = c:GetPivot()
-	local best, bestD = nil, T.meleeRange + 1.5
-	for other, os2 in state do
-		local oc = other.Character
-		if os2.alive and oc and isFoe(p, other) then
-			local off = oc:GetPivot().Position - me.Position
-			local d = off.Magnitude
-			if d < bestD and me.LookVector:Dot(off.Unit) > 0.5 then
-				best, bestD = other, d
-			end
-		end
-	end
-	if best then
-		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
-		damage(best, p, if behind then 999 else T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", true)
-	end
-end)
+Melee.OnServerEvent:Connect(melee)
+
+-- ---------------------------------------------------------------- bots
+Bots.init({
+	state = state,
+	map = MAP,
+	mapRoot = mapRoot,
+	tier = BOT_TIER,
+	isFoe = isFoe,
+	unitFromPart = unitFromPart,
+	takeShot = takeShot,
+	reload = reload,
+	melee = melee,
+	damage = damage,
+	shotFx = function(from: Vector3, to: Vector3, id: string)
+		ShotFx:FireAllClients(nil, from, to, id)
+	end,
+})
+
+local function addBot(i: number)
+	local name = Bots.NAMES[((i - 1) % #Bots.NAMES) + 1]
+	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = if TEAM_MODE then ((i % 2) + 1) else nil }
+	state[u] = {
+		slot = 1, weapons = freshWeapons(), shield = T.maxShield, health = T.maxHealth, lastHit = 0,
+		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0,
+	}
+	Bots.add(u)
+	task.spawn(spawnUnit, u)
+end
 
 -- ---------------------------------------------------------------- health packs
 local packs = {}
@@ -456,18 +576,19 @@ for _, m in mapRoot.Markers:GetChildren() do
 		table.insert(packs, { part = pack, ready = 0 })
 	end
 end
+workspace:SetAttribute("HealthPacks", #packs)
 
 -- ---------------------------------------------------------------- tick: shields, packs, clock
 local lastClock = -1
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
-	for p, st in state do
+	for u, st in state do
 		if st.alive and st.shield < T.maxShield and now - st.lastHit > T.shieldDelay then
 			st.shield = math.min(T.maxShield, st.shield + T.shieldRate * dt)
-			setVitals(p)
+			setVitals(u)
 		end
 		if st.alive and st.health < T.maxHealth then
-			local c = p.Character
+			local c = u.Character
 			for _, pk in packs do
 				if now >= pk.ready and c and (c:GetPivot().Position - pk.part.Position).Magnitude < T.pickupReach + 2 then
 					st.health = T.maxHealth
@@ -476,7 +597,7 @@ RunService.Heartbeat:Connect(function(dt)
 					task.delay(T.healthPackRespawn, function()
 						pk.part.Transparency = 0
 					end)
-					setVitals(p)
+					setVitals(u)
 					break
 				end
 			end
@@ -491,9 +612,9 @@ RunService.Heartbeat:Connect(function(dt)
 				endMatch(if teamScore[1] == teamScore[2] then "Draw" elseif teamScore[1] > teamScore[2] then "Ember wins" else "Tide wins")
 			else
 				local top, topK = nil, -1
-				for pl, st in state do
+				for u, st in state do
 					if st.kills > topK then
-						top, topK = pl, st.kills
+						top, topK = u, st.kills
 					end
 				end
 				endMatch(if top then top.DisplayName .. " wins" else "Time")
@@ -518,24 +639,32 @@ local function onPlayer(p: Player)
 			end
 		end)
 	end)
-	task.spawn(spawnPlayer, p)
+	task.spawn(spawnUnit, p)
+	syncStats(p)
 end
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in Players:GetPlayers() do
 	onPlayer(p)
 end
 Players.PlayerRemoving:Connect(function(p)
+	if p.Character then
+		byChar[p.Character] = nil
+	end
 	state[p] = nil
 end)
+
+for i = 1, BOT_COUNT do
+	addBot(i)
+end
 
 -- Anyone who drops below the map dies.
 task.spawn(function()
 	while true do
 		task.wait(0.5)
-		for p, st in state do
-			local c = p.Character
-			if st.alive and c and c:GetPivot().Position.Y < -20 * S then
-				kill(p, st.lastAttacker, "Fell")
+		for u, st in state do
+			local c = u.Character
+			if st.alive and c and c.Parent and c:GetPivot().Position.Y < -20 * S then
+				kill(u, st.lastAttacker, "Fell")
 			end
 		end
 	end

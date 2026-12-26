@@ -1,0 +1,524 @@
+-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
+--   * eyes: a forward view cone, line of sight, and they see other players 0.15-0.3 s in the past
+--   * a first reaction delay, and a re-reaction when the target reverses, starts, stops or jumps
+--   * a springy aim "hand" that overshoots and settles, plus a slow tremor, so opening shots often miss
+--   * strafe runs, standing shots and pushes; tap-firing at range
+--   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
+-- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
+local PathfindingService = game:GetService("PathfindingService")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local S = T.S
+
+local Bots = {}
+
+Bots.NAMES = { "Bishop", "Kestrel", "Nomad", "Rook", "Talon", "Vesper", "Cinder" }
+
+local PROFILES = {
+	Bishop = { aggression = 0.5, strafe = 1.0, react = 1.0, aim = 0.9, overshoot = 0.8, range = 1.0, camper = 0.2 },
+	Kestrel = { aggression = 0.75, strafe = 1.4, react = 0.9, aim = 1.1, overshoot = 1.2, range = 0.8, camper = 0.05 },
+	Nomad = { aggression = 0.4, strafe = 0.8, react = 1.1, aim = 1.0, overshoot = 1.0, range = 1.1, camper = 0.25 },
+	Rook = { aggression = 0.25, strafe = 0.5, react = 1.05, aim = 0.8, overshoot = 0.7, range = 1.4, camper = 0.6 },
+	Talon = { aggression = 0.95, strafe = 1.3, react = 0.95, aim = 1.2, overshoot = 1.3, range = 0.6, camper = 0 },
+	Vesper = { aggression = 0.55, strafe = 1.1, react = 1.0, aim = 1.0, overshoot = 1.0, range = 1.0, camper = 0.15 },
+	Cinder = { aggression = 0.7, strafe = 0.9, react = 1.15, aim = 1.15, overshoot = 1.1, range = 0.9, camper = 0.1 },
+}
+
+local DIFFICULTY = {
+	easy = { perceive = 0.30, react = { 0.8, 1.1 }, surprise = 0.35, aimFreq = 9, aimDamp = 0.48, aimMaxSpeed = 7,
+		tremor = 0.07, fireCone = 0.14, vision = 1.57, headChance = 0.05, lead = 0, spread = 0.025, strafe = 0.25, jumpChance = 0.04 },
+	normal = { perceive = 0.22, react = { 0.5, 0.7 }, surprise = 0.22, aimFreq = 13, aimDamp = 0.53, aimMaxSpeed = 10,
+		tremor = 0.04, fireCone = 0.105, vision = 1.75, headChance = 0.12, lead = 0.3, spread = 0.012, strafe = 0.5, jumpChance = 0.08 },
+	hard = { perceive = 0.15, react = { 0.3, 0.45 }, surprise = 0.12, aimFreq = 18, aimDamp = 0.62, aimMaxSpeed = 14,
+		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, strafe = 0.7, jumpChance = 0.12 },
+}
+
+-- Roblox's default R15 animations, so the robots walk instead of sliding.
+local ANIMS = {
+	idle = "rbxassetid://507766388",
+	walk = "rbxassetid://507777826",
+	jump = "rbxassetid://507765000",
+	fall = "rbxassetid://507767968",
+}
+
+local ctx
+local D
+local bots = {} -- unit -> brain
+local history = {} -- unit -> ring of { t, pos } at ~20 Hz, for delayed perception
+local rng = Random.new()
+
+local function rand(a: number, b: number): number
+	return a + rng:NextNumber() * (b - a)
+end
+
+local function wrap(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+function Bots.init(c)
+	ctx = c
+	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
+end
+
+function Bots.add(u)
+	bots[u] = { persona = PROFILES[u.DisplayName] or PROFILES.Nomad }
+end
+
+local function resetBrain(u)
+	local m = bots[u]
+	m.yaw, m.pitch, m.yawVel, m.pitchVel = 0, 0, 0, 0
+	m.target, m.visible, m.reactAt = nil, false, 0
+	m.think, m.tremT, m.tremYaw, m.tremPitch, m.tremYawT, m.tremPitchT = 0, 0, 0, 0, 0, 0
+	m.plan, m.planUntil, m.planDir, m.planStart = "strafe", 0, 1, 0
+	m.frozenUntil, m.lastVel, m.lastPos = 0, Vector3.zero, Vector3.zero
+	m.burstUntil, m.pauseUntil, m.nextSemi = 0, 0, 0
+	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
+	m.lastSeen, m.lastSeenAt = nil, -99
+	m.stuckT, m.lastMovePos = 0, nil
+	m.aimHead = false
+end
+
+function Bots.spawned(u)
+	local m = bots[u]
+	resetBrain(u)
+	local char = u.Character
+	local look = char:GetPivot().LookVector
+	m.yaw = math.atan2(-look.X, -look.Z)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	hum.AutoRotate = false
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+	m.tracks = {}
+	for k, id in ANIMS do
+		local a = Instance.new("Animation")
+		a.AnimationId = id
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(a)
+		end)
+		if ok then
+			track.Looped = k ~= "jump"
+			m.tracks[k] = track
+		end
+	end
+	m.anim = nil
+	history[u] = {}
+end
+
+function Bots.died(u)
+	local m = bots[u]
+	if m then
+		m.target = nil
+		m.path = nil
+	end
+end
+
+-- Being hit turns a bot toward whoever did it (it notices, after its reaction delay).
+function Bots.hurt(u, attacker)
+	local m = bots[u]
+	if m and attacker and attacker ~= u then
+		m.lastAttacker, m.lastAttackedAt = attacker, os.clock()
+	end
+end
+
+-- ---------------------------------------------------------------- perception
+local function record(now: number)
+	for u, st in ctx.state do
+		local c = u.Character
+		if st.alive and c and c.Parent then
+			local h = history[u]
+			if not h then
+				h = {}
+				history[u] = h
+			end
+			table.insert(h, { t = now, pos = c:GetPivot().Position })
+			while #h > 30 do
+				table.remove(h, 1)
+			end
+		end
+	end
+end
+
+-- Where `u` was `delay` seconds ago, and how fast it was moving then.
+local function perceive(u, delay: number): (Vector3?, Vector3)
+	local h = history[u]
+	if not h or #h == 0 then
+		local c = u.Character
+		return c and c:GetPivot().Position, Vector3.zero
+	end
+	local want = os.clock() - delay
+	local a, b = h[1], h[#h]
+	for i = #h, 1, -1 do
+		if h[i].t <= want then
+			a = h[i]
+			b = h[math.min(i + 1, #h)]
+			break
+		end
+	end
+	local span = b.t - a.t
+	local k = if span > 0 then math.clamp((want - a.t) / span, 0, 1) else 0
+	local pos = a.pos:Lerp(b.pos, k)
+	local vel = if span > 0 then (b.pos - a.pos) / span else Vector3.zero
+	return pos, vel
+end
+
+local function eyeOf(u): Vector3?
+	local c = u.Character
+	local head = c and c:FindFirstChild("Head") :: BasePart?
+	return head and head.Position
+end
+
+local function sight(from: Vector3, to: Vector3): boolean
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Include
+	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
+	return workspace:Raycast(from, to - from, p) == nil
+end
+
+local function aimDir(m): Vector3
+	return CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0).LookVector
+end
+
+local function scan(u, m, eye: Vector3)
+	local now = os.clock()
+	local fwd = aimDir(m)
+	local busy = m.target ~= nil and m.visible
+	local best, bestScore = nil, math.huge
+	for o, st in ctx.state do
+		if st.alive and ctx.isFoe(u, o) and o.Character and o.Character.Parent then
+			local pos = perceive(o, D.perceive)
+			if pos then
+				local chest = pos + Vector3.new(0, 0.3 * S, 0)
+				local off = chest - eye
+				local dist = off.Magnitude
+				if dist < 80 * S and dist > 0.01 then
+					local cos = off.Unit:Dot(fwd)
+					local isTarget = o == m.target
+					local half = if isTarget then math.min(math.pi * 0.9, D.vision * 0.75) elseif busy then D.vision * 0.25 else D.vision / 2
+					local hitBy = m.lastAttacker == o and now - (m.lastAttackedAt or 0) < 1.2
+					if (cos > math.cos(half) or dist < 3 * S or hitBy) and sight(eye, chest) then
+						local score = dist / S - (if isTarget then 12 else 0) - (if st.shield <= 0 then 5 else 0) + (if cos < 0.5 then 6 else 0)
+						if score < bestScore then
+							best, bestScore = o, score
+						end
+					end
+				end
+			end
+		end
+	end
+	if best ~= m.target then
+		m.target = best
+		if best then
+			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react
+			m.aimHead = rng:NextNumber() < D.headChance
+			m.burstUntil, m.pauseUntil, m.frozenUntil = 0, 0, 0
+			local p, v = perceive(best, D.perceive)
+			m.lastPos, m.lastVel = p or Vector3.zero, v
+		end
+	end
+	m.visible = best ~= nil
+	if best then
+		m.lastSeen, m.lastSeenAt = perceive(best, D.perceive), now
+		m.path = nil
+	end
+end
+
+-- ---------------------------------------------------------------- hand: springy aim
+local function aimSpring(m, wantYaw: number, wantPitch: number, dt: number)
+	local w = D.aimFreq
+	local z = math.clamp(D.aimDamp / m.persona.overshoot, 0.35, 0.95)
+	local max = D.aimMaxSpeed
+	local steps = math.max(1, math.ceil(dt * 120))
+	local h = dt / steps
+	for _ = 1, steps do
+		local ey, ep = wrap(wantYaw - m.yaw), wantPitch - m.pitch
+		m.yawVel += (w * w * ey - 2 * z * w * m.yawVel) * h
+		m.pitchVel += (w * w * ep - 2 * z * w * m.pitchVel) * h
+		local s = math.sqrt(m.yawVel ^ 2 + m.pitchVel ^ 2)
+		if s > max then
+			m.yawVel *= max / s
+			m.pitchVel *= max / s
+		end
+		m.yaw = wrap(m.yaw + m.yawVel * h)
+		m.pitch = math.clamp(m.pitch + m.pitchVel * h, -1.4, 1.4)
+	end
+end
+
+-- ---------------------------------------------------------------- shooting
+local function shoot(u, m, eye: Vector3)
+	local def = ctx.takeShot(u)
+	if not def then
+		local st = ctx.state[u]
+		local w = st and st.weapons[T.Loadout[st.slot]]
+		if w and w.mag <= 0 then
+			ctx.reload(u)
+		end
+		return
+	end
+	local spread = D.spread + def.spread
+	local ang = rng:NextNumber() * math.pi * 2
+	local r = math.sqrt(rng:NextNumber()) * spread
+	local dir = (CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { u.Character }
+	local res = workspace:Raycast(eye, dir * def.range, params)
+	local hitPos = if res then res.Position else eye + dir * def.range
+	ctx.shotFx(eye + dir * 2, hitPos, def.id)
+	if res then
+		local victim = ctx.unitFromPart(res.Instance)
+		if victim and ctx.isFoe(u, victim) then
+			ctx.damage(victim, u, def.damage, res.Instance.Name == "Head", def.headMult, def.name)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- moving
+local function moveToward(hum: Humanoid, root: BasePart, dir: Vector3)
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	hum:Move(if flat.Magnitude > 0.01 then flat.Unit else Vector3.zero, false)
+end
+
+local function playAnim(m, hum: Humanoid)
+	if not m.tracks then
+		return
+	end
+	local state = hum:GetState()
+	local want = if state == Enum.HumanoidStateType.Freefall then "fall"
+		elseif state == Enum.HumanoidStateType.Jumping then "jump"
+		elseif hum.MoveDirection.Magnitude > 0.1 then "walk"
+		else "idle"
+	if want ~= m.anim then
+		if m.anim and m.tracks[m.anim] then
+			m.tracks[m.anim]:Stop(0.15)
+		end
+		if m.tracks[want] then
+			m.tracks[want]:Play(0.15)
+		end
+		m.anim = want
+	end
+end
+
+local function pickGoal(u): Vector3
+	-- the places people fight over: pickups, spawns as a fallback
+	local spots = {}
+	for _, mk in ctx.mapRoot.Markers:GetChildren() do
+		local k = mk:GetAttribute("Kind")
+		if k == "Pickup" or k == "Spawn" then
+			table.insert(spots, mk.Position)
+		end
+	end
+	return spots[rng:NextInteger(1, #spots)]
+end
+
+local function computePath(m, from: Vector3, to: Vector3)
+	if m.pathBusy then
+		return
+	end
+	m.pathBusy = true
+	task.spawn(function()
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S })
+		local ok = pcall(function()
+			path:ComputeAsync(from, to)
+		end)
+		if ok and path.Status == Enum.PathStatus.Success then
+			m.path, m.wp = path:GetWaypoints(), 2
+		else
+			m.path, m.goal = nil, nil
+		end
+		m.pathBusy = false
+	end)
+end
+
+local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
+	local now = os.clock()
+	local pos = root.Position
+	if not m.goal then
+		-- chase the last place an enemy was seen for a few seconds, otherwise wander to a hot spot
+		m.goal = if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else pickGoal(u)
+		m.path = nil
+	end
+	if not m.path and not m.pathBusy then
+		computePath(m, pos, m.goal)
+	end
+	local dir = Vector3.zero
+	if m.path and m.path[m.wp] then
+		local wpt = m.path[m.wp]
+		local off = wpt.Position - pos
+		if Vector2.new(off.X, off.Z).Magnitude < 2 then
+			m.wp += 1
+			if wpt.Action == Enum.PathWaypointAction.Jump then
+				hum.Jump = true
+			end
+		end
+		dir = off
+		if not m.path[m.wp] then
+			m.goal, m.path = nil, nil -- arrived
+		end
+	elseif m.goal and not m.pathBusy then
+		m.goal = nil
+	end
+	moveToward(hum, root, dir)
+	-- look where we're going, with a little wander
+	if dir.Magnitude > 0.1 then
+		aimSpring(m, math.atan2(-dir.X, -dir.Z) + m.tremYaw * 3, 0, dt)
+	end
+	-- unstick: if we've barely moved for a while, jump and pick a new goal
+	if m.lastMovePos and (pos - m.lastMovePos).Magnitude < 0.5 * S * dt * 2 and dir.Magnitude > 0.1 then
+		m.stuckT += dt
+		if m.stuckT > 1.2 then
+			hum.Jump = true
+			m.stuckT, m.goal, m.path = 0, nil, nil
+		end
+	else
+		m.stuckT = 0
+	end
+	m.lastMovePos = pos
+end
+
+local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: number)
+	local now = os.clock()
+	local t = m.target
+	local p, v = perceive(t, D.perceive)
+	if not p then
+		return
+	end
+	local P = m.persona
+	-- surprise: when the target reverses, starts, stops or jumps, keep aiming along the old line for a moment
+	if now >= m.frozenUntil then
+		local sp, lsp = Vector2.new(v.X, v.Z).Magnitude, Vector2.new(m.lastVel.X, m.lastVel.Z).Magnitude
+		local reversed = sp > 2 * S and lsp > 2 * S and (v.X * m.lastVel.X + v.Z * m.lastVel.Z) / (sp * lsp) < 0.2
+		local startStop = (sp > 3 * S and lsp < 0.8 * S) or (sp < 0.8 * S and lsp > 3 * S)
+		local hopped = v.Y - m.lastVel.Y > 3.5 * S
+		if reversed or startStop or hopped then
+			m.frozenUntil = now + D.surprise * P.react * rand(0.8, 1.2)
+			m.freezePos, m.freezeVel, m.freezeT = m.lastPos, m.lastVel, now
+		else
+			m.lastVel, m.lastPos = v, p
+		end
+	end
+	local aim
+	if now < m.frozenUntil then
+		local k = now - m.freezeT
+		aim = Vector3.new(m.freezePos.X + m.freezeVel.X * k, m.freezePos.Y, m.freezePos.Z + m.freezeVel.Z * k)
+	else
+		local lead = D.lead * D.perceive
+		aim = Vector3.new(p.X + v.X * lead, p.Y, p.Z + v.Z * lead)
+	end
+	local tst = ctx.state[t]
+	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
+	aim += Vector3.new(0, if m.aimHead and tst and tst.shield <= 0 then 1.1 * S else 0.35 * S, 0)
+	local off = aim - eye
+	local hd = Vector2.new(off.X, off.Z).Magnitude
+	local dist = off.Magnitude
+	local trueYaw, truePitch = math.atan2(-off.X, -off.Z), math.atan2(off.Y, hd)
+	aimSpring(m, trueYaw + m.tremYaw, truePitch + m.tremPitch, dt)
+	local err = math.sqrt(wrap(trueYaw - m.yaw) ^ 2 + (truePitch - m.pitch) ^ 2)
+
+	-- movement: strafe runs, standing shots, pushing in or backing off
+	if now > m.planUntil then
+		local r = rng:NextNumber()
+		m.plan = if r < D.strafe * P.strafe then "strafe" elseif r < 0.85 then "stand" else "push"
+		m.planUntil = now + rand(0.4, 1.4)
+		m.planDir = if rng:NextNumber() < 0.5 then 1 else -1
+		m.planStart = now
+		if m.plan == "strafe" and rng:NextNumber() < D.jumpChance * 3 then
+			hum.Jump = true
+		end
+	end
+	local toT = Vector3.new(off.X, 0, off.Z)
+	toT = if toT.Magnitude > 0.01 then toT.Unit else Vector3.zero
+	local side = Vector3.new(-toT.Z, 0, toT.X)
+	local move = Vector3.zero
+	local lo, hi = 6 * S * P.range, 45 * S * math.min(1, P.range)
+	if m.plan == "strafe" then
+		move += side * m.planDir
+	elseif m.plan == "push" and dist > lo * 1.3 then
+		move += toT * 0.8
+	end
+	if dist > hi then
+		move += toT
+	elseif dist < lo * 0.6 then
+		move -= toT
+	end
+	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
+		m.planDir = -m.planDir -- ran into a wall
+	end
+	moveToward(hum, root, move)
+
+	-- shooting: start once the aim is close, not perfect, so the opening shots often miss
+	if err < D.fireCone and dist < 60 * S and now >= m.pauseUntil then
+		if dist > 10 * S then
+			if m.burstUntil == 0 then
+				m.burstUntil = now + rand(0.35, 0.8)
+			end
+			if now < m.burstUntil then
+				shoot(u, m, eye)
+			else
+				m.burstUntil, m.pauseUntil = 0, now + rand(0.15, 0.35)
+			end
+		else
+			shoot(u, m, eye)
+		end
+	end
+	if dist < T.meleeRange + 0.5 * S then
+		ctx.melee(u)
+	end
+end
+
+local function step(u, m, dt: number)
+	local st = ctx.state[u]
+	local char = u.Character
+	if not st or not st.alive or not char or not char.Parent then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local eye = eyeOf(u)
+	if not hum or not root or not eye then
+		return
+	end
+	m.think -= dt
+	if m.think <= 0 then
+		m.think = rand(0.12, 0.2)
+		scan(u, m, eye)
+	end
+	m.tremT -= dt
+	if m.tremT <= 0 then
+		m.tremT = rand(0.25, 0.6)
+		m.tremYawT = rand(-1, 1) * D.tremor * m.persona.aim
+		m.tremPitchT = rand(-1, 1) * D.tremor * m.persona.aim * 0.6
+	end
+	local tk = math.min(1, dt * 5)
+	m.tremYaw += (m.tremYawT - m.tremYaw) * tk
+	m.tremPitch += (m.tremPitchT - m.tremPitch) * tk
+
+	local engaged = m.target and ctx.state[m.target] and ctx.state[m.target].alive and m.visible and os.clock() >= m.reactAt
+	if engaged then
+		fight(u, m, hum, root, eye, dt)
+	else
+		roam(u, m, hum, root, dt)
+	end
+	-- face the aim direction (the body turns with the yaw; the head pitch is not shown)
+	root.CFrame = CFrame.new(root.Position) * CFrame.fromEulerAnglesYXZ(0, m.yaw, 0)
+	playAnim(m, hum)
+end
+
+local acc = 0
+RunService.Heartbeat:Connect(function(dt)
+	if not ctx then
+		return
+	end
+	acc += dt
+	if acc >= 0.05 then
+		acc = 0
+		record(os.clock())
+	end
+	for u, m in bots do
+		if m.yaw ~= nil then
+			step(u, m, dt)
+		end
+	end
+end)
+
+return Bots

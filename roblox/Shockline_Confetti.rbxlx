@@ -857,27 +857,565 @@ return T
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="Script" referent="12">
+      <Item class="ModuleScript" referent="12">
+        <Properties>
+          <string name="Name">Bots</string>
+          <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
+--   * eyes: a forward view cone, line of sight, and they see other players 0.15-0.3 s in the past
+--   * a first reaction delay, and a re-reaction when the target reverses, starts, stops or jumps
+--   * a springy aim "hand" that overshoots and settles, plus a slow tremor, so opening shots often miss
+--   * strafe runs, standing shots and pushes; tap-firing at range
+--   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
+-- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
+local PathfindingService = game:GetService("PathfindingService")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local S = T.S
+
+local Bots = {}
+
+Bots.NAMES = { "Bishop", "Kestrel", "Nomad", "Rook", "Talon", "Vesper", "Cinder" }
+
+local PROFILES = {
+	Bishop = { aggression = 0.5, strafe = 1.0, react = 1.0, aim = 0.9, overshoot = 0.8, range = 1.0, camper = 0.2 },
+	Kestrel = { aggression = 0.75, strafe = 1.4, react = 0.9, aim = 1.1, overshoot = 1.2, range = 0.8, camper = 0.05 },
+	Nomad = { aggression = 0.4, strafe = 0.8, react = 1.1, aim = 1.0, overshoot = 1.0, range = 1.1, camper = 0.25 },
+	Rook = { aggression = 0.25, strafe = 0.5, react = 1.05, aim = 0.8, overshoot = 0.7, range = 1.4, camper = 0.6 },
+	Talon = { aggression = 0.95, strafe = 1.3, react = 0.95, aim = 1.2, overshoot = 1.3, range = 0.6, camper = 0 },
+	Vesper = { aggression = 0.55, strafe = 1.1, react = 1.0, aim = 1.0, overshoot = 1.0, range = 1.0, camper = 0.15 },
+	Cinder = { aggression = 0.7, strafe = 0.9, react = 1.15, aim = 1.15, overshoot = 1.1, range = 0.9, camper = 0.1 },
+}
+
+local DIFFICULTY = {
+	easy = { perceive = 0.30, react = { 0.8, 1.1 }, surprise = 0.35, aimFreq = 9, aimDamp = 0.48, aimMaxSpeed = 7,
+		tremor = 0.07, fireCone = 0.14, vision = 1.57, headChance = 0.05, lead = 0, spread = 0.025, strafe = 0.25, jumpChance = 0.04 },
+	normal = { perceive = 0.22, react = { 0.5, 0.7 }, surprise = 0.22, aimFreq = 13, aimDamp = 0.53, aimMaxSpeed = 10,
+		tremor = 0.04, fireCone = 0.105, vision = 1.75, headChance = 0.12, lead = 0.3, spread = 0.012, strafe = 0.5, jumpChance = 0.08 },
+	hard = { perceive = 0.15, react = { 0.3, 0.45 }, surprise = 0.12, aimFreq = 18, aimDamp = 0.62, aimMaxSpeed = 14,
+		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, strafe = 0.7, jumpChance = 0.12 },
+}
+
+-- Roblox's default R15 animations, so the robots walk instead of sliding.
+local ANIMS = {
+	idle = "rbxassetid://507766388",
+	walk = "rbxassetid://507777826",
+	jump = "rbxassetid://507765000",
+	fall = "rbxassetid://507767968",
+}
+
+local ctx
+local D
+local bots = {} -- unit -> brain
+local history = {} -- unit -> ring of { t, pos } at ~20 Hz, for delayed perception
+local rng = Random.new()
+
+local function rand(a: number, b: number): number
+	return a + rng:NextNumber() * (b - a)
+end
+
+local function wrap(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+function Bots.init(c)
+	ctx = c
+	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
+end
+
+function Bots.add(u)
+	bots[u] = { persona = PROFILES[u.DisplayName] or PROFILES.Nomad }
+end
+
+local function resetBrain(u)
+	local m = bots[u]
+	m.yaw, m.pitch, m.yawVel, m.pitchVel = 0, 0, 0, 0
+	m.target, m.visible, m.reactAt = nil, false, 0
+	m.think, m.tremT, m.tremYaw, m.tremPitch, m.tremYawT, m.tremPitchT = 0, 0, 0, 0, 0, 0
+	m.plan, m.planUntil, m.planDir, m.planStart = "strafe", 0, 1, 0
+	m.frozenUntil, m.lastVel, m.lastPos = 0, Vector3.zero, Vector3.zero
+	m.burstUntil, m.pauseUntil, m.nextSemi = 0, 0, 0
+	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
+	m.lastSeen, m.lastSeenAt = nil, -99
+	m.stuckT, m.lastMovePos = 0, nil
+	m.aimHead = false
+end
+
+function Bots.spawned(u)
+	local m = bots[u]
+	resetBrain(u)
+	local char = u.Character
+	local look = char:GetPivot().LookVector
+	m.yaw = math.atan2(-look.X, -look.Z)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	hum.AutoRotate = false
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+	m.tracks = {}
+	for k, id in ANIMS do
+		local a = Instance.new("Animation")
+		a.AnimationId = id
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(a)
+		end)
+		if ok then
+			track.Looped = k ~= "jump"
+			m.tracks[k] = track
+		end
+	end
+	m.anim = nil
+	history[u] = {}
+end
+
+function Bots.died(u)
+	local m = bots[u]
+	if m then
+		m.target = nil
+		m.path = nil
+	end
+end
+
+-- Being hit turns a bot toward whoever did it (it notices, after its reaction delay).
+function Bots.hurt(u, attacker)
+	local m = bots[u]
+	if m and attacker and attacker ~= u then
+		m.lastAttacker, m.lastAttackedAt = attacker, os.clock()
+	end
+end
+
+-- ---------------------------------------------------------------- perception
+local function record(now: number)
+	for u, st in ctx.state do
+		local c = u.Character
+		if st.alive and c and c.Parent then
+			local h = history[u]
+			if not h then
+				h = {}
+				history[u] = h
+			end
+			table.insert(h, { t = now, pos = c:GetPivot().Position })
+			while #h > 30 do
+				table.remove(h, 1)
+			end
+		end
+	end
+end
+
+-- Where `u` was `delay` seconds ago, and how fast it was moving then.
+local function perceive(u, delay: number): (Vector3?, Vector3)
+	local h = history[u]
+	if not h or #h == 0 then
+		local c = u.Character
+		return c and c:GetPivot().Position, Vector3.zero
+	end
+	local want = os.clock() - delay
+	local a, b = h[1], h[#h]
+	for i = #h, 1, -1 do
+		if h[i].t <= want then
+			a = h[i]
+			b = h[math.min(i + 1, #h)]
+			break
+		end
+	end
+	local span = b.t - a.t
+	local k = if span > 0 then math.clamp((want - a.t) / span, 0, 1) else 0
+	local pos = a.pos:Lerp(b.pos, k)
+	local vel = if span > 0 then (b.pos - a.pos) / span else Vector3.zero
+	return pos, vel
+end
+
+local function eyeOf(u): Vector3?
+	local c = u.Character
+	local head = c and c:FindFirstChild("Head") :: BasePart?
+	return head and head.Position
+end
+
+local function sight(from: Vector3, to: Vector3): boolean
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Include
+	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
+	return workspace:Raycast(from, to - from, p) == nil
+end
+
+local function aimDir(m): Vector3
+	return CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0).LookVector
+end
+
+local function scan(u, m, eye: Vector3)
+	local now = os.clock()
+	local fwd = aimDir(m)
+	local busy = m.target ~= nil and m.visible
+	local best, bestScore = nil, math.huge
+	for o, st in ctx.state do
+		if st.alive and ctx.isFoe(u, o) and o.Character and o.Character.Parent then
+			local pos = perceive(o, D.perceive)
+			if pos then
+				local chest = pos + Vector3.new(0, 0.3 * S, 0)
+				local off = chest - eye
+				local dist = off.Magnitude
+				if dist < 80 * S and dist > 0.01 then
+					local cos = off.Unit:Dot(fwd)
+					local isTarget = o == m.target
+					local half = if isTarget then math.min(math.pi * 0.9, D.vision * 0.75) elseif busy then D.vision * 0.25 else D.vision / 2
+					local hitBy = m.lastAttacker == o and now - (m.lastAttackedAt or 0) < 1.2
+					if (cos > math.cos(half) or dist < 3 * S or hitBy) and sight(eye, chest) then
+						local score = dist / S - (if isTarget then 12 else 0) - (if st.shield <= 0 then 5 else 0) + (if cos < 0.5 then 6 else 0)
+						if score < bestScore then
+							best, bestScore = o, score
+						end
+					end
+				end
+			end
+		end
+	end
+	if best ~= m.target then
+		m.target = best
+		if best then
+			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react
+			m.aimHead = rng:NextNumber() < D.headChance
+			m.burstUntil, m.pauseUntil, m.frozenUntil = 0, 0, 0
+			local p, v = perceive(best, D.perceive)
+			m.lastPos, m.lastVel = p or Vector3.zero, v
+		end
+	end
+	m.visible = best ~= nil
+	if best then
+		m.lastSeen, m.lastSeenAt = perceive(best, D.perceive), now
+		m.path = nil
+	end
+end
+
+-- ---------------------------------------------------------------- hand: springy aim
+local function aimSpring(m, wantYaw: number, wantPitch: number, dt: number)
+	local w = D.aimFreq
+	local z = math.clamp(D.aimDamp / m.persona.overshoot, 0.35, 0.95)
+	local max = D.aimMaxSpeed
+	local steps = math.max(1, math.ceil(dt * 120))
+	local h = dt / steps
+	for _ = 1, steps do
+		local ey, ep = wrap(wantYaw - m.yaw), wantPitch - m.pitch
+		m.yawVel += (w * w * ey - 2 * z * w * m.yawVel) * h
+		m.pitchVel += (w * w * ep - 2 * z * w * m.pitchVel) * h
+		local s = math.sqrt(m.yawVel ^ 2 + m.pitchVel ^ 2)
+		if s > max then
+			m.yawVel *= max / s
+			m.pitchVel *= max / s
+		end
+		m.yaw = wrap(m.yaw + m.yawVel * h)
+		m.pitch = math.clamp(m.pitch + m.pitchVel * h, -1.4, 1.4)
+	end
+end
+
+-- ---------------------------------------------------------------- shooting
+local function shoot(u, m, eye: Vector3)
+	local def = ctx.takeShot(u)
+	if not def then
+		local st = ctx.state[u]
+		local w = st and st.weapons[T.Loadout[st.slot]]
+		if w and w.mag <= 0 then
+			ctx.reload(u)
+		end
+		return
+	end
+	local spread = D.spread + def.spread
+	local ang = rng:NextNumber() * math.pi * 2
+	local r = math.sqrt(rng:NextNumber()) * spread
+	local dir = (CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { u.Character }
+	local res = workspace:Raycast(eye, dir * def.range, params)
+	local hitPos = if res then res.Position else eye + dir * def.range
+	ctx.shotFx(eye + dir * 2, hitPos, def.id)
+	if res then
+		local victim = ctx.unitFromPart(res.Instance)
+		if victim and ctx.isFoe(u, victim) then
+			ctx.damage(victim, u, def.damage, res.Instance.Name == "Head", def.headMult, def.name)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- moving
+local function moveToward(hum: Humanoid, root: BasePart, dir: Vector3)
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	hum:Move(if flat.Magnitude > 0.01 then flat.Unit else Vector3.zero, false)
+end
+
+local function playAnim(m, hum: Humanoid)
+	if not m.tracks then
+		return
+	end
+	local state = hum:GetState()
+	local want = if state == Enum.HumanoidStateType.Freefall then "fall"
+		elseif state == Enum.HumanoidStateType.Jumping then "jump"
+		elseif hum.MoveDirection.Magnitude > 0.1 then "walk"
+		else "idle"
+	if want ~= m.anim then
+		if m.anim and m.tracks[m.anim] then
+			m.tracks[m.anim]:Stop(0.15)
+		end
+		if m.tracks[want] then
+			m.tracks[want]:Play(0.15)
+		end
+		m.anim = want
+	end
+end
+
+local function pickGoal(u): Vector3
+	-- the places people fight over: pickups, spawns as a fallback
+	local spots = {}
+	for _, mk in ctx.mapRoot.Markers:GetChildren() do
+		local k = mk:GetAttribute("Kind")
+		if k == "Pickup" or k == "Spawn" then
+			table.insert(spots, mk.Position)
+		end
+	end
+	return spots[rng:NextInteger(1, #spots)]
+end
+
+local function computePath(m, from: Vector3, to: Vector3)
+	if m.pathBusy then
+		return
+	end
+	m.pathBusy = true
+	task.spawn(function()
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S })
+		local ok = pcall(function()
+			path:ComputeAsync(from, to)
+		end)
+		if ok and path.Status == Enum.PathStatus.Success then
+			m.path, m.wp = path:GetWaypoints(), 2
+		else
+			m.path, m.goal = nil, nil
+		end
+		m.pathBusy = false
+	end)
+end
+
+local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
+	local now = os.clock()
+	local pos = root.Position
+	if not m.goal then
+		-- chase the last place an enemy was seen for a few seconds, otherwise wander to a hot spot
+		m.goal = if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else pickGoal(u)
+		m.path = nil
+	end
+	if not m.path and not m.pathBusy then
+		computePath(m, pos, m.goal)
+	end
+	local dir = Vector3.zero
+	if m.path and m.path[m.wp] then
+		local wpt = m.path[m.wp]
+		local off = wpt.Position - pos
+		if Vector2.new(off.X, off.Z).Magnitude < 2 then
+			m.wp += 1
+			if wpt.Action == Enum.PathWaypointAction.Jump then
+				hum.Jump = true
+			end
+		end
+		dir = off
+		if not m.path[m.wp] then
+			m.goal, m.path = nil, nil -- arrived
+		end
+	elseif m.goal and not m.pathBusy then
+		m.goal = nil
+	end
+	moveToward(hum, root, dir)
+	-- look where we're going, with a little wander
+	if dir.Magnitude > 0.1 then
+		aimSpring(m, math.atan2(-dir.X, -dir.Z) + m.tremYaw * 3, 0, dt)
+	end
+	-- unstick: if we've barely moved for a while, jump and pick a new goal
+	if m.lastMovePos and (pos - m.lastMovePos).Magnitude < 0.5 * S * dt * 2 and dir.Magnitude > 0.1 then
+		m.stuckT += dt
+		if m.stuckT > 1.2 then
+			hum.Jump = true
+			m.stuckT, m.goal, m.path = 0, nil, nil
+		end
+	else
+		m.stuckT = 0
+	end
+	m.lastMovePos = pos
+end
+
+local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: number)
+	local now = os.clock()
+	local t = m.target
+	local p, v = perceive(t, D.perceive)
+	if not p then
+		return
+	end
+	local P = m.persona
+	-- surprise: when the target reverses, starts, stops or jumps, keep aiming along the old line for a moment
+	if now >= m.frozenUntil then
+		local sp, lsp = Vector2.new(v.X, v.Z).Magnitude, Vector2.new(m.lastVel.X, m.lastVel.Z).Magnitude
+		local reversed = sp > 2 * S and lsp > 2 * S and (v.X * m.lastVel.X + v.Z * m.lastVel.Z) / (sp * lsp) < 0.2
+		local startStop = (sp > 3 * S and lsp < 0.8 * S) or (sp < 0.8 * S and lsp > 3 * S)
+		local hopped = v.Y - m.lastVel.Y > 3.5 * S
+		if reversed or startStop or hopped then
+			m.frozenUntil = now + D.surprise * P.react * rand(0.8, 1.2)
+			m.freezePos, m.freezeVel, m.freezeT = m.lastPos, m.lastVel, now
+		else
+			m.lastVel, m.lastPos = v, p
+		end
+	end
+	local aim
+	if now < m.frozenUntil then
+		local k = now - m.freezeT
+		aim = Vector3.new(m.freezePos.X + m.freezeVel.X * k, m.freezePos.Y, m.freezePos.Z + m.freezeVel.Z * k)
+	else
+		local lead = D.lead * D.perceive
+		aim = Vector3.new(p.X + v.X * lead, p.Y, p.Z + v.Z * lead)
+	end
+	local tst = ctx.state[t]
+	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
+	aim += Vector3.new(0, if m.aimHead and tst and tst.shield <= 0 then 1.1 * S else 0.35 * S, 0)
+	local off = aim - eye
+	local hd = Vector2.new(off.X, off.Z).Magnitude
+	local dist = off.Magnitude
+	local trueYaw, truePitch = math.atan2(-off.X, -off.Z), math.atan2(off.Y, hd)
+	aimSpring(m, trueYaw + m.tremYaw, truePitch + m.tremPitch, dt)
+	local err = math.sqrt(wrap(trueYaw - m.yaw) ^ 2 + (truePitch - m.pitch) ^ 2)
+
+	-- movement: strafe runs, standing shots, pushing in or backing off
+	if now > m.planUntil then
+		local r = rng:NextNumber()
+		m.plan = if r < D.strafe * P.strafe then "strafe" elseif r < 0.85 then "stand" else "push"
+		m.planUntil = now + rand(0.4, 1.4)
+		m.planDir = if rng:NextNumber() < 0.5 then 1 else -1
+		m.planStart = now
+		if m.plan == "strafe" and rng:NextNumber() < D.jumpChance * 3 then
+			hum.Jump = true
+		end
+	end
+	local toT = Vector3.new(off.X, 0, off.Z)
+	toT = if toT.Magnitude > 0.01 then toT.Unit else Vector3.zero
+	local side = Vector3.new(-toT.Z, 0, toT.X)
+	local move = Vector3.zero
+	local lo, hi = 6 * S * P.range, 45 * S * math.min(1, P.range)
+	if m.plan == "strafe" then
+		move += side * m.planDir
+	elseif m.plan == "push" and dist > lo * 1.3 then
+		move += toT * 0.8
+	end
+	if dist > hi then
+		move += toT
+	elseif dist < lo * 0.6 then
+		move -= toT
+	end
+	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
+		m.planDir = -m.planDir -- ran into a wall
+	end
+	moveToward(hum, root, move)
+
+	-- shooting: start once the aim is close, not perfect, so the opening shots often miss
+	if err < D.fireCone and dist < 60 * S and now >= m.pauseUntil then
+		if dist > 10 * S then
+			if m.burstUntil == 0 then
+				m.burstUntil = now + rand(0.35, 0.8)
+			end
+			if now < m.burstUntil then
+				shoot(u, m, eye)
+			else
+				m.burstUntil, m.pauseUntil = 0, now + rand(0.15, 0.35)
+			end
+		else
+			shoot(u, m, eye)
+		end
+	end
+	if dist < T.meleeRange + 0.5 * S then
+		ctx.melee(u)
+	end
+end
+
+local function step(u, m, dt: number)
+	local st = ctx.state[u]
+	local char = u.Character
+	if not st or not st.alive or not char or not char.Parent then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local eye = eyeOf(u)
+	if not hum or not root or not eye then
+		return
+	end
+	m.think -= dt
+	if m.think <= 0 then
+		m.think = rand(0.12, 0.2)
+		scan(u, m, eye)
+	end
+	m.tremT -= dt
+	if m.tremT <= 0 then
+		m.tremT = rand(0.25, 0.6)
+		m.tremYawT = rand(-1, 1) * D.tremor * m.persona.aim
+		m.tremPitchT = rand(-1, 1) * D.tremor * m.persona.aim * 0.6
+	end
+	local tk = math.min(1, dt * 5)
+	m.tremYaw += (m.tremYawT - m.tremYaw) * tk
+	m.tremPitch += (m.tremPitchT - m.tremPitch) * tk
+
+	local engaged = m.target and ctx.state[m.target] and ctx.state[m.target].alive and m.visible and os.clock() >= m.reactAt
+	if engaged then
+		fight(u, m, hum, root, eye, dt)
+	else
+		roam(u, m, hum, root, dt)
+	end
+	-- face the aim direction (the body turns with the yaw; the head pitch is not shown)
+	root.CFrame = CFrame.new(root.Position) * CFrame.fromEulerAnglesYXZ(0, m.yaw, 0)
+	playAnim(m, hum)
+end
+
+local acc = 0
+RunService.Heartbeat:Connect(function(dt)
+	if not ctx then
+		return
+	end
+	acc += dt
+	if acc >= 0.05 then
+		acc = 0
+		record(os.clock())
+	end
+	for u, m in bots do
+		if m.yaw ~= nil then
+			step(u, m, dt)
+		end
+	end
+end)
+
+return Bots
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="13">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
           <string name="Source"><![CDATA[-- Shockline Roblox test: the server runs the match.
 -- Slayer, free-for-all by default (set the TeamMode attribute on this script to true for Team Slayer, Ember vs Tide).
+-- Bots: the Bots attribute sets how many (default 5), BotDifficulty picks easy, normal or hard.
 -- Clients shoot and report hits; the server checks each hit (rate, ammo, range, line of sight) before it counts.
+--
+-- A "unit" is anyone who fights: a Player, or a bot (a table that looks enough like a Player: DisplayName,
+-- Character, IsBot). Match state is kept per unit.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterPlayer = game:GetService("StarterPlayer")
 local Teams = game:GetService("Teams")
+local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local MapBuilder = require(Shared.MapBuilder)
 local Spaceman = require(Shared.Spaceman)
 local MAP = require(Shared.Maps.Confetti)
+local Bots = require(script.Parent.Bots)
 local S = T.S
 
 local TEAM_MODE = script:GetAttribute("TeamMode") == true
+local BOT_COUNT = script:GetAttribute("Bots") or 5
+local BOT_TIER = script:GetAttribute("BotDifficulty") or "normal"
 
 -- ---------------------------------------------------------------- remotes
 local remotes = Instance.new("Folder")
@@ -892,7 +1430,7 @@ local Fire = remote("Fire") -- client -> server: a shot (and its hit, if any)
 local Reload = remote("Reload") -- client -> server
 local Swap = remote("Swap") -- client -> server: weapon slot
 local Melee = remote("Melee") -- client -> server
-local ShotFx = remote("ShotFx", true) -- server -> others: tracer from a muzzle
+local ShotFx = remote("ShotFx", true) -- server -> everyone: tracer from a muzzle
 local Hud = remote("Hud") -- server -> one client: hit marker, kill feed, messages, ammo
 remotes.Parent = Shared
 
@@ -921,24 +1459,35 @@ end
 workspace:SetAttribute("Mode", if TEAM_MODE then "Team Slayer" else "Free-for-all")
 workspace:SetAttribute("ScoreLimit", if TEAM_MODE then T.teamScoreLimit else T.scoreLimit)
 
--- ---------------------------------------------------------------- per-player state
+-- ---------------------------------------------------------------- per-unit state
 type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
-type PState = {
+type UState = {
 	slot: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
 	lastHit: number,
-	lastAttacker: Player?,
+	lastAttacker: any,
 	alive: boolean,
 	nextMelee: number,
 	kills: number,
 	deaths: number,
 }
-local state: { [Player]: PState } = {}
+local state: { [any]: UState } = {}
+local byChar: { [Model]: any } = {} -- character model -> unit
 local teamScore = { 0, 0 }
 local matchOver = false
 local matchEnds = os.clock() + T.timeLimit
+
+local function isPlayer(u): boolean
+	return typeof(u) == "Instance"
+end
+
+local function hud(u, ...)
+	if isPlayer(u) and u.Parent then
+		Hud:FireClient(u, ...)
+	end
+end
 
 local function freshWeapons()
 	local w = {}
@@ -961,38 +1510,61 @@ local function leaderstats(p: Player)
 	ls.Parent = p
 end
 
-local function sendAmmo(p: Player)
-	local st = state[p]
+local function syncStats(u)
+	local st = state[u]
 	if not st then
+		return
+	end
+	if isPlayer(u) then
+		local ls = u:FindFirstChild("leaderstats")
+		if ls then
+			ls.Kills.Value = st.kills
+			ls.Deaths.Value = st.deaths
+		end
+	end
+	-- everyone's score, bots included, for the HUD scoreboard
+	local board = {}
+	for o, s in state do
+		table.insert(board, `{o.DisplayName}:{s.kills}:{s.deaths}`)
+	end
+	workspace:SetAttribute("Board", table.concat(board, ";"))
+end
+
+local function sendAmmo(u)
+	local st = state[u]
+	if not st or not isPlayer(u) then
 		return
 	end
 	local id = T.Loadout[st.slot]
 	local w = st.weapons[id]
-	Hud:FireClient(p, "ammo", id, w.mag, w.reserve)
+	Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
 end
 
-local function setVitals(p: Player)
-	local st = state[p]
-	local char = p.Character
+local function setVitals(u)
+	local st = state[u]
+	local char = u.Character
 	if st and char then
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
 	end
 end
 
-local function teamIndex(p: Player): number?
-	if not TEAM_MODE or not p.Team then
+local function teamIndex(u): number?
+	if not TEAM_MODE then
 		return nil
 	end
+	if not isPlayer(u) then
+		return u.TeamIndex
+	end
 	for i, t in teamObjs do
-		if t == p.Team then
+		if t == u.Team then
 			return i
 		end
 	end
 	return nil
 end
 
-local function isFoe(a: Player, b: Player): boolean
+local function isFoe(a, b): boolean
 	if a == b then
 		return false
 	end
@@ -1000,11 +1572,22 @@ local function isFoe(a: Player, b: Player): boolean
 	return ta == nil or ta ~= tb
 end
 
+local function unitFromPart(part: Instance?)
+	local m = part and part:FindFirstAncestorOfClass("Model")
+	while m do
+		if byChar[m] then
+			return byChar[m]
+		end
+		m = m:FindFirstAncestorOfClass("Model")
+	end
+	return nil
+end
+
 -- ---------------------------------------------------------------- spawning
 -- Pick the spawn whose nearest living enemy is farthest away (own team's spawns first in team mode).
-local function pickSpawn(p: Player): Vector3
+local function pickSpawn(u): Vector3
 	local list = {}
-	local ti = teamIndex(p)
+	local ti = teamIndex(u)
 	for _, m in mapRoot.Markers:GetChildren() do
 		if m:GetAttribute("Kind") == "Spawn" then
 			local sub = m:GetAttribute("Sub")
@@ -1015,15 +1598,14 @@ local function pickSpawn(p: Player): Vector3
 	end
 	local best, bestScore = list[1] or Vector3.new(0, 5, 0), -math.huge
 	for _, pos in list do
-		local nearest = math.huge
+		local nearest = 60 * S
 		for other, st in state do
 			local c = other.Character
-			local hrp = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if st.alive and hrp and isFoe(p, other) then
-				nearest = math.min(nearest, (hrp.Position - pos).Magnitude)
+			if st.alive and c and c.Parent and isFoe(u, other) then
+				nearest = math.min(nearest, (c:GetPivot().Position - pos).Magnitude)
 			end
 		end
-		local score = nearest + math.random() * 2 * S
+		local score = nearest + math.random() * 4 * S
 		if score > bestScore then
 			best, bestScore = pos, score
 		end
@@ -1031,17 +1613,42 @@ local function pickSpawn(p: Player): Vector3
 	return best
 end
 
-local function spawnPlayer(p: Player)
-	if matchOver or not p.Parent then
+local function makeBotCharacter(u): Model?
+	local sc = StarterPlayer:FindFirstChild("StarterCharacter")
+	local char: Model
+	if sc then
+		char = sc:Clone()
+	else
+		char = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+	end
+	char.Name = u.DisplayName
+	return char
+end
+
+local function spawnUnit(u)
+	if matchOver or (isPlayer(u) and not u.Parent) or not state[u] then
 		return
 	end
-	local st = state[p]
+	local st = state[u]
 	st.weapons = freshWeapons()
 	st.slot = 1
 	st.shield, st.health = T.maxShield, T.maxHealth
 	st.lastAttacker = nil
-	p:LoadCharacter()
-	local char = p.Character
+	local old = u.Character
+	if old then
+		byChar[old] = nil
+	end
+	local char: Model?
+	if isPlayer(u) then
+		u:LoadCharacter()
+		char = u.Character
+	else
+		if old then
+			old:Destroy()
+		end
+		char = makeBotCharacter(u)
+		u.Character = char
+	end
 	if not char then
 		return
 	end
@@ -1052,15 +1659,23 @@ local function spawnPlayer(p: Player)
 	hum.MaxHealth = 100
 	hum.Health = 100
 	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
-	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- ladders and walls are not climbable in Shockline
-	local pos = pickSpawn(p)
-	local look = Vector3.new(-pos.X, pos.Y, -pos.Z) -- face the middle of the map
-	char:PivotTo(CFrame.lookAt(pos + Vector3.new(0, 3.2, 0), look + Vector3.new(0, 3.2, 0)))
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	local pos = pickSpawn(u)
+	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
+	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
+	char:PivotTo(CFrame.lookAt(pos + up, look + up))
+	if not isPlayer(u) then
+		char.Parent = workspace
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart
+		hrp:SetNetworkOwner(nil)
+		Bots.spawned(u)
+	end
+	byChar[char] = u
 	st.alive = true
-	local ti = teamIndex(p)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(p.UserId % #T.FfaColors) + 1])
-	setVitals(p)
-	sendAmmo(p)
+	local ti = teamIndex(u)
+	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	setVitals(u)
+	sendAmmo(u)
 end
 
 -- ---------------------------------------------------------------- damage and kills
@@ -1072,52 +1687,51 @@ local function endMatch(text: string)
 	Hud:FireAllClients("center", text .. "\nNew match in 10 s", 10)
 	task.delay(10, function()
 		teamScore = { 0, 0 }
-		for p, st in state do
+		for u, st in state do
 			st.kills, st.deaths = 0, 0
-			local ls = p:FindFirstChild("leaderstats")
-			if ls then
-				ls.Kills.Value = 0
-				ls.Deaths.Value = 0
-			end
+			syncStats(u)
 		end
 		matchOver = false
 		matchEnds = os.clock() + T.timeLimit
-		workspace:SetAttribute("TeamScore", "0 - 0")
-		for p in state do
-			task.spawn(spawnPlayer, p)
+		if TEAM_MODE then
+			workspace:SetAttribute("TeamScore", "0 - 0")
+		end
+		for u in state do
+			task.spawn(spawnUnit, u)
 		end
 	end)
 end
 
-local function kill(victim: Player, killer: Player?, how: string)
+local function kill(victim, killer, how: string)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
 	end
 	st.alive = false
 	st.deaths += 1
-	local ls = victim:FindFirstChild("leaderstats")
-	if ls then
-		ls.Deaths.Value = st.deaths
-	end
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.Health = 0
 	end
+	if not isPlayer(victim) then
+		Bots.died(victim)
+		if char then
+			byChar[char] = nil
+			Debris:AddItem(char, T.respawnTime - 0.1)
+		end
+	end
 	if killer and killer ~= victim and state[killer] then
 		local ks = state[killer]
 		ks.kills += 1
-		local kls = killer:FindFirstChild("leaderstats")
-		if kls then
-			kls.Kills.Value = ks.kills
-		end
+		syncStats(killer)
 		local ti = teamIndex(killer)
 		if ti then
 			teamScore[ti] += 1
 			workspace:SetAttribute("TeamScore", `{teamScore[1]} - {teamScore[2]}`)
 		end
 	end
+	syncStats(victim)
 	Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how)
 	local limit = workspace:GetAttribute("ScoreLimit")
 	if killer and state[killer] then
@@ -1129,18 +1743,19 @@ local function kill(victim: Player, killer: Player?, how: string)
 		end
 	end
 	task.delay(T.respawnTime, function()
-		if victim.Parent and not state[victim].alive then
-			spawnPlayer(victim)
+		if state[victim] and not state[victim].alive then
+			spawnUnit(victim)
 		end
 	end)
 end
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
-local function damage(victim: Player, attacker: Player, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
+local function damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
 	local st = state[victim]
 	if not st or not st.alive then
 		return
 	end
+	local wasShielded = st.shield > 0
 	local dealt = amount
 	if bleed then
 		-- melee: bleeds through shields
@@ -1164,10 +1779,39 @@ local function damage(victim: Player, attacker: Player, amount: number, head: bo
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
 	setVitals(victim)
-	Hud:FireClient(attacker, "hit", st.health <= 0, head)
-	Hud:FireClient(victim, "hurt", attacker.Character and attacker.Character:GetPivot().Position or nil)
+	hud(attacker, "hit", st.health <= 0, head)
+	hud(victim, "hurt")
+	if not isPlayer(victim) then
+		Bots.hurt(victim, attacker)
+	end
 	if st.health <= 0 then
-		kill(victim, attacker, if head and st.shield <= 0 and headMult then how .. " (headshot)" else how)
+		kill(victim, attacker, if head and not wasShielded and headMult then how .. " (headshot)" else how)
+	end
+end
+
+-- ---------------------------------------------------------------- melee (players and bots)
+local function melee(u)
+	local st = state[u]
+	local c = u.Character
+	if not st or not st.alive or not c or os.clock() < st.nextMelee then
+		return
+	end
+	st.nextMelee = os.clock() + T.meleeCooldown
+	local me = c:GetPivot()
+	local best, bestD = nil, T.meleeRange + 1.5
+	for other, os2 in state do
+		local oc = other.Character
+		if os2.alive and oc and isFoe(u, other) then
+			local off = oc:GetPivot().Position - me.Position
+			local d = off.Magnitude
+			if d < bestD and d > 0 and me.LookVector:Dot(off.Unit) > 0.5 then
+				best, bestD = other, d
+			end
+		end
+	end
+	if best then
+		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
+		damage(best, u, if behind then 999 else T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", true)
 	end
 end
 
@@ -1176,78 +1820,44 @@ local solidParams = RaycastParams.new()
 solidParams.FilterType = Enum.RaycastFilterType.Include
 solidParams.FilterDescendantsInstances = { mapRoot.Collision }
 
-local function headOf(p: Player): Vector3?
-	local c = p.Character
+local function headOf(u): Vector3?
+	local c = u.Character
 	local h = c and c:FindFirstChild("Head") :: BasePart?
 	return h and h.Position
 end
 
-local function playerFromPart(part: Instance?): Player?
-	local m = part and part:FindFirstAncestorOfClass("Model")
-	while m and not m:FindFirstChildOfClass("Humanoid") do
-		m = m:FindFirstAncestorOfClass("Model")
-	end
-	return m and Players:GetPlayerFromCharacter(m)
-end
-
-Fire.OnServerEvent:Connect(function(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePart?, hitPos: Vector3?)
-	local st = state[p]
-	if matchOver or not st or not st.alive or typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
-		return
+-- Every shot uses the same rate and ammo rules. Returns the weapon def if the shot is allowed.
+local function takeShot(u)
+	local st = state[u]
+	if matchOver or not st or not st.alive then
+		return nil
 	end
 	local id = T.Loadout[st.slot]
 	local def = T.Weapons[id]
 	local w = st.weapons[id]
 	local now = os.clock()
 	if now < w.reloadDone or w.mag <= 0 then
-		return
+		return nil
 	end
 	-- Rate check, with 30% slack for network jitter. A burst gets burstGap between shots, then the cooldown.
 	if w.burstLeft > 0 then
 		if now < w.nextShot - def.burstGap * 0.3 then
-			return
+			return nil
 		end
 		w.burstLeft -= 1
-		w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	else
 		if now < w.nextShot - def.cooldown * 0.3 then
-			return
+			return nil
 		end
 		w.burstLeft = def.burst - 1
-		w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	end
+	w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
 	w.mag -= 1
-	local head = headOf(p)
-	if not head or (origin - head).Magnitude > 6 then
-		return -- shot from somewhere the server doesn't think you are
-	end
-	ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, id)
-	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
-		return
-	end
-	local victim = playerFromPart(hitPart)
-	if not victim or not isFoe(p, victim) or not state[victim] or not state[victim].alive then
-		return
-	end
-	-- The hit must be near where the victim really is (lag slack), within range, and not through a wall.
-	local vc = victim.Character
-	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
-		return
-	end
-	local dist = (hitPos - origin).Magnitude
-	if dist > def.range then
-		return
-	end
-	local toHit = hitPos - origin
-	local wall = workspace:Raycast(origin, toHit * 0.98, solidParams)
-	if wall then
-		return
-	end
-	damage(victim, p, def.damage, hitPart.Name == "Head", def.headMult, def.name)
-end)
+	return def
+end
 
-Reload.OnServerEvent:Connect(function(p: Player)
-	local st = state[p]
+local function reload(u)
+	local st = state[u]
 	if not st or not st.alive then
 		return
 	end
@@ -1262,9 +1872,45 @@ Reload.OnServerEvent:Connect(function(p: Player)
 		local take = math.min(def.mag - w.mag, w.reserve)
 		w.mag += take
 		w.reserve -= take
-		sendAmmo(p)
+		sendAmmo(u)
 	end)
+end
+
+Fire.OnServerEvent:Connect(function(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePart?, hitPos: Vector3?)
+	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
+		return
+	end
+	local head = headOf(p)
+	if not head or (origin - head).Magnitude > 6 then
+		return -- shot from somewhere the server doesn't think you are
+	end
+	local def = takeShot(p)
+	if not def then
+		return
+	end
+	ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
+	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
+		return
+	end
+	local victim = unitFromPart(hitPart)
+	if not victim or not isFoe(p, victim) or not state[victim] or not state[victim].alive then
+		return
+	end
+	-- The hit must be near where the victim really is (lag slack), within range, and not through a wall.
+	local vc = victim.Character
+	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
+		return
+	end
+	if (hitPos - origin).Magnitude > def.range then
+		return
+	end
+	if workspace:Raycast(origin, (hitPos - origin) * 0.98, solidParams) then
+		return
+	end
+	damage(victim, p, def.damage, hitPart.Name == "Head", def.headMult, def.name)
 end)
+
+Reload.OnServerEvent:Connect(reload)
 
 Swap.OnServerEvent:Connect(function(p: Player, slot: number)
 	local st = state[p]
@@ -1275,31 +1921,35 @@ Swap.OnServerEvent:Connect(function(p: Player, slot: number)
 	end
 end)
 
--- Melee: a hit within reach and roughly in front. From behind it kills outright.
-Melee.OnServerEvent:Connect(function(p: Player)
-	local st = state[p]
-	local c = p.Character
-	if not st or not st.alive or not c or os.clock() < st.nextMelee then
-		return
-	end
-	st.nextMelee = os.clock() + T.meleeCooldown
-	local me = c:GetPivot()
-	local best, bestD = nil, T.meleeRange + 1.5
-	for other, os2 in state do
-		local oc = other.Character
-		if os2.alive and oc and isFoe(p, other) then
-			local off = oc:GetPivot().Position - me.Position
-			local d = off.Magnitude
-			if d < bestD and me.LookVector:Dot(off.Unit) > 0.5 then
-				best, bestD = other, d
-			end
-		end
-	end
-	if best then
-		local behind = best.Character:GetPivot().LookVector:Dot(me.LookVector) > 0.5
-		damage(best, p, if behind then 999 else T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", true)
-	end
-end)
+Melee.OnServerEvent:Connect(melee)
+
+-- ---------------------------------------------------------------- bots
+Bots.init({
+	state = state,
+	map = MAP,
+	mapRoot = mapRoot,
+	tier = BOT_TIER,
+	isFoe = isFoe,
+	unitFromPart = unitFromPart,
+	takeShot = takeShot,
+	reload = reload,
+	melee = melee,
+	damage = damage,
+	shotFx = function(from: Vector3, to: Vector3, id: string)
+		ShotFx:FireAllClients(nil, from, to, id)
+	end,
+})
+
+local function addBot(i: number)
+	local name = Bots.NAMES[((i - 1) % #Bots.NAMES) + 1]
+	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = if TEAM_MODE then ((i % 2) + 1) else nil }
+	state[u] = {
+		slot = 1, weapons = freshWeapons(), shield = T.maxShield, health = T.maxHealth, lastHit = 0,
+		lastAttacker = nil, alive = false, nextMelee = 0, kills = 0, deaths = 0,
+	}
+	Bots.add(u)
+	task.spawn(spawnUnit, u)
+end
 
 -- ---------------------------------------------------------------- health packs
 local packs = {}
@@ -1319,18 +1969,19 @@ for _, m in mapRoot.Markers:GetChildren() do
 		table.insert(packs, { part = pack, ready = 0 })
 	end
 end
+workspace:SetAttribute("HealthPacks", #packs)
 
 -- ---------------------------------------------------------------- tick: shields, packs, clock
 local lastClock = -1
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
-	for p, st in state do
+	for u, st in state do
 		if st.alive and st.shield < T.maxShield and now - st.lastHit > T.shieldDelay then
 			st.shield = math.min(T.maxShield, st.shield + T.shieldRate * dt)
-			setVitals(p)
+			setVitals(u)
 		end
 		if st.alive and st.health < T.maxHealth then
-			local c = p.Character
+			local c = u.Character
 			for _, pk in packs do
 				if now >= pk.ready and c and (c:GetPivot().Position - pk.part.Position).Magnitude < T.pickupReach + 2 then
 					st.health = T.maxHealth
@@ -1339,7 +1990,7 @@ RunService.Heartbeat:Connect(function(dt)
 					task.delay(T.healthPackRespawn, function()
 						pk.part.Transparency = 0
 					end)
-					setVitals(p)
+					setVitals(u)
 					break
 				end
 			end
@@ -1354,9 +2005,9 @@ RunService.Heartbeat:Connect(function(dt)
 				endMatch(if teamScore[1] == teamScore[2] then "Draw" elseif teamScore[1] > teamScore[2] then "Ember wins" else "Tide wins")
 			else
 				local top, topK = nil, -1
-				for pl, st in state do
+				for u, st in state do
 					if st.kills > topK then
-						top, topK = pl, st.kills
+						top, topK = u, st.kills
 					end
 				end
 				endMatch(if top then top.DisplayName .. " wins" else "Time")
@@ -1381,24 +2032,32 @@ local function onPlayer(p: Player)
 			end
 		end)
 	end)
-	task.spawn(spawnPlayer, p)
+	task.spawn(spawnUnit, p)
+	syncStats(p)
 end
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in Players:GetPlayers() do
 	onPlayer(p)
 end
 Players.PlayerRemoving:Connect(function(p)
+	if p.Character then
+		byChar[p.Character] = nil
+	end
 	state[p] = nil
 end)
+
+for i = 1, BOT_COUNT do
+	addBot(i)
+end
 
 -- Anyone who drops below the map dies.
 task.spawn(function()
 	while true do
 		task.wait(0.5)
-		for p, st in state do
-			local c = p.Character
-			if st.alive and c and c:GetPivot().Position.Y < -20 * S then
-				kill(p, st.lastAttacker, "Fell")
+		for u, st in state do
+			local c = u.Character
+			if st.alive and c and c.Parent and c:GetPivot().Position.Y < -20 * S then
+				kill(u, st.lastAttacker, "Fell")
 			end
 		end
 	end
@@ -1408,15 +2067,15 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="13">
+  <Item class="StarterPlayer" referent="14">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="14">
+    <Item class="StarterCharacterScripts" referent="15">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="15">
+      <Item class="Script" referent="16">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -1426,15 +2085,15 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="16">
+    <Item class="StarterPlayerScripts" referent="17">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="17">
+      <Item class="Folder" referent="18">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="LocalScript" referent="18">
+        <Item class="LocalScript" referent="19">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: the player's side. Aiming, shooting, swapping, melee, crouch, jump pads and the HUD.
