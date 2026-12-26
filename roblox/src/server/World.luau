@@ -9,7 +9,20 @@ local MapBuilder = require(Shared.MapBuilder)
 local Spaceman = require(Shared.Spaceman)
 local Guns = require(Shared.Weapons.Guns)
 local Armor = require(Shared.Characters.Armor)
-local MAP = require(Shared.Maps.Confetti)
+local Config = require(script.Parent.Config)
+
+-- The Map attribute on the Main script names the map ("confetti", "starlite"...): the `name` in shared/Maps/*.luau.
+local function pickMap()
+	for _, m in Shared.Maps:GetChildren() do
+		local map = require(m)
+		if map.name == Config.map then
+			return map
+		end
+	end
+	warn(`[Shockline] No map called "{Config.map}" in Shared/Maps. Using Confetti.`)
+	return require(Shared.Maps.Confetti)
+end
+local MAP = pickMap()
 
 local World = {}
 

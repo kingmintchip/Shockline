@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Pads = require(Shared.Pads)
 local S = T.S
 
 local Bots = {}
@@ -352,7 +353,7 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		local off = wpt.Position - pos
 		if Vector2.new(off.X, off.Z).Magnitude < 2 then
 			m.wp += 1
-			if wpt.Action == Enum.PathWaypointAction.Jump then
+			if wpt.Action == Enum.PathWaypointAction.Jump or wpt.Label == "Hop" then
 				hum.Jump = true
 			end
 		end
@@ -510,6 +511,8 @@ local function step(u, m, dt: number)
 	else
 		roam(u, m, hum, root, dt)
 	end
+	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
 		char:SetAttribute("Pitch", m.pitch)
