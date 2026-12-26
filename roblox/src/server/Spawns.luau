@@ -55,6 +55,26 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
+-- Sets a new character's movement and stands it at `pos`, looking toward `look`.
+function Spawns.place(char: Model, pos: Vector3, look: Vector3)
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum.WalkSpeed = T.walkSpeed
+	hum.UseJumpPower = true
+	hum.JumpPower = T.jumpVel
+	hum.MaxHealth = 100
+	hum.Health = 100
+	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
+	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
+end
+
+-- How a unit is dressed: the colour of its trim.
+function Spawns.paint(u, char: Model)
+	local ti = Units.teamIndex(u)
+	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+end
+
 function Spawns.spawn(u)
 	local st = Units.state[u]
 	if Match.over or (Units.isPlayer(u) and not u.Parent) or not st then
@@ -70,6 +90,7 @@ function Spawns.spawn(u)
 	end
 	local char: Model?
 	if Units.isPlayer(u) then
+		u:SetAttribute("InLobby", false)
 		u:LoadCharacter()
 		char = u.Character
 	else
@@ -82,18 +103,8 @@ function Spawns.spawn(u)
 	if not char then
 		return
 	end
-	local hum = char:WaitForChild("Humanoid") :: Humanoid
-	hum.WalkSpeed = T.walkSpeed
-	hum.UseJumpPower = true
-	hum.JumpPower = T.jumpVel
-	hum.MaxHealth = 100
-	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
-	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local pos = pickSpawn(u)
-	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
-	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
-	char:PivotTo(CFrame.lookAt(pos + up, look + up))
+	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then
 		char.Parent = workspace
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart
@@ -102,8 +113,7 @@ function Spawns.spawn(u)
 	end
 	Units.byChar[char] = u
 	st.alive = true
-	local ti = Units.teamIndex(u)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	Spawns.paint(u, char)
 	Units.setVitals(u)
 	Units.sendAmmo(u)
 end

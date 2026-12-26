@@ -1,6 +1,7 @@
 -- Everyone who fights, and what the server knows about them.
 -- A "unit" is a Player, or a bot (a table that looks enough like a Player: DisplayName, Character, IsBot).
 -- Also the teams, who is whose enemy, and the messages that keep one unit's HUD up to date.
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
 
@@ -36,7 +37,7 @@ if Config.teamMode then
 		local team = Instance.new("Team")
 		team.Name = t.name
 		team.TeamColor = BrickColor.new(t.color)
-		team.AutoAssignable = true
+		team.AutoAssignable = false -- Roster picks, so bots count too
 		team.Parent = Teams
 		teamObjs[i] = team
 	end
@@ -70,6 +71,16 @@ function Units.remove(u)
 	state[u] = nil
 end
 
+-- Takes a bot's body off the map.
+function Units.removeCharacter(u)
+	local char = u.Character
+	if char then
+		byChar[char] = nil
+		u.Character = nil
+		char:Destroy()
+	end
+end
+
 -- ---------------------------------------------------------------- teams
 function Units.teamIndex(u): number?
 	if not Config.teamMode then
@@ -84,6 +95,10 @@ function Units.teamIndex(u): number?
 		end
 	end
 	return nil
+end
+
+function Units.setTeam(p: Player, team: number)
+	p.Team = teamObjs[team]
 end
 
 function Units.isFoe(a, b): boolean
@@ -143,6 +158,33 @@ function Units.addLeaderstats(p: Player)
 	ls.Parent = p
 end
 
+-- Everyone, best first: most kills, then fewest deaths.
+function Units.standings()
+	local list = {}
+	for u, st in state do
+		table.insert(list, { unit = u, kills = st.kills, deaths = st.deaths })
+	end
+	table.sort(list, function(a, b)
+		if a.kills ~= b.kills then
+			return a.kills > b.kills
+		elseif a.deaths ~= b.deaths then
+			return a.deaths < b.deaths
+		end
+		return a.unit.UserId > b.unit.UserId
+	end)
+	return list
+end
+
+-- The standings for every client's scoreboard, bots included (Roblox's own player list can't show bots).
+function Units.syncBoard()
+	local board = {}
+	for i, s in Units.standings() do
+		local u = s.unit
+		board[i] = { id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u) }
+	end
+	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
+end
+
 function Units.syncStats(u)
 	local st = state[u]
 	if not st then
@@ -155,12 +197,7 @@ function Units.syncStats(u)
 			ls.Deaths.Value = st.deaths
 		end
 	end
-	-- everyone's score, bots included, for the HUD scoreboard
-	local board = {}
-	for o, s in state do
-		table.insert(board, `{o.DisplayName}:{s.kills}:{s.deaths}`)
-	end
-	workspace:SetAttribute("Board", table.concat(board, ";"))
+	Units.syncBoard()
 end
 
 return Units

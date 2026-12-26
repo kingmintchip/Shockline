@@ -65,7 +65,7 @@ return {
 		{ kind = "Spawn", sub = "Ember", pos = {-23.0, 0.0, 12.042}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-12.0, 0.0, -19.958}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-12.0, 0.0, 20.042}, push = nil },
-		{ kind = "Spawn", sub = "Ember", pos = {-16.0, 0.0, -0.958}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-16.0, 0.0, -3.458}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-8.0, 0.0, -12.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {21.5, 2.0, -2.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {21.5, 2.0, 3.042}, push = nil },
@@ -73,7 +73,7 @@ return {
 		{ kind = "Spawn", sub = "Tide", pos = {23.0, 0.0, 12.042}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {12.0, 0.0, -19.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {12.0, 0.0, 20.042}, push = nil },
-		{ kind = "Spawn", sub = "Tide", pos = {16.0, 0.0, -0.958}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {16.0, 0.0, -3.458}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {8.0, 0.0, -12.958}, push = nil },
 	},
 	cols = {

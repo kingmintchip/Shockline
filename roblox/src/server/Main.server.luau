@@ -1,15 +1,16 @@
 -- Shockline Roblox test: starts the server side of the match. The work is in the modules beside this script:
---   Config    match settings, from this script's attributes (TeamMode, Bots, BotDifficulty)
+--   Config    match settings, from this script's attributes (TeamMode, Slots, Bots, BotDifficulty...)
 --   Remotes   messages between server and clients
 --   World     the map
 --   Units     everyone who fights (players and bots), and their teams
---   Match     score, clock, winning, next match
+--   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Spawns    where and how a unit comes in
+--   Lobby     the room players wait in between matches
+--   Roster    joining and leaving, bots in the empty slots, even teams
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, checking hits
 --   Pickups   health packs
 --   Bots      how bots think
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Config = require(script.Parent.Config)
@@ -22,8 +23,15 @@ local Spawns = require(script.Parent.Spawns)
 local Combat = require(script.Parent.Combat)
 local Weapons = require(script.Parent.Weapons)
 local Pickups = require(script.Parent.Pickups)
+local Lobby = require(script.Parent.Lobby)
+local Roster = require(script.Parent.Roster)
 
-Match.onNewMatch = Spawns.all
+Match.onLobby = Lobby.open
+Match.onNewMatch = function()
+	Pickups.reset()
+	Roster.balance()
+	Spawns.all()
+end
 Weapons.start()
 Bots.init({
 	state = Units.state,
@@ -31,6 +39,9 @@ Bots.init({
 	mapRoot = World.root,
 	tier = Config.botTier,
 	isFoe = Units.isFoe,
+	isPaused = function(): boolean
+		return Match.over
+	end,
 	unitFromPart = Units.fromPart,
 	takeShot = Weapons.takeShot,
 	reload = Weapons.reload,
@@ -49,40 +60,5 @@ RunService.Heartbeat:Connect(function(dt)
 	Match.step(now)
 end)
 
--- ---------------------------------------------------------------- who is playing
-local function addPlayer(p: Player)
-	Units.add(p)
-	Units.addLeaderstats(p)
-	p.CharacterAdded:Connect(function(char)
-		local hum = char:WaitForChild("Humanoid") :: Humanoid
-		hum.Died:Connect(function()
-			local st = Units.state[p]
-			if st and st.alive then
-				Combat.kill(p, nil, "Fell") -- fell out of the world or reset
-			end
-		end)
-	end)
-	task.spawn(Spawns.spawn, p)
-	Units.syncStats(p)
-end
-
-local function addBot(i: number)
-	local name = Bots.NAMES[((i - 1) % #Bots.NAMES) + 1]
-	local team = if Config.teamMode then (i % 2) + 1 else nil
-	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = team }
-	Units.add(u)
-	Bots.add(u)
-	task.spawn(Spawns.spawn, u)
-end
-
-Players.PlayerAdded:Connect(addPlayer)
-for _, p in Players:GetPlayers() do
-	addPlayer(p)
-end
-Players.PlayerRemoving:Connect(Units.remove)
-
-for i = 1, Config.botCount do
-	addBot(i)
-end
-
+Roster.start()
 task.spawn(Combat.watchFalls)

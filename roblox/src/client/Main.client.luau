@@ -4,7 +4,9 @@
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
 --   Tracers    shot lines
---   Hud        everything drawn on screen
+--   Hud        everything drawn on screen, except:
+--   Scoreboard everyone's kills and deaths
+--   Round      match, final scores or lobby: camera, weapons and HUD to suit
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,6 +17,8 @@ local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
+local Round = require(script.Parent.Round)
+local Scoreboard = require(script.Parent.Scoreboard)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 local Weapons = require(script.Parent.Weapons)
@@ -23,6 +27,8 @@ local player = Players.LocalPlayer
 
 Input.start()
 Movement.start()
+Scoreboard.start()
+Round.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -36,9 +42,9 @@ RunService.RenderStepped:Connect(function(dt)
 			Movement.step(hum :: Humanoid, hrp)
 		end
 	end
-	ViewModel.step(dt, now, hum, alive, Weapons.isZoomed())
+	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hud.step(dt, now, char)
-	Input.step()
+	Input.step(Round.inLobby())
 end)
 
 -- ---------------------------------------------------------------- messages from the server

@@ -62,8 +62,15 @@ function Bots.init(c)
 	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
 end
 
-function Bots.add(u)
-	bots[u] = { persona = PROFILES[u.DisplayName] or PROFILES.Nomad }
+-- `persona` is one of Bots.NAMES: how this bot plays.
+function Bots.add(u, persona: string)
+	bots[u] = { persona = PROFILES[persona] or PROFILES.Nomad }
+end
+
+-- Forgets a unit that has left (a bot's brain, and where bots remember seeing it).
+function Bots.remove(u)
+	bots[u] = nil
+	history[u] = nil
 end
 
 local function resetBrain(u)
@@ -476,6 +483,11 @@ local function step(u, m, dt: number)
 	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local eye = eyeOf(u)
 	if not hum or not root or not eye then
+		return
+	end
+	if ctx.isPaused() then
+		hum:Move(Vector3.zero, false) -- the match is over: stand and wait
+		playAnim(m, hum)
 		return
 	end
 	m.think -= dt

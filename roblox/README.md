@@ -13,10 +13,12 @@ character, and Slayer with the VK-3 Carbine and Mag Pistol. Not a port: the brow
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
   the map builder and the character builder.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
-  `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, next match), `Spawns`, `Combat`
+  `Remotes`, `World` (map), `Units` (players, bots, teams), `Match` (score, clock, phases), `Spawns`,
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee), `Pickups` (health packs) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys and buttons), `Weapons` (firing, reload,
-  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `Tracers` and `Hud`.
+  swap, zoom), `Movement` (crouch, jump pads), `ViewModel` (the gun in your hands), `Tracers`, `Hud`, `Scoreboard` and
+  `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
 ## Set up in Studio
@@ -35,7 +37,16 @@ own avatars.
 - Invisible collision is built from the same slabs the browser game uses: blue blocks shots and bodies, red (railings
   and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
   in the command bar shows them.
-- Set the `TeamMode` attribute on `ServerScriptService.Shockline.Main` to true for Team Slayer (Ember vs Tide).
+
+## Match flow
+A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
+**Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person), then the next match.
+- Joining mid-match drops you straight in. Joining between matches puts you in the lobby.
+- Bots fill a match up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
+- In Team Slayer bots even out the sides, and players switch sides only between matches, if the teams are two apart.
+- The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
+- Settings are attributes on `ServerScriptService.Shockline.Main`: `TeamMode` (true for Ember vs Tide), `Slots`, `Bots` (the
+  most bots; 0 for none), `BotDifficulty`, `ResultsTime` and `LobbyTime`. `Config.luau` explains them.
 
 ## Regenerate
 `python3 tools/roblox/export_map.py confetti` and `python3 tools/roblox/export_spaceman.py` rebuild the assets and the

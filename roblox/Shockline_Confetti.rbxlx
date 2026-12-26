@@ -427,7 +427,7 @@ return {
 		{ kind = "Spawn", sub = "Ember", pos = {-23.0, 0.0, 12.042}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-12.0, 0.0, -19.958}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-12.0, 0.0, 20.042}, push = nil },
-		{ kind = "Spawn", sub = "Ember", pos = {-16.0, 0.0, -0.958}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-16.0, 0.0, -3.458}, push = nil },
 		{ kind = "Spawn", sub = "Ember", pos = {-8.0, 0.0, -12.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {21.5, 2.0, -2.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {21.5, 2.0, 3.042}, push = nil },
@@ -435,7 +435,7 @@ return {
 		{ kind = "Spawn", sub = "Tide", pos = {23.0, 0.0, 12.042}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {12.0, 0.0, -19.958}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {12.0, 0.0, 20.042}, push = nil },
-		{ kind = "Spawn", sub = "Tide", pos = {16.0, 0.0, -0.958}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {16.0, 0.0, -3.458}, push = nil },
 		{ kind = "Spawn", sub = "Tide", pos = {8.0, 0.0, -12.958}, push = nil },
 	},
 	cols = {
@@ -924,8 +924,15 @@ function Bots.init(c)
 	D = DIFFICULTY[c.tier] or DIFFICULTY.normal
 end
 
-function Bots.add(u)
-	bots[u] = { persona = PROFILES[u.DisplayName] or PROFILES.Nomad }
+-- `persona` is one of Bots.NAMES: how this bot plays.
+function Bots.add(u, persona: string)
+	bots[u] = { persona = PROFILES[persona] or PROFILES.Nomad }
+end
+
+-- Forgets a unit that has left (a bot's brain, and where bots remember seeing it).
+function Bots.remove(u)
+	bots[u] = nil
+	history[u] = nil
 end
 
 local function resetBrain(u)
@@ -1340,6 +1347,11 @@ local function step(u, m, dt: number)
 	if not hum or not root or not eye then
 		return
 	end
+	if ctx.isPaused() then
+		hum:Move(Vector3.zero, false) -- the match is over: stand and wait
+		playAnim(m, hum)
+		return
+	end
 	m.think -= dt
 	if m.think <= 0 then
 		m.think = rand(0.12, 0.2)
@@ -1412,7 +1424,6 @@ function Combat.kill(victim, killer, how: string)
 		return
 	end
 	st.alive = false
-	st.deaths += 1
 	local char = victim.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -1425,6 +1436,10 @@ function Combat.kill(victim, killer, how: string)
 			Debris:AddItem(char, T.respawnTime - 0.1)
 		end
 	end
+	if Match.over then
+		return -- fell or reset after the final whistle: no score, and no respawn until the lobby
+	end
+	st.deaths += 1
 	if killer and killer ~= victim and state[killer] then
 		Match.addKill(killer)
 	end
@@ -1443,7 +1458,7 @@ end
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
 function Combat.damage(victim, attacker, amount: number, head: boolean, headMult: number?, how: string, bleed: boolean?)
 	local st = state[victim]
-	if not st or not st.alive then
+	if Match.over or not st or not st.alive then
 		return
 	end
 	local wasShielded = st.shield > 0
@@ -1512,34 +1527,176 @@ return Combat
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
 --   TeamMode: true for Team Slayer (Ember vs Tide), otherwise free-for-all
---   Bots: how many bots (default 5)
+--   Slots: how many fighters a match is filled up to (default 6). Players come first; bots take what is left.
+--   Bots: the most bots there may be (default: no limit beyond Slots). 0 turns them off.
 --   BotDifficulty: easy, normal or hard
+--   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
 local main = script.Parent:WaitForChild("Main")
+
+local slots = main:GetAttribute("Slots") or 6
 
 return {
 	teamMode = main:GetAttribute("TeamMode") == true,
-	botCount = main:GetAttribute("Bots") or 5,
+	slots = slots,
+	maxBots = main:GetAttribute("Bots") or slots,
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
+	resultsTime = main:GetAttribute("ResultsTime") or 8,
+	lobbyTime = main:GetAttribute("LobbyTime") or 15,
 }
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="15">
+      <Item class="ModuleScript" referent="15">
+        <Properties>
+          <string name="Name">Lobby</string>
+          <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
+-- scores on the wall. Requiring this builds it. Bots don't come here; they leave the map until the next match.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Match = require(script.Parent.Match)
+local Spawns = require(script.Parent.Spawns)
+local Units = require(script.Parent.Units)
+local S = T.S
+
+local Lobby = {}
+
+local CENTER = Vector3.new(0, 60, 700) * S -- far enough out that neither place can see the other
+local HALF_X, HALF_Z = 11 * S, 8 * S
+local WALL = 5 * S
+local ROWS = 8 -- places shown on the wall
+
+local root = Instance.new("Folder")
+root.Name = "ShocklineLobby"
+
+local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = CFrame.new(CENTER + offset)
+	p.Color = color
+	p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.Parent = root
+	return p
+end
+
+local NAVY, CREAM = Color3.fromRGB(28, 32, 58), Color3.fromRGB(235, 228, 214)
+local EMBER, TIDE = T.Teams[1].color, T.Teams[2].color
+block(Vector3.new(HALF_X * 2, 2, HALF_Z * 2), Vector3.new(0, -1, 0), CREAM)
+block(Vector3.new(HALF_X, 0.2, HALF_Z), Vector3.new(0, 0.1, 0), NAVY)
+local screen = block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, -HALF_Z - 0.5), NAVY)
+block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, HALF_Z + 0.5), NAVY)
+block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(-HALF_X - 0.5, WALL / 2, 0), EMBER)
+block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(HALF_X + 0.5, WALL / 2, 0), TIDE)
+block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, -HALF_Z + 0.2), EMBER, true)
+block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, HALF_Z - 0.2), TIDE, true)
+-- An unseen lid, so nobody jumps out.
+block(Vector3.new(HALF_X * 2, 1, HALF_Z * 2), Vector3.new(0, WALL + 0.5, 0), CREAM).Transparency = 1
+
+local gui = Instance.new("SurfaceGui")
+gui.Face = Enum.NormalId.Back -- the side that faces the room
+gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+gui.PixelsPerStud = 25
+gui.Parent = screen
+
+local function line(y: number, height: number, color: Color3): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Position = UDim2.fromScale(0.1, y)
+	l.Size = UDim2.fromScale(0.8, height)
+	l.Font = Enum.Font.GothamBold
+	l.TextScaled = true
+	l.TextColor3 = color
+	l.Text = ""
+	l.Parent = gui
+	return l
+end
+
+local title = line(0.06, 0.18, T.Teams[1].color)
+title.Text = "SHOCKLINE"
+local rows = {}
+for i = 1, ROWS do
+	rows[i] = line(0.27 + (i - 1) * 0.08, 0.065, CREAM)
+end
+root.Parent = workspace
+
+local function showScores()
+	title.Text = workspace:GetAttribute("Result") or "SHOCKLINE"
+	local top = Units.standings()
+	for i, row in rows do
+		local s = top[i]
+		row.Text = if s then `{i}.  {s.unit.DisplayName}   {s.kills} / {s.deaths}` else ""
+	end
+end
+
+-- Puts a player in the lobby.
+function Lobby.send(p: Player)
+	local st = Units.state[p]
+	if not st or not p.Parent then
+		return
+	end
+	st.alive = false -- nothing can hurt, heal or score you here
+	p:SetAttribute("InLobby", true)
+	if p.Character then
+		Units.byChar[p.Character] = nil
+	end
+	p:LoadCharacter()
+	local char = p.Character
+	if not char or not p:GetAttribute("InLobby") then
+		return -- left, or the match started while the character loaded
+	end
+	local spot = Vector3.new((math.random() - 0.5) * HALF_X, 0, (math.random() * 0.5 + 0.1) * HALF_Z)
+	Spawns.place(char, CENTER + spot, CENTER - Vector3.new(0, 0, HALF_Z)) -- facing the scores
+	Spawns.paint(p, char)
+end
+
+-- The match is over and the scores have been seen: players to the lobby, bots off the map.
+function Lobby.open()
+	showScores()
+	for u, st in Units.state do
+		if Units.isPlayer(u) then
+			if not u:GetAttribute("InLobby") then
+				task.spawn(Lobby.send, u)
+			end
+		else
+			st.alive = false
+			Units.removeCharacter(u)
+		end
+	end
+end
+
+-- Someone who resets in the lobby comes straight back to it.
+function Lobby.died(p: Player)
+	task.delay(1, function()
+		if p.Parent and p:GetAttribute("InLobby") and Match.over then
+			Lobby.send(p)
+		end
+	end)
+end
+
+return Lobby
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="16">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
           <string name="Source"><![CDATA[-- Shockline Roblox test: starts the server side of the match. The work is in the modules beside this script:
---   Config    match settings, from this script's attributes (TeamMode, Bots, BotDifficulty)
+--   Config    match settings, from this script's attributes (TeamMode, Slots, Bots, BotDifficulty...)
 --   Remotes   messages between server and clients
 --   World     the map
 --   Units     everyone who fights (players and bots), and their teams
---   Match     score, clock, winning, next match
+--   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Spawns    where and how a unit comes in
+--   Lobby     the room players wait in between matches
+--   Roster    joining and leaving, bots in the empty slots, even teams
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, checking hits
 --   Pickups   health packs
 --   Bots      how bots think
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Config = require(script.Parent.Config)
@@ -1552,8 +1709,15 @@ local Spawns = require(script.Parent.Spawns)
 local Combat = require(script.Parent.Combat)
 local Weapons = require(script.Parent.Weapons)
 local Pickups = require(script.Parent.Pickups)
+local Lobby = require(script.Parent.Lobby)
+local Roster = require(script.Parent.Roster)
 
-Match.onNewMatch = Spawns.all
+Match.onLobby = Lobby.open
+Match.onNewMatch = function()
+	Pickups.reset()
+	Roster.balance()
+	Spawns.all()
+end
 Weapons.start()
 Bots.init({
 	state = Units.state,
@@ -1561,6 +1725,9 @@ Bots.init({
 	mapRoot = World.root,
 	tier = Config.botTier,
 	isFoe = Units.isFoe,
+	isPaused = function(): boolean
+		return Match.over
+	end,
 	unitFromPart = Units.fromPart,
 	takeShot = Weapons.takeShot,
 	reload = Weapons.reload,
@@ -1579,90 +1746,91 @@ RunService.Heartbeat:Connect(function(dt)
 	Match.step(now)
 end)
 
--- ---------------------------------------------------------------- who is playing
-local function addPlayer(p: Player)
-	Units.add(p)
-	Units.addLeaderstats(p)
-	p.CharacterAdded:Connect(function(char)
-		local hum = char:WaitForChild("Humanoid") :: Humanoid
-		hum.Died:Connect(function()
-			local st = Units.state[p]
-			if st and st.alive then
-				Combat.kill(p, nil, "Fell") -- fell out of the world or reset
-			end
-		end)
-	end)
-	task.spawn(Spawns.spawn, p)
-	Units.syncStats(p)
-end
-
-local function addBot(i: number)
-	local name = Bots.NAMES[((i - 1) % #Bots.NAMES) + 1]
-	local team = if Config.teamMode then (i % 2) + 1 else nil
-	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = team }
-	Units.add(u)
-	Bots.add(u)
-	task.spawn(Spawns.spawn, u)
-end
-
-Players.PlayerAdded:Connect(addPlayer)
-for _, p in Players:GetPlayers() do
-	addPlayer(p)
-end
-Players.PlayerRemoving:Connect(Units.remove)
-
-for i = 1, Config.botCount do
-	addBot(i)
-end
-
+Roster.start()
 task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Match</string>
-          <string name="Source"><![CDATA[-- Match flow: the score, the clock, winning, and starting the next match.
+          <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
+--   Playing   the match, until someone reaches the score limit or the clock runs out
+--   Results   everyone holds still while the final scores show
+--   Lobby     players wait together in the lobby room, then the next match starts
+-- Clients follow along through workspace attributes: Phase, TimeLeft (in this phase), Result, WinnerId, Mode, ScoreLimit,
+-- TeamScore and Board.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Config = require(script.Parent.Config)
-local Remotes = require(script.Parent.Remotes)
 local Units = require(script.Parent.Units)
 
 local Match = {}
 
-Match.over = false
--- Called when a new match begins. Main points it at Spawns.all (Spawns needs Match, so Match can't require it).
+Match.phase = "Playing"
+Match.over = false -- true whenever the phase isn't Playing: no shooting, damage, scoring or respawns
+-- Called as the lobby opens and as a new match begins. Main sets them (those modules need Match, so Match can't require them).
+Match.onLobby = function() end
 Match.onNewMatch = function() end
 
 local teamScore = { 0, 0 }
-local matchEnds = os.clock() + T.timeLimit
+local phaseEnds = 0
 local lastClock = -1
+
+local function showTeamScore()
+	if Config.teamMode then
+		workspace:SetAttribute("TeamScore", `{teamScore[1]} - {teamScore[2]}`)
+	end
+end
+
+local function setPhase(phase: string, seconds: number)
+	Match.phase = phase
+	Match.over = phase ~= "Playing"
+	phaseEnds = os.clock() + seconds
+	lastClock = seconds
+	workspace:SetAttribute("TimeLeft", seconds)
+	workspace:SetAttribute("Phase", phase)
+end
 
 workspace:SetAttribute("Mode", if Config.teamMode then "Team Slayer" else "Free-for-all")
 workspace:SetAttribute("ScoreLimit", if Config.teamMode then T.teamScoreLimit else T.scoreLimit)
+showTeamScore()
+setPhase("Playing", T.timeLimit)
 
-function Match.finish(text: string)
-	if Match.over then
+-- Ends the match. `winner` is the winning unit in free-for-all.
+local function finish(text: string, winner)
+	workspace:SetAttribute("Result", text)
+	workspace:SetAttribute("WinnerId", if winner then winner.UserId else nil)
+	setPhase("Results", Config.resultsTime)
+end
+
+local function startMatch()
+	teamScore = { 0, 0 }
+	showTeamScore()
+	for _, st in Units.state do
+		st.kills, st.deaths = 0, 0
+	end
+	for u in Units.state do
+		Units.syncStats(u)
+	end
+	setPhase("Playing", T.timeLimit)
+	Match.onNewMatch()
+end
+
+local function timeUp()
+	if Config.teamMode then
+		finish(if teamScore[1] == teamScore[2] then "Draw" elseif teamScore[1] > teamScore[2] then "Ember wins" else "Tide wins")
 		return
 	end
-	Match.over = true
-	Remotes.Hud:FireAllClients("center", text .. "\nNew match in 10 s", 10)
-	task.delay(10, function()
-		teamScore = { 0, 0 }
-		for u, st in Units.state do
-			st.kills, st.deaths = 0, 0
-			Units.syncStats(u)
-		end
-		Match.over = false
-		matchEnds = os.clock() + T.timeLimit
-		if Config.teamMode then
-			workspace:SetAttribute("TeamScore", "0 - 0")
-		end
-		Match.onNewMatch()
-	end)
+	local top = Units.standings()
+	local first, second = top[1], top[2]
+	if not first or (second and first.kills == second.kills and first.deaths == second.deaths) then
+		finish("Draw")
+	else
+		finish(first.unit.DisplayName .. " wins", first.unit)
+	end
 end
 
 -- Credits a kill to `killer` (and their team).
@@ -1672,42 +1840,41 @@ function Match.addKill(killer)
 	local ti = Units.teamIndex(killer)
 	if ti then
 		teamScore[ti] += 1
-		workspace:SetAttribute("TeamScore", `{teamScore[1]} - {teamScore[2]}`)
+		showTeamScore()
 	end
 end
 
 -- Ends the match if `killer` or their team has reached the score limit.
 function Match.checkWin(killer)
+	if Match.over then
+		return
+	end
 	local limit = workspace:GetAttribute("ScoreLimit")
 	local ti = Units.teamIndex(killer)
 	if ti and teamScore[ti] >= limit then
-		Match.finish(T.Teams[ti].name .. " wins")
+		finish(T.Teams[ti].name .. " wins")
 	elseif not ti and Units.state[killer].kills >= limit then
-		Match.finish(killer.DisplayName .. " wins")
+		finish(killer.DisplayName .. " wins", killer)
 	end
 end
 
--- Every frame: the clock, and the result when time runs out.
+-- Every frame: the clock, and the next phase when it runs out.
 function Match.step(now: number)
-	local left = math.max(0, math.ceil(matchEnds - now))
-	if left == lastClock then
+	local left = math.max(0, math.ceil(phaseEnds - now))
+	if left ~= lastClock then
+		lastClock = left
+		workspace:SetAttribute("TimeLeft", left)
+	end
+	if now < phaseEnds then
 		return
 	end
-	lastClock = left
-	workspace:SetAttribute("TimeLeft", left)
-	if left > 0 or Match.over then
-		return
-	end
-	if Config.teamMode then
-		Match.finish(if teamScore[1] == teamScore[2] then "Draw" elseif teamScore[1] > teamScore[2] then "Ember wins" else "Tide wins")
+	if Match.phase == "Playing" then
+		timeUp()
+	elseif Match.phase == "Results" then
+		setPhase("Lobby", Config.lobbyTime)
+		Match.onLobby()
 	else
-		local top, topK = nil, -1
-		for u, st in Units.state do
-			if st.kills > topK then
-				top, topK = u, st.kills
-			end
-		end
-		Match.finish(if top then top.DisplayName .. " wins" else "Time")
+		startMatch()
 	end
 end
 
@@ -1715,7 +1882,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up on the map. Health packs for now: the only way to get health back.
@@ -1752,7 +1919,14 @@ function Pickups.start()
 	workspace:SetAttribute("HealthPacks", #packs)
 end
 
--- Every frame: hurt units standing on a ready pack take it.
+-- Every pack back in place, for a new match.
+function Pickups.reset()
+	for _, pk in packs do
+		pk.ready = 0
+	end
+end
+
+-- Every frame: hurt units standing on a ready pack take it, and used packs fade until they are back.
 function Pickups.step(now: number)
 	for u, st in Units.state do
 		if st.alive and st.health < T.maxHealth then
@@ -1761,15 +1935,14 @@ function Pickups.step(now: number)
 				if now >= pk.ready and c and (c:GetPivot().Position - pk.part.Position).Magnitude < T.pickupReach + 2 then
 					st.health = T.maxHealth
 					pk.ready = now + T.healthPackRespawn
-					pk.part.Transparency = 0.85
-					task.delay(T.healthPackRespawn, function()
-						pk.part.Transparency = 0
-					end)
 					Units.setVitals(u)
 					break
 				end
 			end
 		end
+	end
+	for _, pk in packs do
+		pk.part.Transparency = if now >= pk.ready then 0 else 0.85
 	end
 end
 
@@ -1777,7 +1950,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -1808,7 +1981,177 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
+        <Properties>
+          <string name="Name">Roster</string>
+          <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
+local Players = game:GetService("Players")
+
+local Bots = require(script.Parent.Bots)
+local Combat = require(script.Parent.Combat)
+local Config = require(script.Parent.Config)
+local Lobby = require(script.Parent.Lobby)
+local Match = require(script.Parent.Match)
+local Spawns = require(script.Parent.Spawns)
+local Units = require(script.Parent.Units)
+
+local Roster = {}
+
+local humans: { Player } = {} -- in the order they joined
+local bots = {} -- number -> bot. The number picks the name, so two bots never share one.
+
+local function botCount(): number
+	local n = 0
+	for _ in bots do
+		n += 1
+	end
+	return n
+end
+
+local function teamSize(list, team: number): number
+	local n = 0
+	for _, u in list do
+		if Units.teamIndex(u) == team then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- How many more fighters Ember has than Tide.
+local function emberLead(): number
+	return teamSize(humans, 1) + teamSize(bots, 1) - teamSize(humans, 2) - teamSize(bots, 2)
+end
+
+local function addBot()
+	local i = 1
+	while bots[i] do
+		i += 1
+	end
+	local base = Bots.NAMES[(i - 1) % #Bots.NAMES + 1]
+	local name = if i > #Bots.NAMES then `{base} {(i - 1) // #Bots.NAMES + 1}` else base
+	local team = if Config.teamMode then (if emberLead() > 0 then 2 else 1) else nil
+	local u = { IsBot = true, DisplayName = name, Name = name, UserId = -i, Character = nil, TeamIndex = team }
+	bots[i] = u
+	Units.add(u)
+	Bots.add(u, base)
+	task.spawn(Spawns.spawn, u)
+end
+
+-- Takes out the bot that will be missed least: from `team` if it has one, then the fewest kills.
+local function removeBot(team: number?)
+	local worst, worstScore = nil, math.huge
+	for i, u in bots do
+		local score = Units.state[u].kills + (if team and u.TeamIndex ~= team then 1000 else 0)
+		if score < worstScore then
+			worst, worstScore = i, score
+		end
+	end
+	if worst then
+		local u = bots[worst]
+		bots[worst] = nil
+		Units.removeCharacter(u)
+		Units.remove(u)
+		Bots.remove(u)
+	end
+end
+
+-- Brings the number of bots, and the teams, back in line with who is here.
+local function fill()
+	local want = math.clamp(Config.slots - #humans, 0, Config.maxBots)
+	while botCount() > want do
+		removeBot(if not Config.teamMode then nil elseif emberLead() >= 0 then 1 else 2)
+	end
+	while botCount() < want do
+		addBot()
+	end
+	-- Uneven teams: a bot leaves the bigger side and another joins the smaller one.
+	while Config.teamMode do
+		local lead = emberLead()
+		local big = if lead > 0 then 1 else 2
+		if math.abs(lead) < 2 or teamSize(bots, big) == 0 then
+			break
+		end
+		removeBot(big)
+		addBot()
+	end
+	Units.syncBoard()
+end
+
+local function smallerTeam(): number
+	return if teamSize(humans, 1) > teamSize(humans, 2) then 2 else 1
+end
+
+local function join(p: Player)
+	if Units.state[p] then
+		return
+	end
+	if Config.teamMode then
+		Units.setTeam(p, smallerTeam())
+	end
+	Units.add(p)
+	Units.addLeaderstats(p)
+	table.insert(humans, p)
+	p.CharacterAdded:Connect(function(char)
+		local hum = char:WaitForChild("Humanoid") :: Humanoid
+		hum.Died:Connect(function()
+			local st = Units.state[p]
+			if st and st.alive then
+				Combat.kill(p, nil, "Fell") -- fell out of the world or reset
+			elseif st and p:GetAttribute("InLobby") then
+				Lobby.died(p)
+			end
+		end)
+	end)
+	fill()
+	if Match.over then
+		task.spawn(Lobby.send, p)
+	else
+		task.spawn(Spawns.spawn, p) -- straight into the match
+	end
+end
+
+local function leave(p: Player)
+	local i = table.find(humans, p)
+	if i then
+		table.remove(humans, i)
+	end
+	Units.remove(p)
+	Bots.remove(p)
+	fill()
+end
+
+-- Between matches: if players have left one team short, whoever joined last switches sides.
+function Roster.balance()
+	if not Config.teamMode then
+		return
+	end
+	while math.abs(teamSize(humans, 1) - teamSize(humans, 2)) >= 2 do
+		local small = smallerTeam()
+		for i = #humans, 1, -1 do
+			if Units.teamIndex(humans[i]) ~= small then
+				Units.setTeam(humans[i], small)
+				break
+			end
+		end
+	end
+	fill()
+end
+
+function Roster.start()
+	Players.PlayerAdded:Connect(join)
+	Players.PlayerRemoving:Connect(leave)
+	for _, p in Players:GetPlayers() do
+		join(p)
+	end
+	fill()
+end
+
+return Roster
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -1868,6 +2211,26 @@ local function makeBotCharacter(u): Model?
 	return char
 end
 
+-- Sets a new character's movement and stands it at `pos`, looking toward `look`.
+function Spawns.place(char: Model, pos: Vector3, look: Vector3)
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum.WalkSpeed = T.walkSpeed
+	hum.UseJumpPower = true
+	hum.JumpPower = T.jumpVel
+	hum.MaxHealth = 100
+	hum.Health = 100
+	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
+	char:PivotTo(CFrame.lookAt(pos + up, Vector3.new(look.X, pos.Y, look.Z) + up))
+end
+
+-- How a unit is dressed: the colour of its trim.
+function Spawns.paint(u, char: Model)
+	local ti = Units.teamIndex(u)
+	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+end
+
 function Spawns.spawn(u)
 	local st = Units.state[u]
 	if Match.over or (Units.isPlayer(u) and not u.Parent) or not st then
@@ -1883,6 +2246,7 @@ function Spawns.spawn(u)
 	end
 	local char: Model?
 	if Units.isPlayer(u) then
+		u:SetAttribute("InLobby", false)
 		u:LoadCharacter()
 		char = u.Character
 	else
@@ -1895,18 +2259,8 @@ function Spawns.spawn(u)
 	if not char then
 		return
 	end
-	local hum = char:WaitForChild("Humanoid") :: Humanoid
-	hum.WalkSpeed = T.walkSpeed
-	hum.UseJumpPower = true
-	hum.JumpPower = T.jumpVel
-	hum.MaxHealth = 100
-	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
-	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
 	local pos = pickSpawn(u)
-	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
-	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
-	char:PivotTo(CFrame.lookAt(pos + up, look + up))
+	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
 	if not Units.isPlayer(u) then
 		char.Parent = workspace
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart
@@ -1915,8 +2269,7 @@ function Spawns.spawn(u)
 	end
 	Units.byChar[char] = u
 	st.alive = true
-	local ti = Units.teamIndex(u)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	Spawns.paint(u, char)
 	Units.setVitals(u)
 	Units.sendAmmo(u)
 end
@@ -1932,12 +2285,13 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
 -- A "unit" is a Player, or a bot (a table that looks enough like a Player: DisplayName, Character, IsBot).
 -- Also the teams, who is whose enemy, and the messages that keep one unit's HUD up to date.
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
 
@@ -1973,7 +2327,7 @@ if Config.teamMode then
 		local team = Instance.new("Team")
 		team.Name = t.name
 		team.TeamColor = BrickColor.new(t.color)
-		team.AutoAssignable = true
+		team.AutoAssignable = false -- Roster picks, so bots count too
 		team.Parent = Teams
 		teamObjs[i] = team
 	end
@@ -2007,6 +2361,16 @@ function Units.remove(u)
 	state[u] = nil
 end
 
+-- Takes a bot's body off the map.
+function Units.removeCharacter(u)
+	local char = u.Character
+	if char then
+		byChar[char] = nil
+		u.Character = nil
+		char:Destroy()
+	end
+end
+
 -- ---------------------------------------------------------------- teams
 function Units.teamIndex(u): number?
 	if not Config.teamMode then
@@ -2021,6 +2385,10 @@ function Units.teamIndex(u): number?
 		end
 	end
 	return nil
+end
+
+function Units.setTeam(p: Player, team: number)
+	p.Team = teamObjs[team]
 end
 
 function Units.isFoe(a, b): boolean
@@ -2080,6 +2448,33 @@ function Units.addLeaderstats(p: Player)
 	ls.Parent = p
 end
 
+-- Everyone, best first: most kills, then fewest deaths.
+function Units.standings()
+	local list = {}
+	for u, st in state do
+		table.insert(list, { unit = u, kills = st.kills, deaths = st.deaths })
+	end
+	table.sort(list, function(a, b)
+		if a.kills ~= b.kills then
+			return a.kills > b.kills
+		elseif a.deaths ~= b.deaths then
+			return a.deaths < b.deaths
+		end
+		return a.unit.UserId > b.unit.UserId
+	end)
+	return list
+end
+
+-- The standings for every client's scoreboard, bots included (Roblox's own player list can't show bots).
+function Units.syncBoard()
+	local board = {}
+	for i, s in Units.standings() do
+		local u = s.unit
+		board[i] = { id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u) }
+	end
+	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
+end
+
 function Units.syncStats(u)
 	local st = state[u]
 	if not st then
@@ -2092,19 +2487,14 @@ function Units.syncStats(u)
 			ls.Deaths.Value = st.deaths
 		end
 	end
-	-- everyone's score, bots included, for the HUD scoreboard
-	local board = {}
-	for o, s in state do
-		table.insert(board, `{o.DisplayName}:{s.kills}:{s.deaths}`)
-	end
-	workspace:SetAttribute("Board", table.concat(board, ";"))
+	Units.syncBoard()
 end
 
 return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, and checking the hits that clients report.
@@ -2264,7 +2654,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds it.
@@ -2298,15 +2688,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="23">
+  <Item class="StarterPlayer" referent="25">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="24">
+    <Item class="StarterCharacterScripts" referent="26">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="25">
+      <Item class="Script" referent="27">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -2316,15 +2706,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="26">
+    <Item class="StarterPlayerScripts" referent="28">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="27">
+      <Item class="Folder" referent="29">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -2373,13 +2763,15 @@ local function bar(y: number, color: Color3): (Frame, Frame)
 	fill.Parent = back
 	return back, fill
 end
-local _, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
-local _, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
+local shieldBar, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
+local healthBar, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
 
 local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -20), Size = UDim2.fromOffset(300, 40), TextSize = 34, TextXAlignment = Enum.TextXAlignment.Right })
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
 local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
+-- Between matches, in place of the bars: who won, or when the next match starts.
+local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
 feed.Position = UDim2.fromOffset(20, 60)
@@ -2426,6 +2818,23 @@ function Hud.center(text: string, seconds: number)
 	centerUntil = os.clock() + seconds
 end
 
+-- Shows or hides what you only need in a fight.
+function Hud.setFighting(on: boolean)
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, cross } do
+		g.Visible = on
+	end
+	banner.Visible = not on
+end
+
+local function bannerText(left: number): string
+	if workspace:GetAttribute("Phase") == "Lobby" then
+		return `Next match in {left}`
+	elseif workspace:GetAttribute("WinnerId") == player.UserId then
+		return "You win!"
+	end
+	return workspace:GetAttribute("Result") or ""
+end
+
 function Hud.feed(killer: string, victim: string, how: string)
 	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		Text = if killer ~= "" and killer ~= victim then `{killer}  [{how}]  {victim}` else `{victim} died` })
@@ -2464,6 +2873,7 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local left = workspace:GetAttribute("TimeLeft") or 0
 	local mode = workspace:GetAttribute("Mode") or ""
 	local ts = workspace:GetAttribute("TeamScore")
+	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then `Ember {ts} Tide` elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
@@ -2480,13 +2890,14 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="31">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse and controller buttons into actions. What the actions do lives in Weapons and Movement.
 local UserInputService = game:GetService("UserInputService")
 
 local Movement = require(script.Parent.Movement)
+local Scoreboard = require(script.Parent.Scoreboard)
 local Weapons = require(script.Parent.Weapons)
 
 local Input = {}
@@ -2499,7 +2910,16 @@ local KEY_ACTIONS = {
 	[Enum.KeyCode.ButtonR3] = "zoom", [Enum.KeyCode.One] = "slot1", [Enum.KeyCode.Two] = "slot2",
 }
 
+local function isScoreKey(input: InputObject): boolean
+	return input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonSelect
+end
+
 local function onBegan(input: InputObject, processed: boolean)
+	-- Roblox may count Tab as its own, so this doesn't look at `processed`.
+	if isScoreKey(input) and not UserInputService:GetFocusedTextBox() then
+		Scoreboard.setHeld(true)
+		return
+	end
 	if processed then
 		return
 	end
@@ -2528,6 +2948,9 @@ local function onBegan(input: InputObject, processed: boolean)
 end
 
 local function onEnded(input: InputObject)
+	if isScoreKey(input) then
+		Scoreboard.setHeld(false)
+	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then
 		Weapons.setTrigger(false)
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -2550,16 +2973,16 @@ function Input.start()
 	UserInputService.InputChanged:Connect(onChanged)
 end
 
--- Every frame: keep the mouse pointer hidden (Roblox brings it back).
-function Input.step()
-	UserInputService.MouseIconEnabled = false
+-- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
+function Input.step(showPointer: boolean)
+	UserInputService.MouseIconEnabled = showPointer
 end
 
 return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="30">
+        <Item class="LocalScript" referent="32">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -2568,7 +2991,9 @@ return Input
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
 --   Tracers    shot lines
---   Hud        everything drawn on screen
+--   Hud        everything drawn on screen, except:
+--   Scoreboard everyone's kills and deaths
+--   Round      match, final scores or lobby: camera, weapons and HUD to suit
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2579,6 +3004,8 @@ local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
+local Round = require(script.Parent.Round)
+local Scoreboard = require(script.Parent.Scoreboard)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 local Weapons = require(script.Parent.Weapons)
@@ -2587,6 +3014,8 @@ local player = Players.LocalPlayer
 
 Input.start()
 Movement.start()
+Scoreboard.start()
+Round.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -2600,9 +3029,9 @@ RunService.RenderStepped:Connect(function(dt)
 			Movement.step(hum :: Humanoid, hrp)
 		end
 	end
-	ViewModel.step(dt, now, hum, alive, Weapons.isZoomed())
+	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
 	Hud.step(dt, now, char)
-	Input.step()
+	Input.step(Round.inLobby())
 end)
 
 -- ---------------------------------------------------------------- messages from the server
@@ -2642,7 +3071,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="33">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch and jump pads.
@@ -2721,7 +3150,224 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="32">
+        <Item class="ModuleScript" referent="34">
+          <Properties>
+            <string name="Name">Round</string>
+            <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
+local Players = game:GetService("Players")
+
+local Hud = require(script.Parent.Hud)
+local Scoreboard = require(script.Parent.Scoreboard)
+local Weapons = require(script.Parent.Weapons)
+
+local player = Players.LocalPlayer
+
+local Round = {}
+
+local LOBBY_ZOOM = 12 -- studs behind your character in the lobby
+
+local function inLobby(): boolean
+	return player:GetAttribute("InLobby") == true
+end
+Round.inLobby = inLobby
+
+local function phase(): string
+	return workspace:GetAttribute("Phase") or "Playing"
+end
+
+local function refresh()
+	local lobby = inLobby()
+	-- First person to fight, third person to hang around.
+	if lobby then
+		player.CameraMode = Enum.CameraMode.Classic
+		player.CameraMinZoomDistance = LOBBY_ZOOM
+	else
+		player.CameraMinZoomDistance = 0.5
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+	end
+	local fighting = phase() == "Playing" and not lobby
+	Weapons.setEnabled(fighting)
+	Hud.setFighting(fighting)
+	Scoreboard.setPinned(phase() == "Results")
+end
+
+local function onPhase()
+	refresh()
+	if phase() == "Playing" then
+		Hud.center(`{workspace:GetAttribute("Mode") or ""}\nFirst to {workspace:GetAttribute("ScoreLimit") or 0}`, 4)
+	else
+		Hud.center("", 0)
+	end
+end
+
+function Round.start()
+	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
+	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
+	onPhase()
+end
+
+return Round
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="35">
+          <Properties>
+            <string name="Name">Scoreboard</string>
+            <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
+-- Hold Tab (or View on a controller), or tap the score in the corner. It opens by itself when a match ends.
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local Scoreboard = {}
+
+local WIDTH, ROW = 460, 28
+
+local held, tapped, pinned = false, false, false
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ShocklineScoreboard"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.52)
+panel.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
+panel.BackgroundTransparency = 0.2
+panel.BorderSizePixel = 0
+panel.Visible = false
+panel.Parent = gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = panel
+local scale = Instance.new("UIScale")
+scale.Parent = panel
+
+local rows = Instance.new("Frame")
+rows.BackgroundTransparency = 1
+rows.Position = UDim2.fromOffset(12, 10)
+rows.Size = UDim2.new(1, -24, 1, -20)
+rows.Parent = panel
+
+-- One line: text on the left, then the kills and deaths columns.
+local function addRow(i: number, name: string, kills: string, deaths: string, color: Color3, mine: boolean?)
+	local row = Instance.new("Frame")
+	row.Position = UDim2.fromOffset(0, (i - 1) * ROW)
+	row.Size = UDim2.new(1, 0, 0, ROW - 2)
+	row.BackgroundColor3 = Color3.new(1, 1, 1)
+	row.BackgroundTransparency = if mine then 0.85 else 1
+	row.BorderSizePixel = 0
+	row.Parent = rows
+	for _, cell in { { name, 0, 0.64, Enum.TextXAlignment.Left }, { kills, 0.64, 0.18, Enum.TextXAlignment.Center }, { deaths, 0.82, 0.18, Enum.TextXAlignment.Center } } do
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Position = UDim2.new(cell[2], if cell[2] == 0 then 8 else 0, 0, 0)
+		l.Size = UDim2.new(cell[3], if cell[2] == 0 then -8 else 0, 1, 0)
+		l.Font = Enum.Font.GothamBold
+		l.TextSize = 17
+		l.TextColor3 = color
+		l.TextXAlignment = cell[4]
+		l.TextTruncate = Enum.TextTruncate.AtEnd
+		l.Text = cell[1]
+		l.Parent = row
+	end
+end
+
+local function draw()
+	if not panel.Visible then
+		return
+	end
+	rows:ClearAllChildren()
+	local ok, board = pcall(function()
+		return HttpService:JSONDecode(workspace:GetAttribute("Board") or "[]")
+	end)
+	if not ok then
+		return
+	end
+	local grey, white = Color3.fromRGB(170, 176, 200), Color3.new(1, 1, 1)
+	local n = 1
+	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, "Kills", "Deaths", grey)
+	local function addUnit(s, place: number)
+		n += 1
+		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)
+	end
+	local scores = workspace:GetAttribute("TeamScore")
+	if scores then
+		local points = string.split(scores, " - ")
+		for i, team in T.Teams do
+			n += 1
+			addRow(n, team.name, points[i], "", team.color)
+			local place = 0
+			for _, s in board do
+				if s.team == i then
+					place += 1
+					addUnit(s, place)
+				end
+			end
+		end
+	else
+		for i, s in board do
+			addUnit(s, i)
+		end
+	end
+	local height = n * ROW + 20
+	panel.Size = UDim2.fromOffset(WIDTH, height)
+	local view = camera.ViewportSize
+	scale.Scale = math.min(1, (view.Y - 110) / height, (view.X - 20) / WIDTH) -- fit small phones
+end
+
+local function refresh()
+	panel.Visible = held or tapped or pinned
+	draw()
+end
+
+-- While Tab is down.
+function Scoreboard.setHeld(on: boolean)
+	held = on
+	refresh()
+end
+
+-- Kept open, for the final scores.
+function Scoreboard.setPinned(on: boolean)
+	pinned = on
+	tapped = false
+	refresh()
+end
+
+function Scoreboard.start()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	-- A clear button over the score in the corner (Hud's scoreText), for touch.
+	local tap = Instance.new("TextButton")
+	tap.AnchorPoint = Vector2.new(1, 0)
+	tap.Position = UDim2.new(1, -24, 0, 16)
+	tap.Size = UDim2.fromOffset(170, 44)
+	tap.BackgroundTransparency = 1
+	tap.Text = ""
+	tap.Selectable = false
+	tap.Parent = gui
+	tap.Activated:Connect(function()
+		tapped = not tapped
+		refresh()
+	end)
+	for _, name in { "Board", "TeamScore", "Mode", "ScoreLimit" } do
+		workspace:GetAttributeChangedSignal(name):Connect(draw)
+	end
+end
+
+return Scoreboard
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="36">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
@@ -2756,7 +3402,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="33">
+        <Item class="ModuleScript" referent="37">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands. A placeholder block gun, or an imported one (ReplicatedStorage.ShocklineModels.<id>).
@@ -2853,7 +3499,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="34">
+        <Item class="ModuleScript" referent="38">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee and zoom. Input.luau decides when; this decides what happens.
@@ -2881,6 +3527,7 @@ local nextShot = 0
 local burstLeft = 0
 local reloadingUntil = 0
 local zoomed = false
+local enabled = true -- off between matches
 
 local function fillAmmo()
 	for _, id in T.Loadout do
@@ -2931,6 +3578,9 @@ local function shoot()
 end
 
 function Weapons.reload()
+	if not enabled then
+		return
+	end
 	local d = weapon()
 	local a = ammo[d.id]
 	if a.mag >= d.mag or a.reserve <= 0 or os.clock() < reloadingUntil then
@@ -2954,6 +3604,9 @@ function Weapons.swap(to: number?)
 end
 
 function Weapons.melee()
+	if not enabled then
+		return
+	end
 	Remotes.Melee:FireServer()
 	ViewModel.punch()
 end
@@ -2967,8 +3620,17 @@ function Weapons.setTrigger(on: boolean)
 end
 
 function Weapons.setZoom(on: boolean)
-	zoomed = on
-	camera.FieldOfView = if on then T.fov / weapon().zoom else T.fov
+	zoomed = on and enabled
+	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+end
+
+-- Turned off while there is no match to fight in.
+function Weapons.setEnabled(on: boolean)
+	enabled = on
+	if not on then
+		firing, burstLeft = false, 0
+		Weapons.setZoom(false)
+	end
 end
 
 function Weapons.isZoomed(): boolean
@@ -2983,6 +3645,9 @@ end
 
 -- Every frame while alive: bursts for the Carbine, one shot per pull for the Pistol.
 function Weapons.step(now: number)
+	if not enabled then
+		return
+	end
 	local d = weapon()
 	if burstLeft > 0 and now >= nextShot then
 		if shoot() then

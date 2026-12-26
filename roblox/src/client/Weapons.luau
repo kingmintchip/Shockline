@@ -23,6 +23,7 @@ local nextShot = 0
 local burstLeft = 0
 local reloadingUntil = 0
 local zoomed = false
+local enabled = true -- off between matches
 
 local function fillAmmo()
 	for _, id in T.Loadout do
@@ -73,6 +74,9 @@ local function shoot()
 end
 
 function Weapons.reload()
+	if not enabled then
+		return
+	end
 	local d = weapon()
 	local a = ammo[d.id]
 	if a.mag >= d.mag or a.reserve <= 0 or os.clock() < reloadingUntil then
@@ -96,6 +100,9 @@ function Weapons.swap(to: number?)
 end
 
 function Weapons.melee()
+	if not enabled then
+		return
+	end
 	Remotes.Melee:FireServer()
 	ViewModel.punch()
 end
@@ -109,8 +116,17 @@ function Weapons.setTrigger(on: boolean)
 end
 
 function Weapons.setZoom(on: boolean)
-	zoomed = on
-	camera.FieldOfView = if on then T.fov / weapon().zoom else T.fov
+	zoomed = on and enabled
+	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+end
+
+-- Turned off while there is no match to fight in.
+function Weapons.setEnabled(on: boolean)
+	enabled = on
+	if not on then
+		firing, burstLeft = false, 0
+		Weapons.setZoom(false)
+	end
 end
 
 function Weapons.isZoomed(): boolean
@@ -125,6 +141,9 @@ end
 
 -- Every frame while alive: bursts for the Carbine, one shot per pull for the Pistol.
 function Weapons.step(now: number)
+	if not enabled then
+		return
+	end
 	local d = weapon()
 	if burstLeft > 0 and now >= nextShot then
 		if shoot() then
