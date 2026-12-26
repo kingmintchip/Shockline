@@ -81,6 +81,8 @@ function Weapons.reload()
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
 	Remotes.Reload:FireServer()
+	Weapons.setZoom(false) -- so you see the reload, as in the browser game
+	ViewModel.reload(d.reload)
 	refreshAmmo()
 	task.delay(d.reload, refreshAmmo)
 end
@@ -92,12 +94,14 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	Remotes.Swap:FireServer(slot)
+	Weapons.setZoom(false)
 	equip()
 end
 
 function Weapons.melee()
 	Remotes.Melee:FireServer()
-	ViewModel.punch()
+	Weapons.setZoom(false)
+	ViewModel.melee()
 end
 
 -- Pulls or lets go of the trigger.

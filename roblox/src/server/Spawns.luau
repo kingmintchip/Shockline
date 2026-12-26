@@ -103,7 +103,9 @@ function Spawns.spawn(u)
 	Units.byChar[char] = u
 	st.alive = true
 	local ti = Units.teamIndex(u)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	local color = if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1]
+	Spaceman.paint(char, color)
+	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	Units.setVitals(u)
 	Units.sendAmmo(u)
 end

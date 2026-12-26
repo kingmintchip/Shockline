@@ -3,6 +3,7 @@
 --   Weapons    ammo, firing, reload, swap, melee, zoom
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
+--   GunAnim    its reload and melee moves
 --   Tracers    shot lines
 --   Hud        everything drawn on screen
 local Players = game:GetService("Players")
