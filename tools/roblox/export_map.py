@@ -50,16 +50,6 @@ LANES = {
         {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
 }
 
-# Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
-# lighting, atmosphere, grade and bloom hold Roblox property values (a colour is [r, g, b], 0 to 255). backdrop is a
-# colour for an unlit shell that hides the sky. lights are lamps: pos and range in metres.
-LIGHTING = {
-}
-
-# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js (metres, seconds, dir is x, z).
-LANES = {
-}
-
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
     "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
@@ -121,29 +111,6 @@ def paint(mat):
     if mat.get("alphaMode") == "BLEND":
         out["alpha"] = round(pbr.get("baseColorFactor", [1, 1, 1, 1])[3], 2)  # glass
     return out
-
-
-def bake_glow(j, binchunk):
-    """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
-    for mat in j["materials"]:
-        pbr = mat.get("pbrMetallicRoughness", {})
-        if "emissiveTexture" not in mat or "baseColorTexture" not in pbr:
-            continue
-        from PIL import Image, ImageChops  # only needed for maps with glow textures
-        pics = []
-        for t in (pbr["baseColorTexture"], mat["emissiveTexture"]):
-            bv = j["bufferViews"][j["images"][j["textures"][t["index"]]["source"]]["bufferView"]]
-            at = bv.get("byteOffset", 0)
-            pics.append(Image.open(io.BytesIO(binchunk[at:at + bv["byteLength"]])).convert("RGB"))
-        out = io.BytesIO()
-        ImageChops.lighter(pics[0], pics[1].resize(pics[0].size)).save(out, "JPEG", quality=90)
-        binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
-        img = j["images"][j["textures"][pbr["baseColorTexture"]["index"]]["source"]]
-        j["bufferViews"].append({"buffer": 0, "byteOffset": len(binchunk), "byteLength": len(out.getvalue())})
-        img["bufferView"], img["mimeType"] = len(j["bufferViews"]) - 1, "image/jpeg"
-        binchunk += out.getvalue()
-    j["buffers"][0]["byteLength"] = len(binchunk)
-    return binchunk
 
 
 def bake_glow(j, binchunk):

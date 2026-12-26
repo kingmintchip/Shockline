@@ -7,6 +7,8 @@ return {
 	-- bounding box of gunmetal_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-17, -3.5, -17}, visualMax = {17, 14.0078, 17},
 	look = { sky = 14673646, ground = 1382428, sun = 16054527, fog = {921619, 30, 90}, skyGrad = {329223, 921619, 2764856} },
+	lighting = { lighting = { ClockTime = 12, Brightness = 1.8, ExposureCompensation = 0, EnvironmentDiffuseScale = 0.2, EnvironmentSpecularScale = 0.3, Ambient = {52, 56, 68}, OutdoorAmbient = {72, 78, 92}, ColorShift_Top = {244, 248, 255} }, atmosphere = { Density = 0.12, Haze = 0, Color = {14, 16, 19}, Decay = {14, 16, 19} }, grade = { Saturation = 0.1, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.4, Size = 20, Threshold = 1.4 }, backdrop = {14, 16, 19}, lights = {{ pos = {0, 1.0, 0}, color = {255, 194, 26}, brightness = 1.5, range = 9 }, { pos = {-14, 8, 0}, color = {255, 160, 32}, brightness = 1.5, range = 14 }, { pos = {14, 8, 0}, color = {61, 139, 255}, brightness = 1.5, range = 14 }} },
+	lanes = { on = 20, off = 20, speed = 0.95, list = {{ box = {-11.6, -9.4, -9.6, 2}, y = 0, dir = {0, 1} }, { box = {9.6, -2, 11.6, 9.4}, y = 0, dir = {0, -1} }, { box = {-14, -9, 6, -7}, y = 3, dir = {1, 0} }, { box = {-6, 7, 14, 9}, y = 3, dir = {-1, 0} }} },
 	hops = {{-1.1, 3, -0.6, -4.2, 3, -0.6}, {1.1, 3, 0.6, 4.2, 3, 0.6}},
 	probes = {{ name = "TeamTrim", center = {-12.2, 2.71, 0.0} }, { name = "TeamTrim2", center = {12.2, 2.71, 0.0} }},
 	zones = {{ name = "Hill", min = {-6.0, -3.0, -6.0}, max = {6.0, 9.0, 6.0} }},
