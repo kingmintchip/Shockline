@@ -2,6 +2,8 @@
 -- Metres, feet at y = 0, facing -Z. boxes: each R15 part's min/max (also its hitbox). joints: pivot of each Motor6D.
 return {
 	height = 1.8135,
+	-- where two off-centre pieces belong, to undo any turn the importer gave the model
+	probes = {{ name = "LeftHand__Suit", center = {-0.4151, 0.7523, 0.0} }, { name = "UpperTorso__PackLight1", center = {0.093, 1.2555, 0.3674} }},
 	boxes = {
 		Head = { min = {-0.2371, 1.4415, -0.2213}, max = {0.2371, 1.8135, 0.2046} },
 		LeftFoot = { min = {-0.2418, -0.0047, -0.2093}, max = {0.0, 0.1535, 0.1348} },

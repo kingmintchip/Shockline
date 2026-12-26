@@ -96,6 +96,41 @@ function MapBuilder.findVisual(map): Model?
 	return nil
 end
 
+-- File > Import 3D sometimes turns a model around the vertical axis (Confetti came in turned 180 degrees). Probes say
+-- where a few off-centre pieces belong (metres, relative to the same origin as `origin`); this tries the four quarter
+-- turns about `pivot` and keeps the one that puts them there.
+function MapBuilder.orient(model: Model, probes, origin: Vector3, pivot: Vector3)
+	if not probes or #probes == 0 then
+		return
+	end
+	local function err(): number
+		local e, found = 0, 0
+		for _, pr in probes do
+			for _, d in model:GetDescendants() do
+				if d:IsA("BasePart") and d.Name == pr.name then
+					e += (d.Position - (origin + v3(pr.center))).Magnitude
+					found += 1
+					break
+				end
+			end
+		end
+		return if found > 0 then e else 0
+	end
+	local turn = CFrame.new(pivot) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.new(-pivot)
+	local best, bestErr = 0, err()
+	for i = 1, 3 do
+		model:PivotTo(turn * model:GetPivot())
+		local e = err()
+		if e < bestErr - 0.01 then
+			best, bestErr = i, e
+		end
+	end
+	model:PivotTo(turn * model:GetPivot()) -- back where it started (four quarter turns)
+	for _ = 1, best do
+		model:PivotTo(turn * model:GetPivot())
+	end
+end
+
 -- Scales and moves the imported model so its bounding box lands where the collision expects it.
 function MapBuilder.fitVisual(map, model: Model)
 	local wantMin, wantMax = v3(map.visualMin), v3(map.visualMax)
@@ -108,6 +143,10 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf = model:GetBoundingBox()
 	local delta = (wantMin + wantMax) / 2 - cf.Position
 	model:PivotTo(model:GetPivot() + delta)
+	local mid = (wantMin + wantMax) / 2
+	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
+	local cf2 = model:GetBoundingBox()
+	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
 	local paints = map.paints or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
@@ -126,38 +165,36 @@ function MapBuilder.fitVisual(map, model: Model)
 end
 
 function MapBuilder.applyLighting(map)
+	-- Tuned by eye in Studio against the browser build: Roblox's defaults wash Confetti's whites out.
 	local look = map.look or {}
 	workspace.Gravity = T.gravity
 	Lighting.ClockTime = 13
-	Lighting.Brightness = 3
-	Lighting.EnvironmentDiffuseScale = 1
-	Lighting.EnvironmentSpecularScale = 0.6
+	Lighting.Brightness = 2
+	Lighting.ExposureCompensation = -0.4
+	Lighting.EnvironmentDiffuseScale = 0.5
+	Lighting.EnvironmentSpecularScale = 0.4
 	Lighting.GlobalShadows = true
-	if look.sky then
-		Lighting.OutdoorAmbient = hex(look.ground or look.sky):Lerp(Color3.new(1, 1, 1), 0.3)
-		Lighting.Ambient = hex(look.ground or look.sky):Lerp(Color3.new(0, 0, 0), 0.55)
-	end
+	Lighting.ShadowSoftness = 0.3
+	Lighting.Ambient = Color3.fromRGB(70, 62, 78)
+	Lighting.OutdoorAmbient = Color3.fromRGB(150, 138, 156)
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
-	atmo.Density = 0.22
-	atmo.Haze = 0.6
+	atmo.Density = 0.18
+	atmo.Haze = 0.2
 	atmo.Glare = 0
-	if look.fog then
-		atmo.Color = hex(look.fog[1])
-	end
-	if look.skyGrad then
-		atmo.Decay = hex(look.skyGrad[1])
-	end
+	atmo.Color = if look.fog then hex(look.fog[1]) else Color3.fromRGB(242, 236, 250)
+	atmo.Decay = Color3.fromRGB(190, 200, 235)
 	atmo.Parent = Lighting
 	local cc = Lighting:FindFirstChild("ShocklineGrade") or Instance.new("ColorCorrectionEffect")
 	cc.Name = "ShocklineGrade"
-	cc.Saturation = 0.12
-	cc.Contrast = 0.05
+	cc.Saturation = 0.15
+	cc.Contrast = 0.1
+	cc.Brightness = -0.02
 	cc.Parent = Lighting
 	local bloom = Lighting:FindFirstChild("ShocklineBloom") or Instance.new("BloomEffect")
 	bloom.Name = "ShocklineBloom"
-	bloom.Intensity = 0.4
-	bloom.Size = 24
-	bloom.Threshold = 1.6
+	bloom.Intensity = 0.25
+	bloom.Size = 18
+	bloom.Threshold = 2.2
 	bloom.Parent = Lighting
 end
 

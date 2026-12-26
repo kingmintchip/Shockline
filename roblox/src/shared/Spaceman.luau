@@ -9,6 +9,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 
 local T = require(script.Parent.Tuning)
 local RIG = require(script.Parent.Characters.SpacemanRig)
+local MapBuilder = require(script.Parent.MapBuilder)
 local S = T.S
 
 local Spaceman = {}
@@ -97,6 +98,10 @@ function Spaceman.build(import: Model): Model
 	end
 	local cf = copy:GetBoundingBox()
 	copy:PivotTo(copy:GetPivot() + ((wantLo + wantHi) / 2 - cf.Position))
+	local mid = (wantLo + wantHi) / 2
+	MapBuilder.orient(copy, RIG.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
+	local cf2 = copy:GetBoundingBox()
+	copy:PivotTo(copy:GetPivot() + (mid - cf2.Position))
 
 	local glow = {}
 	for _, g in RIG.glow do

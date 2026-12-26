@@ -7,6 +7,7 @@ return {
 	-- bounding box of confetti_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-26, -2, -26}, visualMax = {26, 9.6, 26},
 	look = { sky = 16774394, ground = 15258848, sun = 16774890, fog = {15920378, 70, 190}, skyGrad = {7128304, 12575992, 16506092} },
+	probes = {{ name = "Decks-col2", center = {-14.0, 1.0, -14.0} }, { name = "Decks-col3", center = {-14.0, 1.0, 14.0} }, { name = "Decks-col4", center = {14.0, 1.0, -14.0} }},
 	zones = {{ name = "Hill", min = {-6.0, -1.5, -6.0}, max = {6.0, 8.0, 6.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
