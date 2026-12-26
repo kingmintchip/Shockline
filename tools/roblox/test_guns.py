@@ -1,4 +1,4 @@
-"""Check roblox/assets/guns/Guns.luau without Studio: fake what Studio's importer does to shockline_guns.glb (its own
+"""Check roblox/src/shared/Weapons/Guns.luau without Studio: fake what Studio's importer does to shockline_guns.glb (its own
 scale, a quarter turn, colours lost) and make sure the guns come out right.
 Needs lune (https://github.com/lune-org/lune) for Roblox's CFrame maths and instances.
 Usage: python3 tools/roblox/test_guns.py [path to lune]
@@ -19,14 +19,14 @@ local function load(path, env)
 	env.Vector3, env.CFrame, env.Instance, env.Enum, env.Color3 = V3, CF, Instance, Enum, Color3
 	return luau.load(fs.readFile(root .. path), { debugName = path, environment = env })()
 end
-local RIG = load("/roblox/assets/guns/GunRig.luau", {})
+local RIG = load("/roblox/src/shared/Weapons/GunRig.luau", {})
 local S = 1 / 0.28
 
 local function run(scale, quarter, baked, drop)
 	local game = Instance.new("DataModel")
 	local ws = game:GetService("Workspace")
 	local warned = {}
-	local Guns = load("/roblox/assets/guns/Guns.luau", {
+	local Guns = load("/roblox/src/shared/Weapons/Guns.luau", {
 		game = game, workspace = ws, warn = function(m) table.insert(warned, m) end,
 		script = { Parent = { GunRig = "rig", Parent = { Tuning = "tuning" } } },
 		require = function(w) return if w == "rig" then RIG else { S = S } end,

@@ -19,6 +19,770 @@
         </Properties>
         <Item class="ModuleScript" referent="4">
           <Properties>
+            <string name="Name">Armor</string>
+            <string name="Source"><![CDATA[-- Shockline armor over a player's own Roblox avatar: helmet, shield collar, backpack shield meter and team trim.
+-- Needs roblox/assets/shockline_armor.glb brought in with File > Import 3D (a model named "shockline_armor").
+--
+-- Armor.dress does four things to an R15 character:
+--   1. Takes off hats, hair, face, neck, shoulder and back accessories, which would poke through the armor or hide it.
+--      Skin, clothes, front and waist accessories stay.
+--   2. Scales the whole avatar so its neck is as high as the Mk2's, so every helmet sits at the same height, and slims
+--      very wide ones, whose arms would stick out far past the hitbox.
+--   3. Stretches each piece of armor to fit the avatar's own limbs (ArmorRig.luau says what each one fits).
+--   4. Paints the trim in the player's colour.
+-- Hitbox.luau is separate, and the same for everyone.
+local ServerStorage = game:GetService("ServerStorage")
+
+local T = require(script.Parent.Parent.Tuning)
+local Guns = require(script.Parent.Parent.Weapons.Guns)
+local RIG = require(script.Parent.ArmorRig)
+local S = T.S
+
+local Armor = {}
+
+local NECK = 1.42 * S -- height of the neck above the feet
+local EYE = 1.62 * S -- height of the camera above the feet, as in the browser game
+local MAX_WIDTH = 1.15 * S -- outside of one arm to the outside of the other
+local CAMERA_ABOVE_ROOT = 2 -- where Roblox puts the camera above the root when AutomaticScalingEnabled is off
+
+local STRIP = {
+	[Enum.AccessoryType.Hat] = true,
+	[Enum.AccessoryType.Hair] = true,
+	[Enum.AccessoryType.Face] = true,
+	[Enum.AccessoryType.Eyebrow] = true,
+	[Enum.AccessoryType.Eyelash] = true,
+	[Enum.AccessoryType.Neck] = true,
+	[Enum.AccessoryType.Shoulder] = true,
+	[Enum.AccessoryType.Back] = true,
+	[Enum.AccessoryType.Unknown] = true,
+}
+
+local SHIELD = RIG.paints.ShieldGlow.color
+local COLOR_SHIELD = Color3.fromRGB(SHIELD[1], SHIELD[2], SHIELD[3])
+local COLOR_BROKEN = Color3.fromRGB(255, 63, 90)
+local COLOR_OFF = Color3.fromRGB(28, 26, 34)
+
+local function v3(t): Vector3
+	return Vector3.new(t[1], t[2], t[3])
+end
+
+local function abs(v: Vector3): Vector3
+	return Vector3.new(math.abs(v.X), math.abs(v.Y), math.abs(v.Z))
+end
+
+-- ---------------------------------------------------------------- the import
+type Piece = { part: BasePart, turn: CFrame, mat: string, center: Vector3 }
+local templates: { [string]: { Piece } }? = nil -- slot -> pieces, once installed
+
+local function findImport(): Instance?
+	for _, place in { workspace :: Instance, ServerStorage } do
+		for _, d in place:GetDescendants() do
+			if d:IsA("Model") and string.lower(d.Name) == "shockline_armor" then
+				return d
+			end
+		end
+	end
+	return nil
+end
+
+-- Reads the import, undoes the scale and turn the importer gave it, and paints it. Call once on the server.
+function Armor.install(): boolean
+	local import = findImport()
+	if not import then
+		warn("[Shockline] No \"shockline_armor\" model found. Import roblox/assets/shockline_armor.glb with File > Import 3D. Players go without armor.")
+		return false
+	end
+	local byName: { [string]: BasePart } = {}
+	for _, d in import:GetDescendants() do
+		if d:IsA("BasePart") then
+			byName[d.Name] = d
+		end
+	end
+	local matches = {}
+	for _, slot in RIG.slots do
+		for _, pc in slot.pieces do
+			local part = byName[pc.name]
+			if not part then
+				warn(`[Shockline] shockline_armor has no piece "{pc.name}". Import roblox/assets/shockline_armor.glb again.`)
+				return false
+			end
+			table.insert(matches, { part = part, want = (v3(pc.center) + v3(slot.layout)) * S })
+		end
+	end
+	local scale, turn, err = Guns.solveImport(matches)
+	if err > 0.01 * S then
+		warn(`[Shockline] shockline_armor doesn't match ArmorRig.luau (off by {err / S} m). Run export_armor.py and import again.`)
+		return false
+	end
+	local out = {}
+	for id, slot in RIG.slots do
+		out[id] = {}
+		for _, pc in slot.pieces do
+			local src = byName[pc.name]
+			local paint = RIG.paints[pc.mat]
+			local p = src:Clone()
+			p:ClearAllChildren() -- drops any SurfaceAppearance or weld the importer added
+			p.Name = pc.name
+			p.Size = src.Size * scale
+			p.Anchored = false
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = true
+			p.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
+			p.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			p:SetAttribute("Mat", pc.mat)
+			table.insert(out[id], { part = p, turn = turn * src.CFrame.Rotation, mat = pc.mat, center = v3(pc.center) * S })
+		end
+	end
+	templates = out
+	if import:IsDescendantOf(workspace) then
+		import.Parent = ServerStorage
+	end
+	return true
+end
+
+-- ---------------------------------------------------------------- the avatar
+local function attachmentAt(part: Instance?, name: string): Vector3?
+	local a = part and part:FindFirstChild(name)
+	return if a then (a :: Attachment).CFrame.Position else nil
+end
+
+local BODY = {
+	"UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+}
+
+-- Neck height above the feet, standing straight. Added up through the rig, so the pose doesn't matter.
+local function neckHeight(char: Model): number?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local lower, upper = char:FindFirstChild("LowerTorso"), char:FindFirstChild("UpperTorso")
+	local a, b = attachmentAt(root, "RootRigAttachment"), attachmentAt(lower, "RootRigAttachment")
+	local c, d = attachmentAt(lower, "WaistRigAttachment"), attachmentAt(upper, "WaistRigAttachment")
+	local e = attachmentAt(upper, "NeckRigAttachment")
+	if not hum or not root or not a or not b or not c or not d or not e then
+		return nil
+	end
+	return hum.HipHeight + root.Size.Y / 2 + a.Y - b.Y + c.Y - d.Y + e.Y
+end
+
+-- Makes the body narrower and thinner, but no shorter: the parts, and everything that joins them.
+local function slim(char: Model, by: number)
+	local k = Vector3.new(by, 1, by)
+	local function move(cf: CFrame): CFrame
+		return CFrame.new(cf.Position * k) * cf.Rotation
+	end
+	for _, name in BODY do
+		local p = char:FindFirstChild(name) :: BasePart?
+		if p then
+			p.Size *= k
+			for _, d in p:GetChildren() do
+				if d:IsA("Attachment") then
+					d.CFrame = move(d.CFrame)
+				elseif d:IsA("Motor6D") then
+					d.C0, d.C1 = move(d.C0), move(d.C1)
+				end
+			end
+		end
+	end
+	for _, d in char:GetDescendants() do
+		if d:IsA("Weld") and d.Name == "AccessoryWeld" and d.Part1 and d.Part1.Parent == char then
+			d.C1 = move(d.C1) -- belts and the like, held on to the body
+		end
+	end
+end
+
+local function strip(char: Model)
+	for _, d in char:GetChildren() do
+		if d:IsA("Accessory") and STRIP[(d :: Accessory).AccessoryType] then
+			d:Destroy()
+		end
+	end
+end
+
+-- How much a slot stretches on each axis to fit a limb of this size.
+local function stretch(slot, limb: Vector3): Vector3
+	if not slot.ref then
+		return Vector3.new(1, 1, 1)
+	end
+	local ref, lo, hi = slot.ref, slot.limits[1], slot.limits[2]
+	local have = { limb.X / S, limb.Y / S, limb.Z / S }
+	local out, sum, n = {}, 0, 0
+	for i = 1, 3 do
+		if ref[i] > 0 then
+			out[i] = math.clamp(have[i] / ref[i], lo, hi)
+			sum += out[i]
+			n += 1
+		end
+	end
+	for i = 1, 3 do
+		out[i] = out[i] or sum / n
+	end
+	return Vector3.new(out[1], out[2], out[3])
+end
+
+local function wear(folder: Folder, body: BasePart, slot, pieces: { Piece })
+	local by = stretch(slot, body.Size)
+	local origin: Vector3
+	if type(slot.anchor) == "string" then
+		origin = attachmentAt(body, slot.anchor) or Vector3.new(0, -body.Size.Y / 2, 0)
+	else
+		origin = v3(slot.anchor) * body.Size / 2
+	end
+	for _, pc in pieces do
+		local p = pc.part:Clone()
+		-- the importer may have left a quarter turn on the part, so stretch along the part's own axes
+		p.Size = pc.part.Size * abs(pc.turn:Inverse() * by)
+		local at = CFrame.new(origin + pc.center * by) * pc.turn
+		p.CFrame = body.CFrame * at
+		p.Parent = folder
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = body, p
+		w.C0 = at
+		w.Parent = p
+	end
+end
+
+local function hideHead(char: Model)
+	local head = char:FindFirstChild("Head") :: BasePart?
+	if head then
+		head.Transparency = 1 -- the helmet covers it, and big heads would stick out
+		for _, d in head:GetChildren() do
+			if d:IsA("Decal") then
+				(d :: Decal).Transparency = 1
+			end
+		end
+	end
+end
+
+-- Puts the armor on an R15 character. Safe to call again on the same character. Returns false if it can't be dressed.
+function Armor.dress(char: Model, color: Color3): boolean
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local neck = neckHeight(char)
+	if not hum or not neck or not char:FindFirstChild("Head") then
+		return false
+	end
+	local worn = char:FindFirstChild("Armor")
+	if worn then
+		worn:Destroy()
+	end
+
+	hum.AutomaticScalingEnabled = false
+	local factor = NECK / neck
+	if math.abs(factor - 1) > 0.002 then
+		local hip = hum.HipHeight * factor
+		char:ScaleTo(char:GetScale() * factor)
+		hum.HipHeight = hip
+	end
+	local shoulder = attachmentAt(char:FindFirstChild("UpperTorso"), "RightShoulderRigAttachment")
+	local arm = char:FindFirstChild("RightUpperArm") :: BasePart?
+	if shoulder and arm then
+		local width = 2 * (math.abs(shoulder.X) + arm.Size.X)
+		if width > MAX_WIDTH then
+			slim(char, MAX_WIDTH / width)
+		end
+	end
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart
+	char:SetAttribute("EyeLift", EYE - (hum.HipHeight + root.Size.Y / 2) - CAMERA_ABOVE_ROOT)
+
+	if not templates then
+		return false
+	end
+	strip(char)
+	hideHead(char)
+	if not char:GetAttribute("Armored") then
+		char:SetAttribute("Armored", true)
+		char.ChildAdded:Connect(function(d) -- accessories that finish loading late
+			if d:IsA("Accessory") then
+				task.defer(strip, char)
+			end
+		end)
+	end
+	for _, name in BODY do
+		local p = char:FindFirstChild(name)
+		if p then
+			(p :: BasePart).Transparency = 0 -- no invisible limbs
+		end
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Armor"
+	for id, slot in RIG.slots do
+		for _, name in slot.parts do
+			local body = char:FindFirstChild(name)
+			if body then
+				wear(folder, body :: BasePart, slot, templates[id])
+			end
+		end
+	end
+	folder.Parent = char
+	Armor.paint(char, color)
+	return true
+end
+
+-- The trim takes the player's colour.
+function Armor.paint(char: Model, color: Color3)
+	local folder = char:FindFirstChild("Armor")
+	for _, d in if folder then folder:GetChildren() else {} do
+		if d:GetAttribute("Mat") == RIG.team then
+			(d :: BasePart).Color = color
+		end
+	end
+end
+
+-- Shows a shield level (0 to 1) on the body: the collar and nodes turn red when it breaks, and the three backpack lights
+-- go out one by one. Works on the Mk2 too, whose pieces use the same material names.
+function Armor.showShield(char: Model, level: number)
+	local lights = math.ceil(math.clamp(level, 0, 1) * 3)
+	if char:GetAttribute("ShieldLights") == lights then
+		return
+	end
+	char:SetAttribute("ShieldLights", lights)
+	for _, name in { "Armor", "Skin" } do
+		local folder = char:FindFirstChild(name)
+		for _, d in if folder then folder:GetChildren() else {} do
+			local mat = d:GetAttribute("Mat")
+			if mat == "ShieldGlow" then
+				(d :: BasePart).Color = if lights > 0 then COLOR_SHIELD else COLOR_BROKEN
+			elseif type(mat) == "string" and string.sub(mat, 1, 9) == "PackLight" then
+				local lit = tonumber(string.sub(mat, 10)) :: number <= lights
+				;(d :: BasePart).Color = if lit then COLOR_SHIELD elseif lights == 0 then COLOR_BROKEN else COLOR_OFF
+			end
+		end
+	end
+end
+
+return Armor
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="5">
+          <Properties>
+            <string name="Name">ArmorRig</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_armor.py. Do not edit by hand.
+-- Metres, facing -Z. Each slot has its own space, with its origin at `anchor` on the avatar part that wears it:
+-- an attachment's name, or a point on the part's box (-1 to 1 on each axis).
+-- ref: the limb size the slot is modelled round (0 = stretch by the average of the other axes; no ref = fixed size).
+-- limits: smallest and largest stretch. layout: where the slot sits in shockline_armor.glb.
+return {
+	slots = {
+		helmet = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {0.0, 1.42, 0.0},
+			pieces = {
+				{ name = "helmet__Metal", mat = "Metal", center = {0.0, 0.1209, -0.0828} },
+				{ name = "helmet__Shell", mat = "Shell", center = {0.0, 0.3348, 0.0} },
+				{ name = "helmet__Suit", mat = "Suit", center = {0.0, 0.1372, -0.0697} },
+				{ name = "helmet__Team", mat = "Team", center = {0.0, 0.186, 0.0} },
+				{ name = "helmet__Visor", mat = "Visor", center = {0.0, 0.2046, -0.212} },
+			},
+		},
+		collar = {
+			parts = {"UpperTorso"},
+			anchor = "NeckRigAttachment",
+			layout = {0.0, 1.42, 0.0},
+			pieces = {
+				{ name = "collar__Metal", mat = "Metal", center = {0.0, -0.026, 0.0} },
+				{ name = "collar__ShieldGlow", mat = "ShieldGlow", center = {0.0, 0.004, 0.0} },
+			},
+		},
+		yoke = {
+			parts = {"UpperTorso"},
+			anchor = "NeckRigAttachment",
+			ref = {0.6, 0.0, 0.3},
+			limits = {0.75, 1.4},
+			layout = {0.0, 1.42, 0.0},
+			pieces = {
+				{ name = "yoke__Shell", mat = "Shell", center = {0.0, -0.05, 0.0} },
+			},
+		},
+		chest = {
+			parts = {"UpperTorso"},
+			anchor = {0.0, 0.0, 0.0},
+			ref = {0.6, 0.0, 0.3},
+			limits = {0.4, 3.0},
+			layout = {0.0, 1.15, 0.0},
+			pieces = {
+				{ name = "chest__ShieldGlow", mat = "ShieldGlow", center = {0.0, 0.0, -0.176} },
+				{ name = "chest__Team", mat = "Team", center = {0.0, 0.0, 0.0} },
+			},
+		},
+		pack = {
+			parts = {"UpperTorso"},
+			anchor = {0.0, 0.1, 1.0},
+			ref = {0.6, 0.0, 0.0},
+			limits = {0.8, 1.2},
+			layout = {0.0, 1.17, 0.15},
+			pieces = {
+				{ name = "pack__PackLight1", mat = "PackLight1", center = {-0.105, 0.01, 0.18} },
+				{ name = "pack__PackLight2", mat = "PackLight2", center = {0.0, 0.01, 0.18} },
+				{ name = "pack__PackLight3", mat = "PackLight3", center = {0.105, 0.01, 0.18} },
+				{ name = "pack__Rib", mat = "Rib", center = {0.0, -0.23, 0.09} },
+				{ name = "pack__Shell", mat = "Shell", center = {0.0, 0.0, 0.08} },
+				{ name = "pack__Suit", mat = "Suit", center = {0.0, 0.01, 0.17} },
+				{ name = "pack__Team", mat = "Team", center = {0.0, 0.13, 0.08} },
+			},
+		},
+		shoulder = {
+			parts = {"LeftUpperArm", "RightUpperArm"},
+			anchor = {0.0, 1.0, 0.0},
+			ref = {0.25, 0.0, 0.25},
+			limits = {0.6, 2.5},
+			layout = {0.5, 1.4, 0.0},
+			pieces = {
+				{ name = "shoulder__ShieldGlow", mat = "ShieldGlow", center = {0.0, 0.045, 0.0} },
+				{ name = "shoulder__Team", mat = "Team", center = {0.0, -0.055, 0.0} },
+			},
+		},
+		forearm = {
+			parts = {"LeftLowerArm", "RightLowerArm"},
+			anchor = {0.0, 0.0, 0.0},
+			ref = {0.25, 0.37, 0.25},
+			limits = {0.4, 2.5},
+			layout = {0.5, 0.95, 0.0},
+			pieces = {
+				{ name = "forearm__Rib", mat = "Rib", center = {0.0, -0.15, 0.0} },
+				{ name = "forearm__Shell", mat = "Shell", center = {0.0, 0.045, 0.0} },
+				{ name = "forearm__Team", mat = "Team", center = {0.0, -0.095, 0.0} },
+			},
+		},
+		glove = {
+			parts = {"LeftHand", "RightHand"},
+			anchor = {0.0, 0.0, 0.0},
+			ref = {0.25, 0.15, 0.25},
+			limits = {0.4, 2.5},
+			layout = {0.5, 0.7, 0.0},
+			pieces = {
+				{ name = "glove__Suit", mat = "Suit", center = {0.0, 0.0, 0.0} },
+			},
+		},
+		shin = {
+			parts = {"LeftLowerLeg", "RightLowerLeg"},
+			anchor = {0.0, 0.0, 0.0},
+			ref = {0.25, 0.42, 0.25},
+			limits = {0.4, 2.5},
+			layout = {0.2, 0.4, 0.0},
+			pieces = {
+				{ name = "shin__Shell", mat = "Shell", center = {0.0, -0.03, 0.0} },
+				{ name = "shin__Team", mat = "Team", center = {0.0, 0.115, 0.0} },
+			},
+		},
+		boot = {
+			parts = {"LeftFoot", "RightFoot"},
+			anchor = {0.0, -1.0, 0.0},
+			ref = {0.25, 0.0, 0.28},
+			limits = {0.4, 2.5},
+			layout = {0.2, 0.0, 0.0},
+			pieces = {
+				{ name = "boot__Shell", mat = "Shell", center = {0.0, 0.1, -0.018} },
+				{ name = "boot__Suit", mat = "Suit", center = {0.0, 0.022, -0.018} },
+				{ name = "boot__Team", mat = "Team", center = {0.0, 0.135, 0.062} },
+			},
+		},
+	},
+	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.
+	paints = {
+		Shell = { color = {238, 227, 204}, neon = false, metal = false },
+		Suit = { color = {42, 39, 49}, neon = false, metal = false },
+		Team = { color = {47, 127, 214}, neon = false, metal = false },
+		ShieldGlow = { color = {63, 246, 255}, neon = true, metal = false },
+		Metal = { color = {141, 147, 160}, neon = false, metal = true },
+		Rib = { color = {28, 26, 34}, neon = false, metal = false },
+		Visor = { color = {63, 246, 255}, neon = true, metal = false },
+		PackLight1 = { color = {63, 246, 255}, neon = true, metal = false },
+		PackLight2 = { color = {63, 246, 255}, neon = true, metal = false },
+		PackLight3 = { color = {63, 246, 255}, neon = true, metal = false },
+	},
+	team = "Team", -- the material that takes the player's colour
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="6">
+          <Properties>
+            <string name="Name">GunPose</string>
+            <string name="Source"><![CDATA[-- Poses an R15 character holding a gun: aiming, reloading and striking. Works on any body shape, because the arms are
+-- solved from the rig's own joints instead of played from an animation.
+--
+-- GunPose.rig(char) finds the joints once. GunPose.apply(rig, pose) then sets their Transforms, and must run every frame
+-- after Roblox's animations (RunService.PreSimulation) and only on clients: Transforms don't replicate.
+-- Avatars are joined by Motor6Ds or, since Roblox's joint upgrade, by AnimationConstraints. Both work here.
+local T = require(script.Parent.Parent.Tuning)
+local S = T.S
+
+local GunPose = {}
+
+export type Pose = {
+	pitch: number, -- up is positive, radians
+	reload: number?, -- 0 to 1 through a reload
+	melee: number?, -- 0 to 1 through a strike
+	kick: number?, -- recoil, 0 to 1
+	support: Vector3?, -- where the left hand holds the gun, from its grip
+	magWell: Vector3?, -- where the magazine goes in
+}
+
+type Joint = { inst: any, c0: CFrame, c1: CFrame }
+
+local JOINTS = {
+	Root = "LowerTorso", Waist = "UpperTorso", Neck = "Head",
+	LeftShoulder = "LeftUpperArm", LeftElbow = "LeftLowerArm", LeftWrist = "LeftHand",
+	RightShoulder = "RightUpperArm", RightElbow = "RightLowerArm", RightWrist = "RightHand",
+}
+
+-- The joint's frame on its parent part and on its own part, for either kind of joint.
+local function readJoint(char: Model, name: string, partName: string): Joint?
+	local part = char:FindFirstChild(partName)
+	for _, d in if part then part:GetChildren() else {} do
+		if d.Name == name and d:IsA("Motor6D") then
+			return { inst = d, c0 = d.C0, c1 = d.C1 }
+		elseif d.Name == name and d:IsA("AnimationConstraint") then
+			local a0, a1 = (d :: any).Attachment0, (d :: any).Attachment1
+			if a0 and a1 then
+				return { inst = d, c0 = a0.CFrame, c1 = a1.CFrame }
+			end
+		end
+	end
+	return nil
+end
+
+function GunPose.rig(char: Model)
+	local joints: { [string]: Joint } = {}
+	for name, partName in JOINTS do
+		local j = readJoint(char, name, partName)
+		if not j then
+			return nil
+		end
+		joints[name] = j
+	end
+	local function grip(hand: string, attachment: string): Vector3
+		local h = char:FindFirstChild(hand)
+		local a = h and h:FindFirstChild(attachment)
+		return if a then (a :: Attachment).CFrame.Position else Vector3.zero
+	end
+	return {
+		root = char:FindFirstChild("HumanoidRootPart") :: BasePart,
+		lower = char:FindFirstChild("LowerTorso") :: BasePart,
+		joints = joints,
+		gripR = grip("RightHand", "RightGripAttachment"),
+		gripL = grip("LeftHand", "LeftGripAttachment"),
+		-- Blocky hands are far bigger than a gun's grip and would swallow it, so the gun rides high in the fist
+		lift = math.max(0, (char:FindFirstChild("RightHand") :: BasePart).Size.Z / 2 - 0.05 * S),
+	}
+end
+
+-- A hand hangs with its fingers down (-Y). Holding a gun they point along the barrel (-Z).
+local HAND_TO_GUN = CFrame.Angles(-math.pi / 2, 0, 0)
+
+-- Where the gun's grip sits in the right hand, for welding the gun there.
+function GunPose.gunInHand(rig): CFrame
+	return CFrame.new(rig.gripR) * HAND_TO_GUN * CFrame.new(0, rig.lift, 0)
+end
+
+local function basis(along: Vector3, hinge: Vector3): CFrame
+	local z = along:Cross(hinge).Unit
+	return CFrame.fromMatrix(Vector3.zero, hinge, z:Cross(hinge), z)
+end
+
+-- Two-bone reach. Given where the shoulder is and where the wrist should be, returns the upper and lower arm.
+local function reach(torso: CFrame, shoulder: Joint, elbow: Joint, wrist: Joint, target: Vector3, out: Vector3): (CFrame, CFrame)
+	local from = (torso * shoulder.c0).Position
+	local upperBone = elbow.c0.Position - shoulder.c1.Position
+	local lowerBone = wrist.c0.Position - elbow.c1.Position
+	local a, b = upperBone.Magnitude, lowerBone.Magnitude
+	local to = target - from
+	local d = math.clamp(to.Magnitude, math.abs(a - b) + 0.01, (a + b) * 0.995)
+	local dir = to.Unit
+	-- the elbow bends towards `out`
+	local side = (out - dir * out:Dot(dir)).Unit
+	local along = (a * a - b * b + d * d) / (2 * d)
+	local elbowAt = from + dir * along + side * math.sqrt(math.max(0, a * a - along * along))
+	local wristAt = from + dir * d
+	local upperDir, lowerDir = (elbowAt - from).Unit, (wristAt - elbowAt).Unit
+	local hinge = upperDir:Cross(lowerDir).Unit
+	local function place(bone: Vector3, along2: Vector3, pivot: Vector3, at: Vector3): CFrame
+		local x = Vector3.xAxis -- arms bend about their own X
+		local localHinge = (x - bone.Unit * x:Dot(bone.Unit)).Unit
+		local turn = basis(along2, hinge) * basis(bone.Unit, localHinge):Inverse()
+		return CFrame.new(at) * turn * CFrame.new(-pivot)
+	end
+	return place(upperBone, upperDir, shoulder.c1.Position, from), place(lowerBone, lowerDir, elbow.c1.Position, elbowAt)
+end
+
+local function ease(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+local function solve(joint: Joint, parent: CFrame, part: CFrame)
+	joint.inst.Transform = joint.c0:Inverse() * (parent:Inverse() * part) * joint.c1
+end
+
+-- Sets the joints for this frame. Returns the gun's place in the world.
+function GunPose.apply(rig, pose: Pose): CFrame
+	local J = rig.joints
+	-- everything below is measured from the root part: -Z is where the character faces
+	local lower = rig.root.CFrame:ToObjectSpace(rig.lower.CFrame)
+	local strike = 0
+	if pose.melee then
+		strike = if pose.melee < 0.3 then ease(pose.melee / 0.3) else 1 - ease((pose.melee - 0.3) / 0.7)
+	end
+	local r = pose.reload
+	local tilt = if r then ease(r / 0.15) * (1 - ease((r - 0.85) / 0.15)) else 0
+
+	-- Side-on, left shoulder forward, so the left hand reaches the barrel. A strike swings the shoulders round.
+	local twist = math.rad(-38 + 60 * strike)
+	local waistAt = lower * J.Waist.c0
+	local upright = CFrame.new(waistAt.Position)
+	local lean = CFrame.Angles(math.clamp(pose.pitch, -0.9, 0.9) * 0.25, 0, 0)
+	local torso = upright * lean * CFrame.Angles(0, twist, 0) * J.Waist.c1.Rotation:Inverse() * CFrame.new(-J.Waist.c1.Position)
+	solve(J.Waist, lower, torso)
+
+	local neckAt = (torso * J.Neck.c0).Position
+	local look = CFrame.Angles(pose.pitch * 0.8, 0, 0)
+	solve(J.Neck, torso, CFrame.new(neckAt) * look * CFrame.new(-J.Neck.c1.Position))
+
+	-- the gun: in front of the chest, along the aim
+	local shoulders = (torso * J.LeftShoulder.c0).Position:Lerp((torso * J.RightShoulder.c0).Position, 0.5)
+	local arm = (J.RightElbow.c0.Position - J.RightShoulder.c1.Position).Magnitude
+		+ (J.RightWrist.c0.Position - J.RightElbow.c1.Position).Magnitude
+	local size = math.clamp(arm / (0.58 * S), 0.7, 1.15)
+	local aim = CFrame.new(shoulders) * CFrame.Angles(pose.pitch, 0, 0)
+	local gun = aim
+		* CFrame.new(Vector3.new(0.15, -0.10, -0.33 + 0.05 * (pose.kick or 0)) * S * size)
+		* CFrame.new(Vector3.new(-0.12, 0.06, -0.20) * S * strike)
+		* CFrame.new(Vector3.new(-0.04, -0.03, 0.05) * S * tilt)
+		* CFrame.Angles(0.45 * tilt + 0.05 * (pose.kick or 0), 1.15 * strike, -0.6 * tilt)
+
+	local function hand(name: string, wrist: Joint, handCf: CFrame, out: Vector3): CFrame
+		local shoulder, elbow = J[name .. "Shoulder"], J[name .. "Elbow"]
+		local upper, fore = reach(torso, shoulder, elbow, wrist, (handCf * wrist.c1).Position, out)
+		-- an arm that is too short stops on the way, and the hand stays on the end of it
+		local held = CFrame.new((fore * wrist.c0).Position) * handCf.Rotation * CFrame.new(-wrist.c1.Position)
+		solve(shoulder, torso, upper)
+		solve(elbow, upper, fore)
+		solve(wrist, fore, held)
+		return held
+	end
+
+	local right = hand("Right", J.RightWrist, gun * GunPose.gunInHand(rig):Inverse(), Vector3.new(0.7, -1, 0.3))
+	gun = right * GunPose.gunInHand(rig)
+
+	-- the left hand: on the gun, or fetching a magazine from the belt during a reload
+	local hold = gun * CFrame.new(pose.support or Vector3.zero)
+	if r then
+		local belt = lower * CFrame.new(rig.lower.Size * Vector3.new(-0.5, 0.2, -0.6)) * CFrame.Angles(-0.9, 0, 0)
+		local well = gun * CFrame.new((pose.magWell or Vector3.zero) + Vector3.new(0, -0.10 * S, 0))
+		if r < 0.4 then
+			hold = hold:Lerp(belt, ease((r - 0.1) / 0.3))
+		elseif r < 0.75 then
+			hold = belt:Lerp(well, ease((r - 0.4) / 0.25))
+		else
+			hold = well:Lerp(hold, ease((r - 0.75) / 0.2))
+		end
+	end
+	hand("Left", J.LeftWrist, hold * CFrame.new(0, -rig.lift, 0) * HAND_TO_GUN:Inverse() * CFrame.new(-rig.gripL), Vector3.new(-0.5, -1, 0.2))
+	return rig.root.CFrame * gun
+end
+
+return GunPose
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="7">
+          <Properties>
+            <string name="Name">Hitbox</string>
+            <string name="Source"><![CDATA[-- The same hitbox for every player and bot, whatever their avatar looks like. Sizes come from rayEntity in src/game.js:
+-- a head ball and a body box. Roblox bodies hold their arms further out than the Mk2, so there is an arm box too.
+--
+-- The boxes hang off the HumanoidRootPart, measured from the feet, so poses and body shapes never move them. Avatar parts
+-- can't be left out of raycasts one by one (the Humanoid keeps turning collision back on for the head and torso), so shots
+-- must use Hitbox.shotParams, which only sees the map and these boxes.
+local CollectionService = game:GetService("CollectionService")
+
+local T = require(script.Parent.Parent.Tuning)
+local S = T.S
+
+local Hitbox = {}
+
+local TAG = "ShocklineHitbox"
+Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet
+Hitbox.CHEST = 1.15 * S -- a good height to aim at the body
+
+local BOXES = {
+	{ name = "Head", shape = Enum.PartType.Ball, size = Vector3.new(0.48, 0.48, 0.48), y = 1.6 }, -- shots look for this name
+	{ name = "Body", shape = Enum.PartType.Block, size = Vector3.new(0.76, 1.42, 0.76), y = 0.71 },
+	{ name = "Arms", shape = Enum.PartType.Block, size = Vector3.new(1.1, 0.54, 0.4), y = 1.07 },
+}
+
+-- How far the middle of the HumanoidRootPart is above the ground.
+function Hitbox.rootHeight(char: Model): number
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart
+	return hum.HipHeight + root.Size.Y / 2
+end
+
+function Hitbox.attach(char: Model)
+	local old = char:FindFirstChild("Hitbox")
+	if old then
+		old:Destroy()
+	end
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart
+	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local feet = -Hitbox.rootHeight(char)
+	local folder = Instance.new("Folder")
+	folder.Name = "Hitbox"
+	for _, b in BOXES do
+		local p = Instance.new("Part")
+		p.Name = b.name
+		p.Shape = b.shape
+		p.Size = b.size * S
+		p.Transparency = 1
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = true
+		p.CastShadow = false
+		p.Massless = true
+		local at = CFrame.new(0, feet + b.y * S, 0)
+		p.CFrame = root.CFrame * at
+		p.Parent = folder
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = root, p
+		w.C0 = at
+		w.Parent = p
+	end
+	folder.Parent = char
+	CollectionService:AddTag(folder, TAG)
+	hum.Died:Once(function()
+		folder:Destroy() -- a body on the floor doesn't stop shots
+	end)
+end
+
+-- What a shot can hit: the map and everyone's hitbox except the shooter's.
+function Hitbox.shotParams(shooter: Model?): RaycastParams
+	local list: { Instance } = {}
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if map then
+		table.insert(list, map:FindFirstChild("Collision") :: Instance)
+	end
+	for _, folder in CollectionService:GetTagged(TAG) do
+		if folder.Parent ~= shooter then
+			table.insert(list, folder)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = list
+	return params
+end
+
+return Hitbox
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="8">
+          <Properties>
             <string name="Name">SpacemanRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_spaceman.py from art/export/godot/spaceman_mk2.glb. Do not edit by hand.
 -- Metres, feet at y = 0, facing -Z. boxes: each R15 part's min/max (also its hitbox). joints: pivot of each Motor6D.
@@ -83,7 +847,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="5">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">MapBuilder</string>
           <string name="Source"><![CDATA[-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
@@ -353,11 +1117,11 @@ return MapBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="6">
+      <Item class="Folder" referent="10">
         <Properties>
           <string name="Name">Maps</string>
         </Properties>
-        <Item class="ModuleScript" referent="7">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">Confetti</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (confetti). Do not edit by hand.
@@ -580,17 +1344,18 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">Spaceman</string>
-          <string name="Source"><![CDATA[-- Builds StarterPlayer.StarterCharacter from the Spaceman Mk2 (the robot), so every player spawns as one.
+          <string name="Source"><![CDATA[-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
+-- (Characters/Armor.luau).
 -- Needs roblox/assets/spaceman_robot.glb brought in with File > Import 3D (a model named "spaceman_robot").
 --
 -- The character is a standard R15 rig, so Roblox's own walk, jump and fall animations play on it:
---   * 15 invisible body parts sized to the Mk2's limbs. They are the hitboxes (cosmetics never change the hitbox).
+--   * 15 invisible body parts sized to the Mk2's limbs. Shots hit the boxes from Characters/Hitbox.luau instead.
 --   * Motor6D joints placed at the Mk2's real shoulders, elbows, hips and so on.
 --   * The imported Mk2 pieces are welded onto the parts they belong to (each is named "<R15 part>__<material>").
-local StarterPlayer = game:GetService("StarterPlayer")
+local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
 local RIG = require(script.Parent.Characters.SpacemanRig)
@@ -598,6 +1363,8 @@ local MapBuilder = require(script.Parent.MapBuilder)
 local S = T.S
 
 local Spaceman = {}
+
+local robot: Model? = nil
 
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
@@ -630,7 +1397,7 @@ end
 -- Builds the character model, feet at y = 0, facing -Z. Returns it (not yet parented).
 function Spaceman.build(import: Model): Model
 	local char = Instance.new("Model")
-	char.Name = "StarterCharacter"
+	char.Name = "Spaceman"
 
 	-- HumanoidRootPart: the Humanoid holds it HipHeight above the ground.
 	local rootPivot: Vector3 = v3(RIG.joints[1].pivot)
@@ -654,7 +1421,7 @@ function Spaceman.build(import: Model): Model
 		p.CFrame = CFrame.new((lo + hi) / 2)
 		p.Transparency = 1
 		p.CanCollide = false
-		p.CanQuery = true -- hitbox
+		p.CanQuery = false
 		p.CanTouch = false
 		p.Massless = true
 		p.Parent = char
@@ -733,23 +1500,23 @@ function Spaceman.build(import: Model): Model
 	return char
 end
 
--- Builds and installs StarterPlayer.StarterCharacter. Returns true if it worked.
+-- Builds the robot once, for Spaceman.new to copy. Returns true if it worked.
 function Spaceman.install(): boolean
 	local import = Spaceman.findImport()
 	if not import then
-		warn("[Shockline] No \"spaceman_robot\" model found. Import roblox/assets/spaceman_robot.glb with File > Import 3D. Players keep their own avatars.")
+		warn("[Shockline] No \"spaceman_robot\" model found. Import roblox/assets/spaceman_robot.glb with File > Import 3D. Bots use plain avatars.")
 		return false
 	end
-	local old = StarterPlayer:FindFirstChild("StarterCharacter")
-	if old then
-		old:Destroy()
-	end
-	local char = Spaceman.build(import)
-	char.Parent = StarterPlayer
+	robot = Spaceman.build(import)
 	if import:IsDescendantOf(workspace) then
-		import.Parent = game:GetService("ServerStorage") -- keep the source, out of the arena
+		import.Parent = ServerStorage -- keep the source, out of the arena
 	end
 	return true
+end
+
+-- A new robot, or nil if spaceman_robot wasn't imported.
+function Spaceman.new(): Model?
+	return if robot then robot:Clone() else nil
 end
 
 -- Paints a spawned character: the team-coloured trim.
@@ -770,7 +1537,7 @@ return Spaceman
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="13">
         <Properties>
           <string name="Name">Tuning</string>
           <string name="Source"><![CDATA[-- Shockline tuning for the Roblox test, copied from src/config.js in the browser game.
@@ -847,17 +1614,311 @@ return T
 ]]></string>
         </Properties>
       </Item>
+      <Item class="Folder" referent="14">
+        <Properties>
+          <string name="Name">Weapons</string>
+        </Properties>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
+            <string name="Name">GunRig</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
+-- Metres in each gun's own space: grip at the origin, -Z out of the barrel, +X right, +Y up.
+-- layout: how far to the side the gun sits in shockline_guns.glb. view: the grip's place from the eye in first person.
+-- pieces: centre of each imported mesh. points: Muzzle, Sight, SupportHand, MagWell, EjectPort.
+return {
+	guns = {
+		carbine = {
+			layout = 0.0,
+			view = {0.22, -0.22, -0.48},
+			points = {
+				EjectPort = {0.04, 0.05, -0.03},
+				MagWell = {0.0, -0.08, -0.17},
+				Muzzle = {0.0, 0.03, -0.63},
+				Sight = {0.0, 0.196, -0.005},
+				SupportHand = {0.0, -0.06, -0.4},
+			},
+			pieces = {
+				{ name = "carbine__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.04, -0.035} },
+				{ name = "carbine__Body__GunChrome", piece = "Body", mat = "GunChrome", center = {0.0, 0.0829, -0.2958} },
+				{ name = "carbine__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, 0.0277, -0.1688} },
+				{ name = "carbine__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.058, -0.1925} },
+				{ name = "carbine__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.0812, -0.0862} },
+				{ name = "carbine__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0344, -0.0827, -0.34} },
+				{ name = "carbine__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.1838, -0.2642, -0.1489} },
+				{ name = "carbine__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.0564, -0.3989} },
+				{ name = "carbine__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0546, -0.1125, -0.3083} },
+				{ name = "carbine__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.0674, 0.097} },
+				{ name = "carbine__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.2019, 0.3488} },
+				{ name = "carbine__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0602, 0.0118} },
+				{ name = "carbine__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.0874, 0.14} },
+				{ name = "carbine__Mag__GunDark", piece = "Mag", mat = "GunDark", center = {0.0, -0.1094, -0.176} },
+				{ name = "carbine__Mag__GunOrange", piece = "Mag", mat = "GunOrange", center = {0.0, -0.1927, -0.1928} },
+				{ name = "carbine__Mag__GunScreen", piece = "Mag", mat = "GunScreen", center = {0.0, -0.129, -0.1799} },
+			},
+		},
+		pistol = {
+			layout = 0.7,
+			view = {0.22, -0.22, -0.48},
+			points = {
+				EjectPort = {0.03, 0.06, -0.05},
+				MagWell = {0.0, -0.03, -0.12},
+				Muzzle = {0.0, 0.048, -0.23},
+				Sight = {0.0, 0.1, -0.05},
+				SupportHand = {0.0, -0.04, 0.01},
+			},
+			pieces = {
+				{ name = "pistol__Body__GunBore", piece = "Body", mat = "GunBore", center = {0.0, 0.0475, -0.226} },
+				{ name = "pistol__Body__GunChrome", piece = "Body", mat = "GunChrome", center = {0.0, 0.0253, -0.1258} },
+				{ name = "pistol__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, 0.0011, -0.0631} },
+				{ name = "pistol__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.09, -0.05} },
+				{ name = "pistol__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0617, -0.0661, 0.1084} },
+				{ name = "pistol__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.225, -0.2352, 0.3034} },
+				{ name = "pistol__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0053, -0.0665, 0.0223} },
+				{ name = "pistol__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0838, -0.0911, 0.1429} },
+				{ name = "pistol__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.038, 0.0846} },
+				{ name = "pistol__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.1804, 0.3397} },
+				{ name = "pistol__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0467, 0.006} },
+				{ name = "pistol__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.058, 0.1275} },
+				{ name = "pistol__RingMag__GunDark", piece = "RingMag", mat = "GunDark", center = {0.0, -0.03, -0.12} },
+				{ name = "pistol__RingMag__GunScreen", piece = "RingMag", mat = "GunScreen", center = {0.0145, -0.03, -0.12} },
+				{ name = "pistol__Slide__GunCeramic", piece = "Slide", mat = "GunCeramic", center = {0.0, 0.05, -0.07} },
+				{ name = "pistol__Slide__GunDark", piece = "Slide", mat = "GunDark", center = {0.0, 0.05, 0.012} },
+				{ name = "pistol__Slide__GunOrange", piece = "Slide", mat = "GunOrange", center = {0.0, 0.07, -0.03} },
+			},
+		},
+	},
+	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.
+	paints = {
+		GunDark = { color = {43, 40, 51}, neon = false, metal = false },
+		GunOrange = { color = {232, 116, 42}, neon = false, metal = false },
+		GunScreen = { color = {63, 246, 255}, neon = true, metal = false },
+		GunCeramic = { color = {238, 227, 204}, neon = false, metal = false },
+		GunChrome = { color = {208, 216, 224}, neon = false, metal = true },
+		Suit = { color = {42, 39, 49}, neon = false, metal = false },
+		Shell = { color = {238, 227, 204}, neon = false, metal = false },
+		Rib = { color = {28, 26, 34}, neon = false, metal = false },
+		Team = { color = {47, 127, 214}, neon = false, metal = false },
+		GunBore = { color = {5, 5, 5}, neon = false, metal = false },
+	},
+	team = "Team", -- the material that takes the player's colour
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="16">
+          <Properties>
+            <string name="Name">Guns</string>
+            <string name="Source"><![CDATA[-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.carbine and .pistol.
+-- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns").
+-- World.luau calls Guns.install() at server start; the client's ViewModel.luau shows the result.
+--
+-- Each finished model has its pivot at the grip and points down -Z:
+--   * PrimaryPart "Grip": a tiny invisible part that every piece is welded to.
+--   * Attachments on Grip: Muzzle, Sight, SupportHand, MagWell, EjectPort.
+--   * Pieces named "<piece>__<material>" with attributes Piece and Mat. The first-person hands are HandR and HandL.
+--   * Attribute View: where the grip sits from the camera in first person.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local T = require(script.Parent.Parent.Tuning)
+local RIG = require(script.Parent.GunRig)
+local S = T.S
+
+local Guns = {}
+
+local function v3(t): Vector3
+	return Vector3.new(t[1], t[2], t[3]) * S
+end
+
+function Guns.findImport(): Instance?
+	for _, place in { workspace :: Instance, ServerStorage } do
+		for _, d in place:GetDescendants() do
+			if d:IsA("Model") and string.lower(d.Name) == "shockline_guns" then
+				return d
+			end
+		end
+	end
+	return nil
+end
+
+export type Match = { part: BasePart, want: Vector3 }
+
+-- The importer picks its own scale and may turn the model about the vertical axis. Compares where the pieces are with
+-- where they belong, and returns the scale and quarter turn that undo it, and how far off the pieces still are.
+-- Characters/Armor.luau uses it too.
+function Guns.solveImport(matches: { Match }): (number, CFrame, number)
+	local midHave, midWant = Vector3.zero, Vector3.zero
+	for _, m in matches do
+		midHave += m.part.CFrame.Position / #matches
+		midWant += m.want / #matches
+	end
+	local spreadHave, spreadWant = 0, 0
+	for _, m in matches do
+		spreadHave += (m.part.CFrame.Position - midHave).Magnitude
+		spreadWant += (m.want - midWant).Magnitude
+	end
+	local scale = spreadWant / math.max(spreadHave, 1e-6)
+	local best, bestErr = CFrame.identity, math.huge
+	for quarter = 0, 3 do
+		local turn = CFrame.Angles(0, quarter * math.pi / 2, 0)
+		local err = 0
+		for _, m in matches do
+			err += (turn * ((m.part.CFrame.Position - midHave) * scale) - (m.want - midWant)).Magnitude / #matches
+		end
+		if err < bestErr then
+			best, bestErr = turn, err
+		end
+	end
+	return scale, best, bestErr
+end
+
+local function paint(p: BasePart, mat: string)
+	local c = RIG.paints[mat]
+	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
+	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+end
+
+-- Builds every gun from the import. Returns nil if a piece is missing or doesn't line up.
+function Guns.build(import: Instance): { [string]: Model }?
+	local byName: { [string]: BasePart } = {}
+	for _, d in import:GetDescendants() do
+		if d:IsA("BasePart") then
+			byName[d.Name] = d
+		end
+	end
+	local matches: { Match } = {}
+	for id, g in RIG.guns do
+		for _, pc in g.pieces do
+			local part = byName[pc.name]
+			if not part then
+				warn(`[Shockline] shockline_guns has no piece "{pc.name}" ({id}). Import roblox/assets/shockline_guns.glb again.`)
+				return nil
+			end
+			table.insert(matches, { part = part, want = v3(pc.center) + Vector3.new(g.layout * S, 0, 0) })
+		end
+	end
+	local scale, turn, err = Guns.solveImport(matches)
+	if err > 0.01 * S then
+		warn(`[Shockline] shockline_guns doesn't match GunRig.luau (off by {err / S} m). Run export_guns.py and import again.`)
+		return nil
+	end
+
+	local out = {}
+	for id, g in RIG.guns do
+		local model = Instance.new("Model")
+		model.Name = id
+		local grip = Instance.new("Part")
+		grip.Name = "Grip"
+		grip.Size = Vector3.new(0.05, 0.05, 0.05)
+		grip.CFrame = CFrame.identity
+		grip.Transparency = 1
+		grip.CanCollide = false
+		grip.CanQuery = false
+		grip.CanTouch = false
+		grip.Massless = true
+		grip.Parent = model
+		model.PrimaryPart = grip
+		model:SetAttribute("View", v3(g.view))
+		for name, at in g.points do
+			local a = Instance.new("Attachment")
+			a.Name = name
+			a.CFrame = CFrame.new(v3(at))
+			a.Parent = grip
+		end
+		for _, pc in g.pieces do
+			local src = byName[pc.name]
+			local p = src:Clone()
+			p:ClearAllChildren() -- drops any SurfaceAppearance or weld the importer added
+			p.Name = `{pc.piece}__{pc.mat}`
+			p.Size = src.Size * scale
+			p.CFrame = CFrame.new(v3(pc.center)) * turn * src.CFrame.Rotation
+			p.Anchored = false
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = false
+			paint(p, pc.mat)
+			p:SetAttribute("Piece", pc.piece)
+			p:SetAttribute("Mat", pc.mat)
+			p.Parent = model
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = grip
+			w.Part1 = p
+			w.Parent = p
+		end
+		out[id] = model
+	end
+	return out
+end
+
+-- Builds the guns into ReplicatedStorage.ShocklineModels and moves the import out of the arena. Call once on the server.
+function Guns.install(): boolean
+	local import = Guns.findImport()
+	if not import then
+		warn("[Shockline] No \"shockline_guns\" model found. Import roblox/assets/shockline_guns.glb with File > Import 3D. Block guns are used instead.")
+		return false
+	end
+	local built = Guns.build(import)
+	if not built then
+		return false
+	end
+	local folder = ReplicatedStorage:FindFirstChild("ShocklineModels")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "ShocklineModels"
+		folder.Parent = ReplicatedStorage
+	end
+	for id, model in built do
+		local old = folder:FindFirstChild(id)
+		if old then
+			old:Destroy()
+		end
+		model.Parent = folder
+	end
+	if import:IsDescendantOf(workspace) then
+		import.Parent = ServerStorage
+	end
+	return true
+end
+
+-- The sleeve bands take the player's colour.
+function Guns.paintTeam(model: Model, color: Color3)
+	for _, d in model:GetChildren() do
+		if d:GetAttribute("Mat") == RIG.team then
+			(d :: BasePart).Color = color
+		end
+	end
+end
+
+-- A copy without the first-person hands, for a gun carried by a character or lying on a pad.
+function Guns.withoutHands(model: Model): Model
+	local copy = model:Clone()
+	for _, d in copy:GetChildren() do
+		local piece = d:GetAttribute("Piece")
+		if piece == "HandR" or piece == "HandL" then
+			d:Destroy()
+		end
+	end
+	return copy
+end
+
+return Guns
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="10">
+  <Item class="ServerScriptService" referent="17">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="11">
+    <Item class="Folder" referent="18">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -872,6 +1933,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
 local S = T.S
 
 local Bots = {}
@@ -1121,12 +2183,9 @@ local function shoot(u, m, eye: Vector3)
 	local ang = rng:NextNumber() * math.pi * 2
 	local r = math.sqrt(rng:NextNumber()) * spread
 	local dir = (CFrame.fromEulerAnglesYXZ(m.pitch, m.yaw, 0) * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { u.Character }
-	local res = workspace:Raycast(eye, dir * def.range, params)
+	local res = workspace:Raycast(eye, dir * def.range, Hitbox.shotParams(u.Character))
 	local hitPos = if res then res.Position else eye + dir * def.range
-	ctx.shotFx(eye + dir * 2, hitPos, def.id)
+	ctx.shotFx(u, eye + dir * 2, hitPos, def.id)
 	if res then
 		local victim = ctx.unitFromPart(res.Instance)
 		if victim and ctx.isFoe(u, victim) then
@@ -1269,7 +2328,8 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	end
 	local tst = ctx.state[t]
 	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
-	aim += Vector3.new(0, if m.aimHead and tst and tst.shield <= 0 then 1.1 * S else 0.35 * S, 0)
+	local feet = Hitbox.rootHeight(t.Character) -- positions are the root part's, and its height varies between avatars
+	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.HEAD else Hitbox.CHEST) - feet, 0)
 	local off = aim - eye
 	local hd = Vector2.new(off.X, off.Z).Magnitude
 	local dist = off.Magnitude
@@ -1361,7 +2421,10 @@ local function step(u, m, dt: number)
 	else
 		roam(u, m, hum, root, dt)
 	end
-	-- face the aim direction (the body turns with the yaw; the head pitch is not shown)
+	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
+	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
+		char:SetAttribute("Pitch", m.pitch)
+	end
 	root.CFrame = CFrame.new(root.Position) * CFrame.fromEulerAnglesYXZ(0, m.yaw, 0)
 	playAnim(m, hum)
 end
@@ -1387,7 +2450,7 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -1507,7 +2570,7 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
@@ -1524,7 +2587,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="15">
+      <Item class="Script" referent="22">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -1566,8 +2629,8 @@ Bots.init({
 	reload = Weapons.reload,
 	melee = Weapons.melee,
 	damage = Combat.damage,
-	shotFx = function(from: Vector3, to: Vector3, id: string)
-		Remotes.ShotFx:FireAllClients(nil, from, to, id)
+	shotFx = function(u, from: Vector3, to: Vector3, id: string)
+		Remotes.ShotFx:FireAllClients(u.Character, from, to, id)
 	end,
 })
 Pickups.start()
@@ -1619,7 +2682,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow: the score, the clock, winning, and starting the next match.
@@ -1715,7 +2778,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up on the map. Health packs for now: the only way to get health back.
@@ -1777,7 +2840,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -1799,7 +2862,9 @@ local Remotes = {
 	Reload = remote("Reload"), -- client -> server
 	Swap = remote("Swap"), -- client -> server: weapon slot
 	Melee = remote("Melee"), -- client -> server
-	ShotFx = remote("ShotFx", true), -- server -> everyone: tracer from a muzzle
+	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
+	Act = remote("Act"), -- server -> everyone: a character started a "reload" or "melee"
+	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }
 folder.Parent = Shared
@@ -1808,16 +2873,18 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterPlayer = game:GetService("StarterPlayer")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Armor = require(Shared.Characters.Armor)
+local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
@@ -1857,15 +2924,24 @@ local function pickSpawn(u): Vector3
 end
 
 local function makeBotCharacter(u): Model?
-	local sc = StarterPlayer:FindFirstChild("StarterCharacter")
-	local char: Model
-	if sc then
-		char = sc:Clone()
-	else
-		char = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
-	end
+	local char = Spaceman.new()
+		or Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
 	char.Name = u.DisplayName
 	return char
+end
+
+-- Colours, armor, hitbox. Bots are Mk2 robots; players wear armor over their own avatar.
+function Spawns.paint(u, char: Model)
+	local ti = Units.teamIndex(u)
+	local color = if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1]
+	if char:FindFirstChild("Skin") then
+		Spaceman.paint(char, color)
+	else
+		Armor.dress(char, color)
+	end
+	Hitbox.attach(char)
+	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
+	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
 function Spawns.spawn(u)
@@ -1901,8 +2977,9 @@ function Spawns.spawn(u)
 	hum.JumpPower = T.jumpVel
 	hum.MaxHealth = 100
 	hum.Health = 100
-	hum.BreakJointsOnDeath = true -- the robot falls apart when it dies
+	hum.BreakJointsOnDeath = true -- the body falls apart, armor and all
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- walls are not climbable in Shockline
+	Spawns.paint(u, char)
 	local pos = pickSpawn(u)
 	local look = Vector3.new(0, pos.Y, 0) -- face the middle of the map
 	local up = Vector3.new(0, hum.HipHeight + 1.5, 0)
@@ -1915,8 +2992,7 @@ function Spawns.spawn(u)
 	end
 	Units.byChar[char] = u
 	st.alive = true
-	local ti = Units.teamIndex(u)
-	Spaceman.paint(char, if ti then T.Teams[ti].color else T.FfaColors[(u.UserId % #T.FfaColors) + 1])
+	Units.showGun(u)
 	Units.setVitals(u)
 	Units.sendAmmo(u)
 end
@@ -1932,7 +3008,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -1943,6 +3019,7 @@ local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Armor = require(Shared.Characters.Armor)
 local Config = require(script.Parent.Config)
 local Remotes = require(script.Parent.Remotes)
 
@@ -2065,6 +3142,15 @@ function Units.setVitals(u)
 	if st and char then
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
+		Armor.showShield(char, st.shield / T.maxShield)
+	end
+end
+
+-- Tells clients which gun to draw in the unit's hands (client HeldGuns.luau).
+function Units.showGun(u)
+	local st = state[u]
+	if st and u.Character then
+		u.Character:SetAttribute("Gun", T.Loadout[st.slot])
 	end
 end
 
@@ -2104,7 +3190,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, and checking the hits that clients report.
@@ -2175,6 +3261,7 @@ function Weapons.reload(u)
 	end
 	w.reloadDone = os.clock() + def.reload
 	w.burstLeft = 0
+	Remotes.Act:FireAllClients(u.Character, "reload", def.reload)
 	task.delay(def.reload, function()
 		local take = math.min(def.mag - w.mag, w.reserve)
 		w.mag += take
@@ -2190,6 +3277,7 @@ function Weapons.melee(u)
 		return
 	end
 	st.nextMelee = os.clock() + T.meleeCooldown
+	Remotes.Act:FireAllClients(c, "melee")
 	local me = c:GetPivot()
 	local best, bestD = nil, T.meleeRange + 1.5
 	for other, os2 in state do
@@ -2221,7 +3309,7 @@ local function onFire(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePar
 	if not def then
 		return
 	end
-	Remotes.ShotFx:FireAllClients(p, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
+	Remotes.ShotFx:FireAllClients(p.Character, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir.Unit * def.range, def.id)
 	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
 		return
 	end
@@ -2249,6 +3337,14 @@ local function onSwap(p: Player, slot: number)
 		st.slot = slot
 		st.weapons[T.Loadout[slot]].burstLeft = 0
 		Units.sendAmmo(p)
+		Units.showGun(p)
+	end
+end
+
+local function onLook(p: Player, pitch: number)
+	local st = state[p]
+	if st and st.alive and p.Character and typeof(pitch) == "number" and pitch == pitch then
+		p.Character:SetAttribute("Pitch", math.clamp(pitch, -1.5, 1.5))
 	end
 end
 
@@ -2258,13 +3354,14 @@ function Weapons.start()
 	Remotes.Reload.OnServerEvent:Connect(Weapons.reload)
 	Remotes.Swap.OnServerEvent:Connect(onSwap)
 	Remotes.Melee.OnServerEvent:Connect(Weapons.melee)
+	Remotes.Look.OnServerEvent:Connect(onLook)
 end
 
 return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds it.
@@ -2276,6 +3373,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local MapBuilder = require(Shared.MapBuilder)
 local Spaceman = require(Shared.Spaceman)
+local Guns = require(Shared.Weapons.Guns)
+local Armor = require(Shared.Characters.Armor)
 local MAP = require(Shared.Maps.Confetti)
 
 local World = {}
@@ -2283,7 +3382,9 @@ local World = {}
 World.map = MAP
 World.root = MapBuilder.build(MAP)
 
-Spaceman.install() -- everyone plays as the Mk2 robot (if spaceman_robot was imported)
+Armor.install() -- what players wear over their own avatar (if shockline_armor was imported)
+Spaceman.install() -- bots are Mk2 robots (if spaceman_robot was imported)
+Guns.install() -- the real guns for ViewModel to show (if shockline_guns was imported)
 StarterPlayer.CharacterWalkSpeed = T.walkSpeed
 StarterPlayer.CharacterUseJumpPower = true
 StarterPlayer.CharacterJumpPower = T.jumpVel
@@ -2298,15 +3399,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="23">
+  <Item class="StarterPlayer" referent="30">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="24">
+    <Item class="StarterCharacterScripts" referent="31">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="25">
+      <Item class="Script" referent="32">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -2316,15 +3417,325 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="26">
+    <Item class="StarterPlayerScripts" referent="33">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="27">
+      <Item class="Folder" referent="34">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="35">
+          <Properties>
+            <string name="Name">GunAnim</string>
+            <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload or melee. Only shapes and timing: ViewModel.luau plays them.
+-- A track is a list of keys: { time 0..1, right, up, back (metres), pitch, yaw, roll (degrees) }, offsets from rest.
+-- Positive pitch lifts the muzzle, positive yaw swings it left, positive roll tips the top of the gun left.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local S = T.S
+
+export type Key = { number }
+export type Pose = { [string]: CFrame } -- "Gun" moves everything; HandL, Mag, RingMag and Slide move on the gun
+
+local GunAnim = {}
+
+GunAnim.meleeTime = 0.5
+
+-- Reloads stretch to the weapon's reload time, so the magazine is home just before the gun can fire again.
+local RELOAD: { [string]: { [string]: { Key } } } = {
+	carbine = {
+		-- tip the gun over to show the magazine, jolt as the new one seats, settle
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.14, -0.07, 0.06, -0.06, 16, 10, -32 }, { 0.24, -0.07, 0.05, -0.06, 14, 10, -34 },
+			{ 0.29, -0.07, 0.07, -0.05, 18, 10, -32 }, { 0.62, -0.08, 0.06, -0.06, 17, 12, -34 },
+			{ 0.67, -0.08, 0.10, -0.05, 22, 12, -30 }, { 0.75, -0.06, 0.05, -0.05, 14, 8, -24 }, { 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		-- foregrip to magazine, down with the empty one, up with a full one, back to the foregrip
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.18, 0, -0.115, 0.215, 0, 0, 0 }, { 0.24, 0, -0.115, 0.215, 0, 0, 0 },
+			{ 0.40, -0.10, -0.55, 0.32, -20, 0, 0 }, { 0.46, -0.10, -0.55, 0.32, -20, 0, 0 },
+			{ 0.60, 0, -0.165, 0.225, 0, 0, 0 }, { 0.67, 0, -0.115, 0.215, 0, 0, 0 }, { 0.73, 0, -0.115, 0.215, 0, 0, 0 },
+			{ 0.88, 0, 0, 0, 0, 0, 0 },
+		},
+		Mag = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.24, 0, 0, 0, 0, 0, 0 }, { 0.40, -0.10, -0.435, 0.105, -20, 0, 0 },
+			{ 0.46, -0.10, -0.435, 0.105, -20, 0, 0 }, { 0.60, 0, -0.05, 0.01, 0, 0, 0 }, { 0.67, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	pistol = {
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.14, -0.08, 0.07, -0.04, 18, 14, -26 }, { 0.22, -0.08, 0.06, -0.04, 15, 14, -28 },
+			{ 0.27, -0.08, 0.08, -0.04, 20, 14, -26 }, { 0.50, -0.08, 0.07, -0.04, 18, 14, -26 },
+			{ 0.55, -0.08, 0.11, -0.04, 24, 14, -22 }, { 0.68, -0.09, 0.05, -0.06, 6, 16, 8 },
+			{ 0.76, -0.09, 0.05, -0.02, 10, 16, 8 }, { 0.80, -0.09, 0.05, -0.08, 3, 14, 6 }, { 0.96, 0, 0, 0, 0, 0, 0 },
+		},
+		-- off the grip to the ring magazine, swap it, then rack the slide
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.16, -0.01, -0.02, -0.12, 0, 0, 0 }, { 0.22, -0.01, -0.02, -0.12, 0, 0, 0 },
+			{ 0.34, -0.10, -0.42, 0.02, -20, 0, 0 }, { 0.38, -0.10, -0.42, 0.02, -20, 0, 0 },
+			{ 0.50, -0.01, -0.07, -0.12, 0, 0, 0 }, { 0.55, -0.01, -0.02, -0.12, 0, 0, 0 }, { 0.59, -0.01, -0.02, -0.12, 0, 0, 0 },
+			{ 0.69, -0.01, 0.125, -0.03, 0, 0, 0 }, { 0.76, -0.01, 0.125, 0.025, 0, 0, 0 }, { 0.82, -0.05, 0.10, 0.05, 0, 0, 0 },
+			{ 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		RingMag = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.22, 0, 0, 0, 0, 0, 0 }, { 0.34, -0.09, -0.40, 0.14, -20, 0, 0 },
+			{ 0.38, -0.09, -0.40, 0.14, -20, 0, 0 }, { 0.50, 0, -0.05, 0, 0, 0, 0 }, { 0.55, 0, 0, 0, 0, 0, 0 },
+		},
+		Slide = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.69, 0, 0, 0, 0, 0, 0 }, { 0.76, 0, 0, 0.055, 0, 0, 0 }, { 0.78, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+}
+
+-- The hit lands on the server as you press, so both strikes connect early and spend their time coming back.
+local MELEE: { [string]: { [string]: { Key } } } = {
+	carbine = { -- swing the whole gun across and into them
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.10, 0.05, 0.05, 0.06, 12, -22, -14 }, { 0.30, -0.26, 0.12, -0.10, 4, 58, 26 },
+			{ 0.42, -0.30, 0.10, -0.12, 0, 64, 28 }, { 0.70, -0.10, -0.06, -0.04, -6, 24, 10 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	pistol = { -- one-handed whip with the grip
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.10, 0.05, 0.10, 0.08, 38, -18, -12 }, { 0.30, -0.22, 0.15, -0.14, 14, 40, 38 },
+			{ 0.42, -0.26, 0.10, -0.16, 2, 46, 42 }, { 0.70, -0.10, -0.07, -0.06, -8, 18, 14 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.20, -0.10, -0.55, 0.15, 0, 0, 0 }, { 0.70, -0.10, -0.55, 0.15, 0, 0, 0 }, { 1, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+}
+
+local function sample(track: { Key }, t: number): CFrame
+	local a, b = track[1], track[#track]
+	for i = 2, #track do
+		if t < track[i][1] then
+			a, b = track[i - 1], track[i]
+			break
+		end
+		a = track[i]
+	end
+	local span = b[1] - a[1]
+	local k = if span > 0 then math.clamp((t - a[1]) / span, 0, 1) else 1
+	k = k * k * (3 - 2 * k)
+	local v = {}
+	for i = 2, 7 do
+		v[i] = a[i] + (b[i] - a[i]) * k
+	end
+	return CFrame.new(v[2] * S, v[3] * S, v[4] * S) * CFrame.Angles(math.rad(v[5]), math.rad(v[6]), math.rad(v[7]))
+end
+
+local function poseOf(tracks: { [string]: { Key } }, t: number): Pose
+	local pose: Pose = {}
+	for name, track in tracks do
+		pose[name] = sample(track, t)
+	end
+	return pose
+end
+
+-- t runs from 0 to 1 over the whole move. Unknown guns use the Carbine's.
+function GunAnim.reload(id: string, t: number): Pose
+	return poseOf(RELOAD[id] or RELOAD.carbine, t)
+end
+
+function GunAnim.melee(id: string, t: number): Pose
+	return poseOf(MELEE[id] or MELEE.carbine, t)
+end
+
+return GunAnim
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="36">
+          <Properties>
+            <string name="Name">HeldGuns</string>
+            <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
+-- and their shots start at its barrel. Everything here is drawn on this client only. The server says what to show:
+--   attributes on the character   Gun (weapon id), Pitch (how far up they look), Color
+--   Remotes.Act                   someone started a reload or a melee strike
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local GunPose = require(Shared.Characters.GunPose)
+local Guns = require(Shared.Weapons.Guns)
+local S = T.S
+
+local HeldGuns = {}
+
+local MELEE_TIME = 0.45
+local MAG = { Mag = true, RingMag = true }
+local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
+local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
+
+type Held = {
+	id: string?,
+	rig: any,
+	gun: Model?,
+	muzzle: Attachment?,
+	support: Vector3?,
+	magWell: Vector3?,
+	mags: { BasePart },
+	pitch: number,
+	kick: number,
+	act: string?,
+	actStart: number,
+	actTime: number,
+}
+local held: { [Model]: Held } = {}
+
+-- A plain gun for when the real ones weren't imported.
+local function blockGun(id: string): Model
+	local m = Instance.new("Model")
+	local p = Instance.new("Part")
+	p.Name = "Grip"
+	local len = if id == "carbine" then 0.6 else 0.24
+	p.Size = Vector3.new(0.05, 0.11, len) * S
+	p.Color = Color3.fromRGB(235, 232, 225)
+	p.Material = Enum.Material.SmoothPlastic
+	p.CanCollide, p.CanQuery, p.CanTouch, p.Massless = false, false, false, true
+	p.Parent = m
+	local a = Instance.new("Attachment")
+	a.Name = "Muzzle"
+	a.CFrame = CFrame.new(0, 0, -len * S / 2)
+	a.Parent = p
+	m.PrimaryPart = p
+	return m
+end
+
+local function pointOn(grip: Instance, name: string): Vector3?
+	local a = grip:FindFirstChild(name)
+	return if a then (a :: Attachment).CFrame.Position else nil
+end
+
+local function drop(h: Held)
+	if h.gun then
+		h.gun:Destroy()
+	end
+	h.gun, h.muzzle, h.id, h.act = nil, nil, nil, nil
+	h.mags = {}
+end
+
+local function take(char: Model, h: Held, id: string)
+	drop(h)
+	local hand = char:FindFirstChild("RightHand") :: BasePart?
+	if not hand then
+		return
+	end
+	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
+	local src = models and models:FindFirstChild(id)
+	local gun = if src then Guns.withoutHands(src :: Model) else blockGun(id)
+	gun.Name = "HeldGun"
+	gun:ScaleTo(GUN_SCALE)
+	local grip = gun.PrimaryPart :: BasePart
+	for _, d in gun:GetChildren() do
+		if MAG[d:GetAttribute("Piece")] then
+			table.insert(h.mags, d :: BasePart)
+		end
+	end
+	local at = GunPose.gunInHand(h.rig)
+	gun:PivotTo(hand.CFrame * at)
+	local w = Instance.new("Weld")
+	w.Part0, w.Part1 = hand, grip
+	w.C0 = at
+	w.Parent = grip
+	gun.Parent = char
+	h.id, h.gun = id, gun
+	h.muzzle = grip:FindFirstChild("Muzzle") :: Attachment?
+	h.magWell = pointOn(grip, "MagWell")
+	-- hold a long gun nearer the middle than in first person: most avatars' arms are too short for the foregrip
+	local support = pointOn(grip, "SupportHand")
+	h.support = if support and support.Z < -0.27 * S then Vector3.new(support.X, support.Y, -0.27 * S) else support
+end
+
+local function showMag(h: Held, on: boolean)
+	for _, p in h.mags do
+		p.Transparency = if on then 0 else 1
+	end
+end
+
+-- Every frame, after Roblox's own animations (RunService.PreSimulation).
+function HeldGuns.step(dt: number, now: number)
+	local mine = Players.LocalPlayer.Character
+	local eye = workspace.CurrentCamera.CFrame.Position
+	for char, h in held do
+		if not char:IsDescendantOf(workspace) then
+			drop(h)
+			held[char] = nil
+		end
+	end
+	for _, d in CollectionService:GetTagged("ShocklineUnit") do
+		local char = d :: Model
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if char == mine or not hum or not root or not char:IsDescendantOf(workspace) then
+			continue
+		end
+		local h = held[char]
+		if hum.Health <= 0 then
+			if h then
+				drop(h)
+			end
+			continue
+		end
+		if not h then
+			local rig = GunPose.rig(char)
+			if not rig then
+				continue -- still loading
+			end
+			h = { rig = rig, mags = {}, pitch = 0, kick = 0, actStart = 0, actTime = 1 } :: any
+			held[char] = h
+		end
+		local id = char:GetAttribute("Gun")
+		if id and id ~= h.id then
+			take(char, h, id)
+		end
+		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
+			continue
+		end
+		-- Pitch arrives about ten times a second, so glide between values
+		h.pitch += ((char:GetAttribute("Pitch") or 0) - h.pitch) * math.min(1, dt * 15)
+		h.kick = math.max(0, h.kick - dt * 8)
+		local t = if h.act then (now - h.actStart) / h.actTime else 1
+		if t >= 1 then
+			h.act = nil
+		end
+		local reload = if h.act == "reload" then t else nil
+		showMag(h, not (reload and reload > 0.15 and reload < 0.65))
+		GunPose.apply(h.rig, {
+			pitch = h.pitch, kick = h.kick, reload = reload, melee = if h.act == "melee" then t else nil,
+			support = h.support, magWell = h.magWell,
+		})
+	end
+end
+
+-- Someone started a reload or a melee strike.
+function HeldGuns.act(char: Model?, what: string, seconds: number?)
+	local h = char and held[char]
+	if h then
+		h.act, h.actStart, h.actTime = what, os.clock(), seconds or MELEE_TIME
+	end
+end
+
+-- Someone fired: returns where their barrel ends, or nil if we can't see their gun.
+function HeldGuns.fire(char: Model?): Vector3?
+	local h = char and held[char]
+	if not h or not h.muzzle then
+		return nil
+	end
+	h.kick = 1
+	return ((h.muzzle.Parent :: BasePart).CFrame * h.muzzle.CFrame).Position
+end
+
+return HeldGuns
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="37">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -2480,7 +3891,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="38">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse and controller buttons into actions. What the actions do lives in Weapons and Movement.
@@ -2559,7 +3970,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="30">
+        <Item class="LocalScript" referent="39">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -2567,6 +3978,8 @@ return Input
 --   Weapons    ammo, firing, reload, swap, melee, zoom
 --   Movement   crouch and jump pads
 --   ViewModel  the gun in your hands
+--   GunAnim    its reload and melee moves
+--   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
 --   Tracers    shot lines
 --   Hud        everything drawn on screen
 local Players = game:GetService("Players")
@@ -2576,6 +3989,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
+local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
@@ -2605,6 +4019,23 @@ RunService.RenderStepped:Connect(function(dt)
 	Input.step()
 end)
 
+RunService.PreSimulation:Connect(function(dt)
+	HeldGuns.step(dt, os.clock())
+end)
+
+-- Tell the others how far up or down we look, ten times a second when it changes.
+task.spawn(function()
+	local sent = 0
+	while true do
+		task.wait(0.1)
+		local pitch = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -1, 1))
+		if math.abs(pitch - sent) > 0.02 then
+			sent = pitch
+			Remotes.Look:FireServer(pitch)
+		end
+	end
+end)
+
 -- ---------------------------------------------------------------- messages from the server
 Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
 	if kind == "ammo" then
@@ -2620,12 +4051,14 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c)
 	end
 end)
 
-Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Player, from: Vector3, to: Vector3, id: string)
-	if shooter ~= player then
+Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: Vector3, id: string)
+	if shooter == nil or shooter ~= player.Character then
 		local d = T.Weapons[id]
-		Tracers.show(from, to, if d then d.tracer else Color3.new(1, 1, 1))
+		Tracers.show(HeldGuns.fire(shooter) or from, to, if d then d.tracer else Color3.new(1, 1, 1))
 	end
 end)
+
+Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
 
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
@@ -2642,7 +4075,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="40">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch and jump pads.
@@ -2659,7 +4092,9 @@ function Movement.setCrouch(on: boolean)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.CameraOffset = if on then Vector3.new(0, -T.crouchDrop, 0) else Vector3.zero
+		-- EyeLift puts everyone's eyes at the same height, whatever their avatar's shape (Characters/Armor.luau)
+		local lift = (char :: Model):GetAttribute("EyeLift") or 0
+		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
 		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
 	end
 end
@@ -2721,7 +4156,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="32">
+        <Item class="ModuleScript" referent="41">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
@@ -2756,22 +4191,42 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="33">
+        <Item class="ModuleScript" referent="42">
           <Properties>
             <string name="Name">ViewModel</string>
-            <string name="Source"><![CDATA[-- The gun you see in your hands. A placeholder block gun, or an imported one (ReplicatedStorage.ShocklineModels.<id>).
+            <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
+-- shared/Weapons/Guns.luau), or a plain block gun if the guns weren't imported.
 -- Recoil only moves this model, never your aim (a standing Shockline rule).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Guns = require(Shared.Weapons.Guns)
+local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
 
+-- The block gun is placed by its middle and the real guns by their grip (their View attribute).
+local BLOCK_VIEW = Vector3.new(0.26, -0.27, -0.8) * S
+local BLOCK_MUZZLE = Vector3.new(0, 0.05, -0.3) * S
+
+local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local ViewModel = {}
 
 local gun: Model? = nil
+local gunId = ""
+local parts: { BasePart } = {} -- every part of the gun, where it rests on the gun, and the piece it belongs to
+local rests: { CFrame } = {}
+local pieces: { string } = {}
+local place = CFrame.new(BLOCK_VIEW) -- the gun from the camera, this frame
 local kick = 0 -- decays every frame
+local raise = 0 -- 1 just after a swap, 0 once the gun is up
+local reloadStart, reloadTime = 0, 0
+local meleeStart = -math.huge
+local shownColor: Color3? = nil -- what the sleeve bands are painted
+local shownHidden: boolean? = nil
 
 local function makeGun(id: string): Model
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
@@ -2814,11 +4269,27 @@ function ViewModel.equip(id: string)
 	if gun then
 		gun:Destroy()
 	end
-	gun = makeGun(id)
+	local new = makeGun(id)
+	gun, gunId = new, id
+	parts, rests, pieces = {}, {}, {}
+	local root = (new.PrimaryPart :: BasePart).CFrame
+	for _, p in new:GetDescendants() do
+		if p:IsA("BasePart") then
+			table.insert(parts, p)
+			table.insert(rests, root:ToObjectSpace(p.CFrame))
+			table.insert(pieces, p:GetAttribute("Piece") or "")
+		end
+	end
+	raise = 1
+	reloadTime = 0
+	shownColor, shownHidden = nil, nil
 end
 
+-- Where shots leave the barrel, in the world.
 function ViewModel.muzzle(): Vector3
-	return (camera.CFrame * CFrame.new(0.26 * S, -0.22 * S, -1.1 * S)).Position
+	local root = gun and gun.PrimaryPart
+	local at = root and root:FindFirstChild("Muzzle")
+	return camera.CFrame * place * (if at and at:IsA("Attachment") then at.Position else BLOCK_MUZZLE)
 end
 
 -- Kick from a shot. Shots in a row add up, to a limit.
@@ -2826,26 +4297,73 @@ function ViewModel.recoil(amount: number)
 	kick = math.min(kick + amount * 0.04, 0.25)
 end
 
-function ViewModel.punch()
-	kick = 0.3
+-- Starts a strike with the gun, unless the last one is still cooling down (as on the server).
+function ViewModel.melee()
+	local now = os.clock()
+	if now - meleeStart >= T.meleeCooldown then
+		meleeStart = now
+	end
 end
 
--- Every frame: sits low right (centred when zoomed), kicks back on each shot, sways a little when walking.
+-- Swaps the magazine by hand for as long as the reload takes. A swap cancels it.
+function ViewModel.reload(seconds: number)
+	reloadStart, reloadTime = os.clock(), seconds
+end
+
+-- Every frame: sits low right, kicks back on each shot, plays reloads and melee, comes up after a swap, sways a little
+-- when walking. Hidden while zoomed, as in the browser game, so it never covers the target.
 function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean, zoomed: boolean)
-	if not gun or not gun.PrimaryPart then
+	if not gun then
 		return
 	end
 	kick = math.max(0, kick - dt * 1.2)
-	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 * S else 0
-	local place = CFrame.new(0.26 * S, -0.27 * S + bob, -0.8 * S + kick * S) * CFrame.Angles(kick * 0.6, 0, 0)
-	if zoomed then
-		place = CFrame.new(0, -0.16 * S, -0.75 * S + kick * S)
-	end
-	gun:PivotTo(camera.CFrame * place)
-	for _, p in gun:GetDescendants() do
-		if p:IsA("BasePart") then
-			p.LocalTransparencyModifier = if alive then 0 else 1
+	raise = math.max(0, raise - dt * 4)
+	local bob = if hum and hum.MoveDirection.Magnitude > 0.1 then math.sin(now * 9) * 0.012 else 0
+	local view = gun:GetAttribute("View") or BLOCK_VIEW
+	place = CFrame.new(view + Vector3.new(0, bob - raise * 0.3, kick) * S) * CFrame.Angles(kick * 0.6, 0, 0)
+
+	local moved: GunAnim.Pose = {} -- how far each piece is from its rest
+	local function play(pose: GunAnim.Pose)
+		for name, cf in pose do
+			if name == "Gun" then
+				place *= cf
+			else
+				moved[name] = cf * (moved[name] or CFrame.identity)
+			end
 		end
+	end
+	local strike = (now - meleeStart) / GunAnim.meleeTime
+	if strike < 1 then
+		play(GunAnim.melee(gunId, strike))
+	end
+	if reloadTime > 0 then
+		local t = (now - reloadStart) / reloadTime
+		if t < 1 then
+			play(GunAnim.reload(gunId, t))
+		else
+			reloadTime = 0
+		end
+	end
+	local root = camera.CFrame * place
+	local to = table.create(#parts)
+	for i, rest in rests do
+		local off = moved[pieces[i]]
+		to[i] = root * (if off then off * rest else rest)
+	end
+	workspace:BulkMoveTo(parts, to, Enum.BulkMoveMode.FireCFrameChanged)
+
+	local hidden = zoomed or not alive
+	if hidden ~= shownHidden then
+		shownHidden = hidden
+		for _, p in parts do
+			p.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+	local char = player.Character
+	local color = char and char:GetAttribute("Color")
+	if color and color ~= shownColor then
+		shownColor = color
+		Guns.paintTeam(gun, color)
 	end
 end
 
@@ -2853,7 +4371,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="34">
+        <Item class="ModuleScript" referent="43">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee and zoom. Input.luau decides when; this decides what happens.
@@ -2863,6 +4381,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
 local Tracers = require(script.Parent.Tracers)
@@ -2918,10 +4437,7 @@ local function shoot()
 	local ang = math.random() * math.pi * 2
 	local r = math.sqrt(math.random()) * d.spread
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { char, camera }
-	local res = workspace:Raycast(cf.Position, dir * d.range, params)
+	local res = workspace:Raycast(cf.Position, dir * d.range, Hitbox.shotParams(char))
 	local hitPos = if res then res.Position else cf.Position + dir * d.range
 	Remotes.Fire:FireServer(cf.Position, dir, res and res.Instance, hitPos)
 	Tracers.show(ViewModel.muzzle(), hitPos, d.tracer)
@@ -2939,6 +4455,8 @@ function Weapons.reload()
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
 	Remotes.Reload:FireServer()
+	Weapons.setZoom(false) -- so you see the reload, as in the browser game
+	ViewModel.reload(d.reload)
 	refreshAmmo()
 	task.delay(d.reload, refreshAmmo)
 end
@@ -2950,12 +4468,14 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	Remotes.Swap:FireServer(slot)
+	Weapons.setZoom(false)
 	equip()
 end
 
 function Weapons.melee()
 	Remotes.Melee:FireServer()
-	ViewModel.punch()
+	Weapons.setZoom(false)
+	ViewModel.melee()
 end
 
 -- Pulls or lets go of the trigger.

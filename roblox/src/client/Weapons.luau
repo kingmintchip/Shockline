@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
 local Tracers = require(script.Parent.Tracers)
@@ -60,10 +61,7 @@ local function shoot()
 	local ang = math.random() * math.pi * 2
 	local r = math.sqrt(math.random()) * d.spread
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { char, camera }
-	local res = workspace:Raycast(cf.Position, dir * d.range, params)
+	local res = workspace:Raycast(cf.Position, dir * d.range, Hitbox.shotParams(char))
 	local hitPos = if res then res.Position else cf.Position + dir * d.range
 	Remotes.Fire:FireServer(cf.Position, dir, res and res.Instance, hitPos)
 	Tracers.show(ViewModel.muzzle(), hitPos, d.tracer)
@@ -81,6 +79,8 @@ function Weapons.reload()
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
 	Remotes.Reload:FireServer()
+	Weapons.setZoom(false) -- so you see the reload, as in the browser game
+	ViewModel.reload(d.reload)
 	refreshAmmo()
 	task.delay(d.reload, refreshAmmo)
 end
@@ -92,12 +92,14 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	Remotes.Swap:FireServer(slot)
+	Weapons.setZoom(false)
 	equip()
 end
 
 function Weapons.melee()
 	Remotes.Melee:FireServer()
-	ViewModel.punch()
+	Weapons.setZoom(false)
+	ViewModel.melee()
 end
 
 -- Pulls or lets go of the trigger.

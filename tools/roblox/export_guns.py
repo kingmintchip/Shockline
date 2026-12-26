@@ -4,9 +4,9 @@ The guns come straight from art/export/godot/weapons/. The Mk2's own glove is on
 hands that hold the guns are built here, in the Mk2's glove, shell and team colours. Writes:
   roblox/assets/shockline_guns.glb       every gun in one file, so Studio needs one import. One node per piece,
                                          named "<gun>__<piece>__<material>", guns side by side
-  roblox/assets/guns/GunRig.luau         where each piece belongs, muzzle and grip points, and every colour
+  roblox/src/shared/Weapons/GunRig.luau         where each piece belongs, muzzle and grip points, and every colour
                                          (Studio's importer drops plain glTF colours)
-roblox/assets/guns/Guns.luau turns the import into ready models from that data.
+roblox/src/shared/Weapons/Guns.luau turns the import into ready models from that data.
 Usage: python3 tools/roblox/export_guns.py
 """
 import json, os, struct
@@ -18,7 +18,7 @@ from export_spaceman import ROOT, TURN, Builder, acc, worlds
 GUNS = os.path.join(ROOT, "art/export/godot/weapons")
 BODY = os.path.join(ROOT, "art/export/godot/spaceman_mk2.glb")
 OUT_GLB = os.path.join(ROOT, "roblox/assets/shockline_guns.glb")
-OUT_RIG = os.path.join(ROOT, "roblox/assets/guns/GunRig.luau")
+OUT_RIG = os.path.join(ROOT, "roblox/src/shared/Weapons/GunRig.luau")
 MAX_TRIS = 20000  # Roblox's cap per mesh
 
 # layout: metres to the side in the GLB, so the guns don't overlap in Studio before Guns.luau sorts them out.
@@ -90,7 +90,7 @@ class Hand:
     def arm(self, wrist, towards):
         R, w = aim(towards), self.R @ np.array(wrist) + self.centre * self.flip
         for mat, size, r, along in (("Rib", (0.076, 0.076, 0.09), 0.034, 0.02), ("Team", (0.104, 0.104, 0.034), 0.014, 0.068),
-                                    ("Shell", (0.112, 0.112, 0.30), 0.04, 0.225)):
+                                    ("Shell", (0.112, 0.112, 0.60), 0.04, 0.375)):  # long, so a melee never shows its end
             self.put(mat, rbox(size, r, 2), R, w + R[:, 2] * along)
 
 
