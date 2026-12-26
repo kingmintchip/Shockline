@@ -75,11 +75,14 @@ placeAmmo()
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
-feed.Position = UDim2.fromOffset(20, 60)
+-- Under the score: Roblox's chat has the top left corner.
+feed.AnchorPoint = Vector2.new(1, 0)
+feed.Position = UDim2.new(1, -24, 0, 66)
 feed.Size = UDim2.fromOffset(420, 200)
 feed.Parent = gui
 local list = Instance.new("UIListLayout")
 list.SortOrder = Enum.SortOrder.LayoutOrder
+list.HorizontalAlignment = Enum.HorizontalAlignment.Right
 list.Parent = feed
 
 -- Crosshair: a small ring with a dot, Shockline cyan.
@@ -137,7 +140,7 @@ local function bannerText(left: number): string
 end
 
 function Hud.feed(killer: string, victim: string, how: string)
-	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
+	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right,
 		Text = if killer ~= "" and killer ~= victim then `{killer}  [{how}]  {victim}` else `{victim} died` })
 	l.LayoutOrder = math.floor(os.clock() * 100)
 	Debris:AddItem(l, 6)
