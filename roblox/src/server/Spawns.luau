@@ -11,14 +11,19 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
+local Newcomers = require(script.Parent.Newcomers)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local S = T.S
 
 local Spawns = {}
 
--- Pick the spawn whose nearest living enemy is farthest away (own team's spawns first in team mode).
-local function pickSpawn(u): Vector3
+local FIRST_FIGHT = 16 * S -- how far from the nearest enemy a newcomer would best land
+
+-- Pick the spawn whose nearest living enemy is farthest away (own team's spawns first in team mode). For someone's very
+-- first life, pick the one nearest a fight instead, but not on top of it. Also returns where to look.
+local function pickSpawn(u): (Vector3, Vector3)
+	local first = Newcomers.isFirstLife(u)
 	local list = {}
 	local ti = Units.teamIndex(u)
 	for _, m in World.root.Markers:GetChildren() do
@@ -29,21 +34,26 @@ local function pickSpawn(u): Vector3
 			end
 		end
 	end
+	local look = Vector3.zero -- the middle of the map
 	local best, bestScore = list[1] or Vector3.new(0, 5, 0), -math.huge
 	for _, pos in list do
-		local nearest = 60 * S
+		local nearest, foe = 60 * S, nil
 		for other, st in Units.state do
 			local c = other.Character
 			if st.alive and c and c.Parent and Units.isFoe(u, other) then
-				nearest = math.min(nearest, (c:GetPivot().Position - pos).Magnitude)
+				local d = (c:GetPivot().Position - pos).Magnitude
+				if d < nearest then
+					nearest, foe = d, c:GetPivot().Position
+				end
 			end
 		end
-		local score = nearest + math.random() * 4 * S
+		local score = if first then -math.abs(nearest - FIRST_FIGHT) else nearest + math.random() * 4 * S
 		if score > bestScore then
 			best, bestScore = pos, score
+			look = if first and foe then foe else Vector3.zero
 		end
 	end
-	return best
+	return best, look
 end
 
 local function makeBotCharacter(u): Model?
@@ -116,6 +126,7 @@ function Spawns.spawn(u)
 	end
 	local char: Model?
 	if Units.isPlayer(u) then
+		u:SetAttribute("Practice", false)
 		u:SetAttribute("InLobby", false)
 		u:LoadCharacter()
 		char = u.Character
@@ -135,8 +146,9 @@ function Spawns.spawn(u)
 	-- Ion Cleaver on to the other one
 	local hum = char:FindFirstChildOfClass("Humanoid") :: Humanoid
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Roblox's name tags would give enemies away
-	local pos = pickSpawn(u)
-	Spawns.place(char, pos, Vector3.new(0, pos.Y, 0)) -- facing the middle of the map
+	local pos, look = pickSpawn(u)
+	Newcomers.landed(u)
+	Spawns.place(char, pos, look)
 	if not Units.isPlayer(u) then
 		char.Parent = workspace
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart

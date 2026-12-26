@@ -1,5 +1,6 @@
 -- Voting: in the lobby, players pick the next match from three choices of map and mode.
 -- Clients draw it (client Vote.luau) from the Vote attribute on workspace, as JSON:
+-- In a private server whose owner has picked, that is the only choice, already picked, and `host` is their name.
 --   { choices = { { map, title, mode, colors } x3 }, counts = { votes for each }, picked = the winner once voting closes }
 -- Voting closes a few seconds before the match, to build the map and give everyone's device time to load it.
 local HttpService = game:GetService("HttpService")
@@ -8,8 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
-local MapBuilder = require(Shared.MapBuilder)
 local Config = require(script.Parent.Config)
+local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
@@ -35,15 +36,7 @@ end
 -- Three choices, as different as they can be: every map and every mode comes up once if there are three of each.
 -- Never the match just played.
 local function deal()
-	local maps = {}
-	for _, map in World.maps do
-		if MapBuilder.hasVisual(map) then
-			table.insert(maps, map)
-		end
-	end
-	if #maps == 0 then
-		maps = table.clone(World.maps) -- nothing imported: they all show as plain boxes
-	end
+	local maps = World.playable()
 	local modes = {}
 	for id in T.Modes do
 		table.insert(modes, id)
@@ -64,7 +57,7 @@ local function deal()
 end
 
 local function count(): { number }
-	local counts = table.create(CHOICES, 0)
+	local counts = table.create(#choices, 0)
 	for _, i in votes do
 		counts[i] += 1
 	end
@@ -77,7 +70,19 @@ local function show(picked: number?)
 		local look = c.map.look
 		list[i] = { map = c.map.name, title = c.map.title, mode = T.Modes[c.mode].name, colors = { look.skyGrad[1], look.skyGrad[3], look.ground } }
 	end
-	workspace:SetAttribute("Vote", HttpService:JSONEncode({ choices = list, counts = count(), picked = picked }))
+	workspace:SetAttribute("Vote", HttpService:JSONEncode({ choices = list, counts = count(), picked = picked, host = if Host.pick then Host.name() else nil }))
+end
+
+-- Puts up what there is to choose from: the owner's pick, or three choices to vote on.
+local function offer()
+	votes = {}
+	if Host.pick then
+		choices = { Host.pick }
+		show(1)
+	else
+		deal()
+		show()
+	end
 end
 
 -- Most votes wins; a tie, or no votes at all, is drawn at random.
@@ -99,13 +104,11 @@ end
 
 -- As the lobby opens.
 function Vote.open()
-	if not Config.vote then
+	if not Config.vote and not Host.isPrivate() then
 		return
 	end
-	votes = {}
-	deal()
 	open = true
-	show()
+	offer()
 	task.delay(Config.lobbyTime - LOAD_TIME, close)
 end
 
@@ -115,8 +118,13 @@ function Vote.clear()
 end
 
 function Vote.start()
+	Host.onPick = function()
+		if open then
+			offer()
+		end
+	end
 	Remotes.Vote.OnServerEvent:Connect(function(p: Player, i: number)
-		if open and type(i) == "number" and choices[i] and votes[p] ~= i then
+		if open and not Host.pick and type(i) == "number" and choices[i] and votes[p] ~= i then
 			votes[p] = i -- voting again changes your vote
 			show()
 		end

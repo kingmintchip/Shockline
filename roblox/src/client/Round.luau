@@ -3,7 +3,9 @@ local Players = game:GetService("Players")
 
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
+local Range = require(script.Parent.Range)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Social = require(script.Parent.Social)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
@@ -21,12 +23,18 @@ local function inLobby(): boolean
 end
 Round.inLobby = inLobby
 
+-- With a gun in hand: on the map, or on the practice range.
+function Round.isArmed(): boolean
+	return not inLobby() or Range.isOpen()
+end
+
 local function phase(): string
 	return workspace:GetAttribute("Phase") or "Playing"
 end
 
 local function refresh()
-	local lobby = inLobby()
+	local practising = Range.isOpen()
+	local lobby = inLobby() and not practising
 	-- First person to fight, third person to hang around.
 	if lobby or fallen then
 		player.CameraMode = Enum.CameraMode.Classic
@@ -35,11 +43,12 @@ local function refresh()
 		player.CameraMinZoomDistance = 0.5
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
 	end
-	local fighting = phase() == "Playing" and not lobby
-	Weapons.setEnabled(fighting)
-	Hud.setFighting(fighting)
-	Touch.setFighting(fighting)
-	Scoreboard.setPinned(phase() == "Results")
+	local fighting = practising or (phase() == "Playing" and not lobby)
+	Weapons.setPractice(practising)
+	Weapons.setEnabled(fighting and not Social.isOpen())
+	Hud.setFighting(fighting, practising)
+	Touch.setFighting(fighting and not Social.isOpen())
+	Scoreboard.setPinned(phase() == "Results" and not practising)
 end
 
 -- You died: the camera steps back and follows your body until you respawn.
@@ -61,7 +70,8 @@ local function announce()
 	end
 	announced = true
 	local team = T.Teams[char:GetAttribute("Team")]
-	local side = if team then `You're {team.name}\n` else ""
+	local with = player:GetAttribute("With")
+	local side = if team then `You're {team.name}{if with then ` with {with}` else ""}\n` else ""
 	Hud.center(`{side}{workspace:GetAttribute("Mode") or ""}\n{workspace:GetAttribute("Goal") or ""}`, 5, if team then team.color else nil)
 end
 
@@ -78,6 +88,8 @@ end
 function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
+	player:GetAttributeChangedSignal("Practice"):Connect(refresh)
+	Social.onToggle = refresh
 	local function onCharacter(char: Model)
 		if fallen then
 			fallen = false

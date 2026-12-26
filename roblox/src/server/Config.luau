@@ -5,14 +5,18 @@
 --   Slots: how many fighters a match is filled up to (default: the mode's own, 8 for teams and 6 for free-for-all).
 --     Players come first; bots take what is left.
 --   Bots: the most bots there may be (default: no limit beyond Slots). 0 turns them off.
+--   Private: true to try a private server in Studio, with the first player as its owner. Ignored outside Studio.
 --   BotDifficulty: easy, normal or hard
 --   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
+local RunService = game:GetService("RunService")
+
 local main = script.Parent:WaitForChild("Main")
 
 return {
 	mode = string.lower(main:GetAttribute("Mode") or "slayer"),
 	map = string.lower(main:GetAttribute("Map") or "confetti"),
 	vote = main:GetAttribute("Vote") ~= false,
+	testPrivate = main:GetAttribute("Private") == true and RunService:IsStudio(),
 	slots = main:GetAttribute("Slots"),
 	maxBots = main:GetAttribute("Bots") or math.huge,
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
