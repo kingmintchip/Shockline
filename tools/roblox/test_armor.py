@@ -233,7 +233,7 @@ local POSES = {
 	{ name = "flinch", pitch = 0, flinch = 1 },
 	{ name = "hurt", pitch = 0, shield = 0.5 }, { name = "broken", pitch = 0, shield = 0 },
 }
-local GUN_IDS = { "carbine", "pistol", "rail", "scatter", "rocket", "orb", "blade" }
+local GUN_IDS = { "carbine", "pistol", "rail", "scatter", "rocket", "orb", "blade", "arc", "marksman", "saucer", "chill" }
 local box = nil
 local scene = {}
 for i, shape in SHAPES do
@@ -375,7 +375,7 @@ for _, shape in SHAPES do
 	char.Parent, arena = nil, {}
 	HeldGuns.step(1 / 60, 21) -- forgets a character that has gone
 end
-print("ok: every shape holds, reloads, strikes, slashes and throws with all seven weapons, and shots start at the barrel")
+print("ok: every shape holds, reloads, strikes, slashes and throws with all eleven weapons, and shots start at the barrel")
 -- ---------------------------------------------------------------- 5. ragdolls: a limp body starts exactly as it stood
 TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
 loaded["client/Round"] = { watch = function() end }

@@ -15,7 +15,7 @@ local S = T.S
 local HeldGuns = {}
 
 local MELEE_TIME = 0.45
-local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true }
+local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true, Drum = true }
 local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
 local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
 

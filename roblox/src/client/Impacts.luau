@@ -159,6 +159,11 @@ function Impacts.shot(res: RaycastResult?)
 	end
 end
 
+-- A disc has glanced off a wall.
+function Impacts.ricochet(at: Vector3)
+	sparks("wall", at)
+end
+
 local function weigh(seconds: number)
 	ViewModel.contact(seconds)
 	Effects.knock(0.35)

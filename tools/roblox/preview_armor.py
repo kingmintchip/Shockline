@@ -134,8 +134,9 @@ def main():
         shot("poses", figs, (0, -13, 5.2), (0, 1.4, 0.7), 42, (1800, 1000))
     if "weapons" in want:
         figs = [(get("classic", g, p), ((k % 4 - 1.5) * 1.9, -(k // 4) * 2.6, 0), math.pi / 2 + 0.75) for k, (g, p) in enumerate((
-            ("rail", "aim"), ("scatter", "aim"), ("rocket", "aim"), ("orb", "aim"), ("carbine", "throw"), ("carbine", "thrown"), ("blade", "aim"), ("blade", "slash")))]
-        shot("weapons", figs, (0, -13, 4.6), (0, -1.2, 0.8), 42, (1800, 1000))
+            ("rail", "aim"), ("scatter", "aim"), ("rocket", "aim"), ("orb", "aim"), ("carbine", "throw"), ("carbine", "thrown"), ("blade", "aim"), ("blade", "slash"),
+            ("arc", "aim"), ("marksman", "aim"), ("saucer", "aim"), ("chill", "aim")))]
+        shot("weapons", figs, (0, -15.5, 5.6), (0, -2.4, 0.8), 42, (1800, 1300))
     if "far" in want:  # the browser game's 78 degree view, 25 m away on a 1080p screen, cropped
         shot("far", [(f, (x * 1.2, 0, 0), t) for (f, (x, _, _), t) in row(math.pi - 0.45)], (0, -25, 1.62), (0, 0, 1.0), 25, (960, 300))
 

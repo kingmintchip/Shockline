@@ -60,6 +60,9 @@ T.Assist = {
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
 --   bleed: damage left over when a shield breaks goes on to health
+--   shieldMult, healthMult: how much harder or softer it is on each
+--   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
+--   chill: how much of the way to frozen each hit takes someone (see T.Chill)
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
@@ -109,11 +112,51 @@ T.Weapons = {
 		tracer = Color3.fromRGB(255, 122, 42),
 		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
+
+	-- The field weapons: on side pads, back sooner than the big ones.
+	-- Close range. Spins up the longer you hold it and strips shields faster than anything, but is soft on health.
+	arc = {
+		id = "arc", name = "Arc Repeater", mode = "auto", burst = 1, burstGap = 0,
+		cooldown = 0.085, spinCooldown = 0.06, spinUp = 1.5, spinDown = 2,
+		damage = 4.2, shieldMult = 1.6, healthMult = 0.9, spread = 0.035, mag = 50, reserve = 150,
+		reload = 1.8, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(127, 246, 255),
+		kick = 0.25, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
+	},
+	-- Long range. One careful shot at a time, for people who hit heads.
+	marksman = {
+		id = "marksman", name = "Coil Marksman", mode = "semi", burst = 1, burstGap = 0,
+		cooldown = 0.42, damage = 16, headMult = 3.3, spread = 0.002, mag = 10, reserve = 30,
+		reload = 2.0, zoom = 3, range = 200 * S, tracer = Color3.fromRGB(255, 168, 96),
+		kick = 3.2, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
+	},
+	-- Round corners. Discs fly flat, bounce off two walls and can come back at you; two hits kill.
+	saucer = {
+		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
+		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
+		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
+		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, respawn = 40,
+	},
+	-- Close range. A beam that slows whoever it is on, so they can't get away.
+	chill = {
+		id = "chill", name = "Chill Ray", mode = "auto", burst = 1, burstGap = 0, chill = 0.14,
+		cooldown = 0.1, damage = 4, spread = 0.012, mag = 60, reserve = 120,
+		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
+		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
+	},
 }
 T.Loadout = { "carbine", "pistol" }
 
+-- The Chill Ray's frost, 0 to 1 (chillHit and moveStep in game.js).
+T.Chill = {
+	slow = 0.55, -- how much of your speed is gone at 1
+	hold = 0.35, -- seconds after the last hit before it thaws
+	thaw = 0.9, -- a second
+}
+
 -- Everything that flies (shared/Projectiles.luau). bounce: speed kept off a wall; grip: speed kept along a floor it lands
 -- on; bounces: how many before it bursts (nil: any number). near: bursts this close to a foe, once `arm` seconds old.
+-- direct: no blast; it hurts the first body it touches by `damage`, and its owner too once it has bounced. reach is how
+-- far from its middle it touches a body.
 -- Blasts fall off with distance: damage * (floor + (1 - floor) * closeness). push and up are m/s in studs.
 T.Projectiles = {
 	comet = {
@@ -126,6 +169,11 @@ T.Projectiles = {
 		near = 2.6 * S, arm = 0.25, inherit = 0.3,
 		radius = 4 * S, damage = 150, floor = 0.35, push = 8 * S, up = 3 * S, selfMult = 1,
 		color = Color3.fromRGB(63, 246, 255), start = 0.7 * S,
+	},
+	disc = {
+		name = "Saucer Launcher", speed = 34 * S, gravity = 0, life = 2, size = 0.15 * S, bounce = 1, grip = 1, bounces = 2, inherit = 0,
+		direct = true, reach = 0.3 * S, damage = 58, push = 2.5 * S, selfMult = 0.5, -- your own disc coming back hurts half as much
+		color = Color3.fromRGB(255, 160, 64), start = 0.6 * S,
 	},
 	frag = {
 		name = "Frag", speed = 17 * S, lift = 3 * S, gravity = 15 * S, life = 2.2, size = 0.11 * S, bounce = 0.42, grip = 0.7,
@@ -155,6 +203,7 @@ T.Grenades = {
 T.Deaths = {
 	kick = {
 		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
+		["Saucer Launcher"] = 2.5 * S, ["Coil Marksman"] = 2.5 * S,
 		["Bounce Orb"] = 5 * S, ["Frag"] = 5 * S, ["Melee"] = 4 * S, ["Melee (from behind)"] = 4 * S,
 	},
 	otherKick = 1.6 * S,

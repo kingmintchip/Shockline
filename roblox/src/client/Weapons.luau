@@ -10,6 +10,7 @@ local T = require(Shared.Tuning)
 local bladeLock = require(Shared.BladeLock)
 local Flight = require(Shared.Projectiles)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
@@ -30,6 +31,8 @@ local ammo = {} -- [id] = { mag, reserve }, predicted here, corrected by the ser
 local firing = false
 local triggerFresh = false
 local nextShot = 0
+local spin = 0 -- how far the Arc Repeater has spun up, 0 to 1
+local lastStep = 0
 local burstLeft = 0
 local reloadingUntil = 0
 local zoomed = false
@@ -337,6 +340,9 @@ function Weapons.step(now: number)
 	end
 	findTarget()
 	local d = weapon()
+	spin = Spin.after(d, spin, now - lastStep, firing and ammo[d.id].mag > 0 and now >= reloadingUntil)
+	lastStep = now
+	ViewModel.setSpin(spin)
 	if d.kind == "blade" then
 		if firing and triggerFresh and now >= nextShot then
 			triggerFresh = false
@@ -357,7 +363,9 @@ function Weapons.step(now: number)
 			Weapons.reload()
 		elseif shoot() then
 			burstLeft = d.burst - 1
-			nextShot = now + (if burstLeft > 0 then d.burstGap else d.cooldown)
+			-- held down, count from when the shot was due: otherwise fast guns fire slower on slow screens
+			local due = if d.mode == "auto" then math.max(nextShot, now - 0.04) else now
+			nextShot = due + (if burstLeft > 0 then d.burstGap else Spin.cooldown(d, spin))
 		end
 	end
 end
