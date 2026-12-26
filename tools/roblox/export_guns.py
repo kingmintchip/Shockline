@@ -141,7 +141,7 @@ def hands(gun):
     right = Hand(centre, lean, False)
     if trigger is None:  # a hilt: all four fingers round it
         fist(right, hx, hz, 0.036, fingers=4)
-        right.arm((hx + 0.012, -0.066, 0.006), (0.30, -0.62, 0.72))
+        right.arm((hx + 0.012, -0.066, 0.006), (0.0, -0.62, 0.72))  # towards you in a slash, so the elbow stays off screen
     else:
         fist(right, hx, hz, trigger - 0.0285, trigger)
         right.arm((hx - 0.004, -0.004, hz + 0.03), (0.16, -0.42, 0.9), 0.6)

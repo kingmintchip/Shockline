@@ -193,10 +193,10 @@ return {
 				{ name = "blade__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.0, -0.0075} },
 				{ name = "blade__Edge__BladeCore", piece = "Edge", mat = "BladeCore", center = {0.0, 0.0054, -0.4861} },
 				{ name = "blade__Edge__BladeEdge", piece = "Edge", mat = "BladeEdge", center = {0.0, -0.0175, -0.495} },
-				{ name = "blade__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.042, -0.0064, 0.1005} },
-				{ name = "blade__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.2016, -0.3081, 0.4127} },
+				{ name = "blade__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.036, -0.0071, 0.1012} },
+				{ name = "blade__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.036, -0.3229, 0.4277} },
 				{ name = "blade__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, 0.003, 0.0166} },
-				{ name = "blade__HandR__Team", piece = "HandR", mat = "Team", center = {0.0565, -0.0363, 0.1351} },
+				{ name = "blade__HandR__Team", piece = "HandR", mat = "Team", center = {0.036, -0.0384, 0.1375} },
 			},
 		},
 		frag = {
