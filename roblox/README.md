@@ -32,7 +32,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Social` (friends panel),
-  `Onboarding` (tips), `Range` (practice targets), `Hud`, `Scoreboard` and
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` is its data and `SoundIds` the
+  uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
@@ -108,6 +109,16 @@ In Studio, check:
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
+
+## Sound
+- `Sounds.luau` says what each sound is (files, volume, range, which clacks a reload makes and when). `Audio.luau` plays
+  them: `Audio.own` for you, `Audio.at` for a place in the world, fading and dulling with distance. Each map has its own
+  echo and ambience loop. A new gun only needs an entry in `Sounds.list` under its weapon id, and one in `Sounds.reload`.
+- Roblox plays only uploaded files. `python3 tools/audio/build_roblox_sfx.py <folder>` (needs `pip install numpy scipy soundfile` and ffmpeg)
+  renders the ones the browser game synthesises and packs the whole set, 80 files. Import them with Studio's Asset Manager
+  while signed in as the game's owner, then put each asset id in `SoundIds.luau`. A file without an id is silent.
+- They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
+- Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 
 ## The first minutes
 Aim: shooting within 15 seconds of joining, and learning by playing. Nothing is saved between visits yet, so everyone counts
@@ -239,5 +250,4 @@ importer changing their scale and turn and dropping their colours. `python3 tool
 and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
 
 ## Not in this test yet
-The Swarm Pod, gun sounds and ambience (each sound has to be uploaded
-to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.
+The Swarm Pod, Roblox Server Authority (client prediction with rollback), and phone controls.
