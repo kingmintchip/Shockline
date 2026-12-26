@@ -21,6 +21,7 @@ Match.nextMode = nil :: string? -- what the players voted for; nil plays the sam
 Match.onLobby = function() end
 Match.onNewMatch = function() end
 -- Called as a match ends, with the winning unit, the winning team's number, or nil for a draw (server Career.luau).
+Match.onSkip = function() end -- a match was cut short, with no winner (server Career.luau)
 Match.onFinish = function(_winner) end
 
 local teamScore = { 0, 0 }
@@ -121,6 +122,19 @@ function Match.checkWin(killer)
 	elseif not ti and Units.state[killer].kills >= limit then
 		finish(killer.DisplayName .. " wins", killer)
 	end
+end
+
+-- Ends the match with no winner and goes straight to the lobby.
+function Match.skip()
+	if Match.phase ~= "Playing" then
+		return
+	end
+	workspace:SetAttribute("Result", "Next match")
+	workspace:SetAttribute("WinnerId", nil)
+	Units.syncBoard()
+	setPhase("Lobby", Config.lobbyTime)
+	Match.onSkip()
+	Match.onLobby()
 end
 
 -- Every frame: the clock, and the next phase when it runs out.

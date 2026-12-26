@@ -197,8 +197,9 @@ function Hud.center(text: string, seconds: number, color: Color3?)
 	centerUntil = os.clock() + seconds
 end
 
--- Shows or hides what you only need in a fight.
-function Hud.setFighting(on: boolean)
+-- Shows or hides what you only need in a fight. On the practice range nothing hurts you, so the banner stays in place of the
+-- bars.
+function Hud.setFighting(on: boolean, practising: boolean?)
 	fighting = on
 	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
 		g.Visible = on
@@ -206,12 +207,16 @@ function Hud.setFighting(on: boolean)
 	cross.Visible = on and not scoped
 	scope.Visible = on and scoped
 	prompt.Visible = prompt.Visible and on
-	banner.Visible = not on
+	shieldBar.Visible = on and not practising
+	healthBar.Visible = on and not practising
+	banner.Visible = not on or practising == true
 end
 
 local function bannerText(left: number): string
 	if workspace:GetAttribute("Phase") == "Lobby" then
 		return `Next match in {left}`
+	elseif player:GetAttribute("Practice") then
+		return "Next match soon"
 	elseif workspace:GetAttribute("WinnerId") == player.UserId then
 		return "You win!"
 	end

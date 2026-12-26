@@ -7,6 +7,9 @@
 --   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Hill      the moving zone in Hill Hop
 --   Vote      picking the next map and mode in the lobby
+--   Host      the same, for the owner of a private server
+--   Friends   who came together, and joining friends in other servers
+--   Newcomers  the first minutes: a quick first fight and easier bots
 --   Spawns    where and how a unit comes in
 --   Lobby     the room players wait in between matches
 --   Roster    joining and leaving, bots in the empty slots, even teams
@@ -32,8 +35,11 @@ local Weapons = require(script.Parent.Weapons)
 local Projectiles = require(script.Parent.Projectiles)
 local Cleaver = require(script.Parent.Cleaver)
 local Pickups = require(script.Parent.Pickups)
+local Friends = require(script.Parent.Friends)
 local Hill = require(script.Parent.Hill)
+local Host = require(script.Parent.Host)
 local Lobby = require(script.Parent.Lobby)
+local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
 local Profile = require(script.Parent.Profile)
 local Career = require(script.Parent.Career)
@@ -59,6 +65,7 @@ Bots.init({
 	state = Units.state,
 	tier = Config.botTier,
 	isFoe = Units.isFoe,
+	isEasy = Newcomers.isEasy,
 	hill = Hill.spot,
 	inHill = Hill.contains,
 	isPaused = function(): boolean
@@ -79,6 +86,8 @@ World.onLoad(function()
 end)
 Pickups.start()
 Vote.start()
+Host.start()
+Friends.start()
 Hill.start()
 
 RunService.Heartbeat:Connect(function(dt)

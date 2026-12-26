@@ -12,6 +12,7 @@ local S = T.S
 local Hitbox = {}
 
 local TAG = "ShocklineHitbox"
+Hitbox.TAG = TAG
 Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet
 Hitbox.CHEST = 1.15 * S -- a good height to aim at the body
 

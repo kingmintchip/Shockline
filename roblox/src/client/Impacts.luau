@@ -22,6 +22,8 @@ local player = Players.LocalPlayer
 
 local Impacts = {}
 
+Impacts.onMine = function(_char: Model) end -- your shot or strike landed on someone (Main sets this)
+
 type Look = { color: Color3, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
 local LOOKS: { [string]: Look } = {
 	wall = { color = Color3.fromRGB(255, 208, 144), count = 5, speed = 3, size = 0.07 },
@@ -144,6 +146,7 @@ local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?)
 	predicted[char] = os.clock()
 	show(char, kind, at, heavy)
 	Hud.hit(kind)
+	Impacts.onMine(char)
 end
 
 -- Your own shot has just landed on `res`.
