@@ -85,12 +85,16 @@ local function grounded(p: Player, pos: Vector3, height: number): boolean
 	return false
 end
 
--- The fastest upward speed the pads within `reach` of `feet` give, or 0.
-local function padRise(feet: Vector3, reach: number): number
+-- The fastest upward speed they can have from a pad at `feet`, or 0. If their connection stalled, `was` is where they were
+-- before, and a pad also counts if they could have walked by it on the way: `walked` studs at most.
+local function padRise(feet: Vector3, was: Vector3, walked: number): number
 	local best = 0
 	for _, pad in pads do
-		local off = feet - pad.pos
-		if flat(off).Magnitude < T.padRadius + reach and math.abs(off.Y) < reach then
+		local off, before = feet - pad.pos, was - pad.pos
+		local near = flat(off).Magnitude < T.padRadius + F.padSlack and math.abs(off.Y) < F.padSlack
+		local passed = walked > 0 and flat(off).Magnitude + flat(before).Magnitude < 2 * T.padRadius + F.padSlack + walked
+			and math.abs(before.Y) < F.padSlack + walked
+		if near or passed then
 			best = math.max(best, Pads.speed(pad))
 		end
 	end
@@ -200,10 +204,8 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.top += t.rise * dt
 		t.rise -= T.gravity * dt
 	end
-	local pad = padRise(feet, F.padSlack)
-	if t.still > 0.1 then -- they may have stepped on a pad while their connection stalled
-		pad = math.max(pad, padRise(t.pos - Vector3.new(0, height, 0), F.padSlack + walk * math.min(t.still, F.stallTime)))
-	end
+	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
+	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)
 	if pad > 0 then
 		pad += t.push.Y -- thrown by a blast on the way up
 		t.top, t.rise = math.max(t.top, pos.Y), math.max(t.rise, pad)
