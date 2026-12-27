@@ -14,6 +14,7 @@ local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
 
 local Vote = {}
@@ -123,7 +124,7 @@ function Vote.start()
 			offer()
 		end
 	end
-	Remotes.Vote.OnServerEvent:Connect(function(p: Player, i: number)
+	Suspicion.listen(Remotes.Vote, function(p: Player, i: number)
 		if open and not Host.pick and type(i) == "number" and choices[i] and votes[p] ~= i then
 			votes[p] = i -- voting again changes your vote
 			show()

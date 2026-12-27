@@ -10,7 +10,9 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local PickupPads = require(Shared.PickupPads)
 local Projectiles = require(Shared.Projectiles)
+local Guard = require(script.Parent.Guard)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local S = T.S
@@ -100,7 +102,7 @@ end
 
 function Pickups.start()
 	World.onLoad(place)
-	Remotes.Take.OnServerEvent:Connect(Pickups.take)
+	Suspicion.listen(Remotes.Take, Pickups.take)
 end
 
 -- Everything back in place and nothing left lying about, for a new match.
@@ -236,7 +238,7 @@ function Pickups.take(u, part: Instance?)
 	local p = if typeof(part) == "Instance" then byPart[part] else nil
 	local st = Units.state[u]
 	local feet = st and st.alive and feetOf(u)
-	if p and feet and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
+	if p and feet and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
 		swapFor(u, p, st.slot, feet)
 	end
 end
@@ -273,7 +275,7 @@ function Pickups.step(now: number)
 		end
 	end
 	for u, st in Units.state do
-		local feet = st.alive and feetOf(u)
+		local feet = st.alive and not Guard.held(u) and feetOf(u)
 		if feet then
 			for i = #all, 1, -1 do
 				local p = all[i]

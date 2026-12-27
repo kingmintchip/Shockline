@@ -8,6 +8,9 @@
 --   Private: true to try a private server in Studio, with the first player as its owner. Ignored outside Studio.
 --   BotDifficulty: easy, normal or hard
 --   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
+--   CheatChecks: on (the default) sends players who move impossibly back and logs it; log only logs movement; off for
+--     neither. Shots that break the rules never count, whatever this says.
+--   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
 local RunService = game:GetService("RunService")
 
 local main = script.Parent:WaitForChild("Main")
@@ -22,4 +25,6 @@ return {
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,
+	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
+	cheatKicks = main:GetAttribute("CheatKicks") == true,
 }

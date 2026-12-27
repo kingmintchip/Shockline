@@ -8,9 +8,11 @@ local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local lock = require(Shared.BladeLock)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local Weapons = require(script.Parent.Weapons)
 local World = require(script.Parent.World)
@@ -73,6 +75,10 @@ local function onSlash(p: Player, char: Instance?)
 		return
 	end
 	local target = if typeof(char) == "Instance" then Units.byChar[char] else nil
+	Guard.lunge(p, target, DEF)
+	if Guard.held(p) then
+		return
+	end
 	local to = target and state[target] and state[target].alive and Units.isFoe(p, target) and rootOf(target)
 	if to then
 		local off = to.CFrame.Position - root.CFrame.Position
@@ -128,7 +134,7 @@ function Cleaver.step(now: number)
 end
 
 function Cleaver.start()
-	Remotes.Slash.OnServerEvent:Connect(onSlash)
+	Suspicion.listen(Remotes.Slash, onSlash)
 end
 
 return Cleaver

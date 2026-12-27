@@ -2,7 +2,7 @@
 
 A feel test of Shockline on Roblox: the Confetti map (Memphis fun-plex), players in Shockline armor over their own
 Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-for-all.
-Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights over five power weapons. Not a port: the browser game in `../src` is untouched.
+Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights over five power weapons and four field weapons. Not a port: the browser game in `../src` is untouched.
 
 ## What's here
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
@@ -11,7 +11,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
-- `assets/shockline_guns.glb` - all seven guns with first-person hands, both grenades and the Comet, in one import (119
+- `assets/shockline_guns.glb` - all eleven guns with first-person hands, both grenades, the Comet and the disc, in one import (192
   meshes, about 5,000 to 9,000 triangles a gun).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
   the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
@@ -25,7 +25,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
   (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
-  blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
+  blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
   (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
@@ -64,9 +64,16 @@ can then vote for it between matches. To start on it, set the `Map` attribute (t
 
 ## Power weapons and grenades
 Numbers are in `Tuning.luau` (`Weapons`, `Projectiles`, `Grenades`), copied from `src/config.js` and `src/game.js`.
-- **On the pads**: Rail, Scatter, Comet, Orb and Cleaver, two to a pad, taking turns. An empty pad shows a ghost of the
+- **On the pads**: Rail, Scatter, Comet, Orb and Cleaver in the middle, two to a pad, taking turns, and the four
+  field weapons on the side pads the same way. An empty pad shows a ghost of the
   next gun and counts down to it (45 s for the Scatter, 60 s for the rest, and a shared pad takes the longer).
-  `PickupPads.luau` has the layouts. Pads for guns that aren't built yet (Arc, Chill Ray, Marksman, Saucer) stay empty.
+  `PickupPads.luau` has the layouts. The field weapons are back after 30 s (Chill Ray, Arc) or 40 s (Saucer, Marksman).
+- **Arc Repeater**: close range. Fires faster the longer you hold it (`Weapons/Spin.luau`), 60% harder on shields, softer
+  on health.
+- **Coil Marksman**: long range. One shot a click, 3x zoom, for headshots once a shield is down.
+- **Saucer Launcher**: discs fly flat and bounce off two walls. Two hits kill. After a bounce your own disc can hit you,
+  for half.
+- **Chill Ray**: a 15 m beam that slows whoever it is on, by up to 55%. Frost creeps in from the edges of their screen.
 - **Picking up**: hold E, or X on a controller, to swap the gun in your hand. Walking over a gun you already have takes
   its ammo. A gun you swap away or die with stays on the floor for 30 s.
 - **Grenades**: G or L2 throws, H or L1 changes kind. You start with 2 Frags. Grenade pads alternate Frag and Pulse.
@@ -80,6 +87,11 @@ In Studio, check:
 - A Comet at your feet while jumping lifts you, and costs shields and some health.
 - A lunge stops at the victim, and doesn't snap back with a real connection (Test > Clients and Servers, with lag).
 - Grenades come to rest on floors and ramps, and yours doesn't jump when the server takes over.
+- Arc, Marksman, Saucer and Chill Ray need `shockline_guns.glb` imported again. Each sits right in the hand, its reload
+  reads (battery, magazine, drum, canister), and its shot leaves the barrel: lightning, an orange line, a disc, a beam.
+- The Arc's fire rate climbs over 1.5 s with no gaps or lost ammo on a laggy connection.
+- Being frozen feels slow but not stuck, and the frost never covers the crosshair.
+- Discs bounce where you expect, and bots with a Saucer aren't too deadly.
 - The swap prompt, countdowns and the Rail's scope read well on a phone-sized screen.
 
 ## Hits and deaths
@@ -97,6 +109,34 @@ In Studio, check:
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
+
+## Cheat checks
+Each player's own machine moves their character and says what their shots hit, so the server checks both. The numbers are
+in `Tuning.FairPlay`.
+- **Movement** (`server/Guard.luau`): walking too fast, teleporting, flying, jumping too high, going through walls, and
+  ignoring the Chill Ray's slowing. The player goes back to where they last stood, and for a second can't hit anyone or
+  pick anything up.
+- **Shots** (`server/Weapons.luau`, `server/Rewind.luau`): faster than the gun, from somewhere the player isn't, off the
+  line of the shot, or not on the victim's body at any time in the last second. These don't count. Hitting people while
+  the body faces elsewhere, and hardly ever missing at a distance, are only logged.
+- **Messages**: a client that sends far more than a game needs is ignored.
+- **The log** (`server/Suspicion.luau`): each failed check adds to a player's score, which fades with time, since bad
+  connections fail some too. At 10 and at 30 the server log gets a line that starts with `[Fair play]`, with the player's
+  name, id, ping and what they did. In a published game it is also the custom event `FairPlay` in Roblox's analytics.
+- **Settings** on `ServerScriptService.Shockline.Main`: `CheatChecks` is `on`, `log` (movement is logged but nobody is
+  sent back) or `off`. `CheatKicks` set to true disconnects players who reach 30. It is off until real matches show how often honest
+  players get near that.
+
+When you add something:
+- Anything that moves players fast must tell `Guard` (`Guard.push`, `Guard.lunge`), or they get sent back.
+- Connect remotes that clients fire with `Suspicion.listen`, and check hits with `checkHit`.
+
+What the server can't see: aim help that turns the view itself and still misses now and then, no spread, and seeing
+through walls.
+
+In Studio, with 2 or more players (Test > Clients and Servers), check that nobody is sent back while riding pads, being
+blown up, lunging, standing on someone's head or walking Gunmetal's lanes, also with network lag simulated
+(Studio Settings > Network > Incoming Replication Lag). Then raise your own `WalkSpeed` on a client and expect to be sent back.
 
 ## The first minutes
 Aim: shooting within 15 seconds of joining, and learning by playing. A player is new until they have finished
@@ -239,5 +279,5 @@ importer changing their scale and turn and dropping their colours. `python3 tool
 and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
 
 ## Not in this test yet
-The rest of the guns (Arc, Chill Ray, Marksman, Saucer, Swarm Pod), gun sounds and ambience (each sound has to be uploaded
+The Swarm Pod, gun sounds and ambience (each sound has to be uploaded
 to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.

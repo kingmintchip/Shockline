@@ -296,8 +296,8 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 	elseif def.projectile == "orb" then
 		aim = (aim + Vector3.new(0, math.clamp(dist / S * 0.008, 0.02, 0.2), 0)).Unit
 	end
-	if ctx.fire(u, eye, aim, D.spread) and def.power then
-		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- the big guns get a human pause between shots
+	if ctx.fire(u, eye, aim, D.spread) and (def.power or def.mode == "semi" or def.kind == "projectile") then
+		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- a human pause between single shots
 	end
 end
 
@@ -499,6 +499,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 		aim = Vector3.new(m.freezePos.X + m.freezeVel.X * k, m.freezePos.Y, m.freezePos.Z + m.freezeVel.Z * k)
 	else
 		local lead = D.lead * D.perceive
+		local gun = ctx.held(u)
+		if gun.projectile == "disc" then -- slow enough that people aim ahead of them, more or less
+			lead += D.lead * (p - eye).Magnitude / T.Projectiles.disc.speed
+		end
 		aim = Vector3.new(p.X + v.X * lead, p.Y, p.Z + v.Z * lead)
 	end
 	local tst = ctx.state[t]
@@ -562,7 +566,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	moveToward(hum, root, move)
 
 	-- shooting: start once the aim is close, not perfect, so the opening shots often miss
-	if err < D.fireCone and dist < math.min(80 * S, def.botRange[2] * 1.4) and now >= m.pauseUntil then
+	if err < D.fireCone and dist < math.min(80 * S, def.botRange[2] * 1.4, def.range) and now >= m.pauseUntil then
 		local targetFeet = Vector3.new(p.X, p.Y - feet, p.Z)
 		if dist > 10 * S and not def.power then -- tap-fire at range instead of holding the trigger
 			if m.burstUntil == 0 then

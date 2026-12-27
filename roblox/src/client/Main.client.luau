@@ -3,13 +3,14 @@
 --   Touch      the on-screen buttons themselves
 --   Aim        aim help for sticks and thumbs, and the red crosshair
 --   Weapons    ammo, firing, reload, swap, melee, grenades, zoom
---   Projectiles  Comets, Bounce Orbs and grenades in the air
+--   Projectiles  Comets, Bounce Orbs, Saucer discs and grenades in the air
 --   Pickups    guns and grenades on their pads, the countdown to the next, and swapping
 --   Movement   crouch, jump pads, blasts that throw you, the Cleaver's lunge
 --   ViewModel  the gun in your hands
 --   GunAnim    its reload and melee moves
 --   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
---   Tracers    shot lines
+--   Tracers    shot lines, lightning and beams
+--   Frost      the Chill Ray's frost, on you and on others
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
@@ -29,6 +30,7 @@ local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Effects = require(script.Parent.Effects)
+local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
@@ -81,6 +83,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Projectiles.step(dt)
 	Effects.step(dt, now)
 	Impacts.step(now)
+	Tracers.step(now)
+	Frost.step(dt)
 	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Hill.step(now, char)

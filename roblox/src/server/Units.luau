@@ -11,12 +11,16 @@ local Armor = require(Shared.Characters.Armor)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
-export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
+export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number, spin: number, lastShot: number }
 export type UState = {
 	slot: number, -- which of the two guns is in hand
 	carry: { string }, -- the two guns, by id
 	grenades: { [string]: number },
 	nextThrow: number,
+	lastGun: string?, -- the gun last fired, and when (Weapons.takeShot)
+	lastShot: number,
+	ahead: number, -- how far their shots run ahead of the gun's rate, in seconds, and when that was worked out
+	aheadAt: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
@@ -27,6 +31,8 @@ export type UState = {
 	kills: number,
 	deaths: number,
 	hill: number, -- seconds spent holding the hill
+	chill: number, -- frost from the Chill Ray, 0 to 1
+	chillAt: number, -- when it last hit
 }
 
 local Units = {}
@@ -51,7 +57,7 @@ function Units.isPlayer(u): boolean
 end
 
 function Units.newWeapon(mag: number, reserve: number): WeaponState
-	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0, spin = 0, lastShot = 0 }
 end
 
 -- What everyone starts a life with.
@@ -64,6 +70,9 @@ function Units.arm(st)
 	end
 	st.grenades = table.clone(T.Grenades.start)
 	st.nextThrow = 0
+	st.lastGun, st.lastShot = nil, 0
+	st.ahead, st.aheadAt = 0, 0
+	st.chill, st.chillAt = 0, 0
 end
 
 -- The gun in hand: its definition and its ammo.
@@ -73,14 +82,22 @@ function Units.held(u): (any, WeaponState)
 	return T.Weapons[id], st.weapons[id]
 end
 
+-- Cuts a burst short. The rest of it is lost, and the full wait still applies: otherwise swapping or striking after every
+-- shot would fire faster than the gun allows.
+function Units.endBurst(def, w: WeaponState)
+	if w.burstLeft > 0 then
+		w.burstLeft = 0
+		w.nextShot += def.cooldown - def.burstGap
+	end
+end
+
 -- Puts another gun in hand. A reload that was under way is lost.
 function Units.setSlot(u, slot: number)
 	local st = state[u]
-	local _, old = Units.held(u)
-	old.reloadDone, old.burstLeft = 0, 0
+	local def, old = Units.held(u)
+	Units.endBurst(def, old)
+	old.reloadDone = 0
 	st.slot = slot
-	local _, new = Units.held(u)
-	new.burstLeft = 0
 	Units.showGun(u)
 end
 
@@ -200,6 +217,23 @@ function Units.setVitals(u)
 		char:SetAttribute("Shield", st.shield)
 		char:SetAttribute("Health", st.health)
 		Armor.showShield(char, st.shield / T.maxShield)
+	end
+end
+
+-- Frost slows you: players slow themselves by this attribute (client Movement.luau), the server slows the bots.
+function Units.showChill(u)
+	local st = state[u]
+	local char = u.Character
+	if not st or not char then
+		return
+	end
+	local shown = math.ceil(st.chill * 20) / 20 -- in steps, so a thaw isn't a message every frame
+	if (char:GetAttribute("Chill") or 0) ~= shown then
+		char:SetAttribute("Chill", shown)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and not Units.isPlayer(u) then
+			hum.WalkSpeed = T.walkSpeed * (1 - T.Chill.slow * shown)
+		end
 	end
 end
 

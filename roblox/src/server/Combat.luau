@@ -76,6 +76,8 @@ export type Hit = {
 	at: Vector3?, -- where it landed, for the sparks; the chest if left out
 	from: Vector3?, -- where a blast went off, for the way the body falls
 	heavy: boolean?, -- a melee strike: a bigger show
+	shieldMult: number?, -- harder or softer on shields than on health
+	healthMult: number?,
 }
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
@@ -91,7 +93,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	if rules.kill then
 		st.shield, left = 0, 999
 	elseif wasShielded then
-		local mult = if head and headMult then T.headShieldMult else 1
+		local mult = (rules.shieldMult or 1) * (if head and headMult then T.headShieldMult else 1)
 		local over = amount * mult - st.shield
 		st.shield = math.max(0, -over)
 		left = if over > 0 and rules.bleed then over / mult else 0
@@ -99,7 +101,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 		left = amount * headMult
 	end
 	if not rules.shieldOnly then
-		st.health -= left
+		st.health -= left * (rules.healthMult or 1)
 	end
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
@@ -120,9 +122,23 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	end
 end
 
--- Every frame: shields recharge once a unit has gone a while without being hit.
+-- The Chill Ray has caught someone: `amount` more frost, up to 1.
+function Combat.chill(victim, attacker, amount: number)
+	local st = state[victim]
+	if Match.over or not st or not st.alive or not Units.isFoe(attacker, victim) then
+		return
+	end
+	st.chill, st.chillAt = math.min(1, st.chill + amount), os.clock()
+	Units.showChill(victim)
+end
+
+-- Every frame: shields recharge once a unit has gone a while without being hit, and frost thaws.
 function Combat.step(now: number, dt: number)
 	for u, st in state do
+		if st.alive and st.chill > 0 and now - st.chillAt > T.Chill.hold then
+			st.chill = math.max(0, st.chill - T.Chill.thaw * dt)
+			Units.showChill(u)
+		end
 		if st.alive and st.shield < T.maxShield and now - st.lastHit > T.shieldDelay then
 			st.shield = math.min(T.maxShield, st.shield + T.shieldRate * dt)
 			Units.setVitals(u)

@@ -13,6 +13,15 @@ local Movement = {}
 
 local crouched = false
 
+-- Your walking speed: slower crouched, and slower the more frost the Chill Ray has put on you.
+local function pace(hum: Humanoid)
+	local chill = (hum.Parent :: Instance):GetAttribute("Chill") or 0
+	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill)
+	if math.abs(hum.WalkSpeed - speed) > 0.01 then
+		hum.WalkSpeed = speed
+	end
+end
+
 function Movement.setCrouch(on: boolean)
 	crouched = on
 	local char = player.Character
@@ -21,7 +30,7 @@ function Movement.setCrouch(on: boolean)
 		-- EyeLift puts everyone's eyes at the same height, whatever their avatar's shape (Characters/Armor.luau)
 		local lift = (char :: Model):GetAttribute("EyeLift") or 0
 		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
-		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
+		pace(hum)
 	end
 end
 
@@ -88,6 +97,7 @@ end
 
 -- Every frame while alive.
 function Movement.step(hum: Humanoid, hrp: BasePart)
+	pace(hum)
 	if prey then
 		stepLunge(hum, hrp)
 		return
