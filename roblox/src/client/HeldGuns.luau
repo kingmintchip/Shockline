@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
+local CoreLook = require(script.Parent.CoreLook)
 local S = T.S
 
 local HeldGuns = {}
@@ -77,7 +78,8 @@ local function take(char: Model, h: Held, id: string)
 	end
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
 	local src = models and models:FindFirstChild(id)
-	local gun = if src then Guns.withoutHands(src :: Model) else blockGun(id)
+	local gun = if id == "core" then CoreLook.make(0.55, Vector3.new(0, 0.08, -0.2) * S, true)
+		elseif src then Guns.withoutHands(src :: Model) else blockGun(id)
 	gun.Name = "HeldGun"
 	gun:ScaleTo(GUN_SCALE)
 	local grip = gun.PrimaryPart :: BasePart
@@ -163,7 +165,7 @@ function HeldGuns.step(dt: number, now: number)
 		GunPose.apply(h.rig, {
 			pitch = h.pitch, kick = h.kick, flinch = h.flinch, reload = reload, melee = if h.act == "melee" then t else nil,
 			slash = slash, side = h.side, throw = if h.act == "throw" then t else nil,
-			support = h.support, magWell = h.magWell, oneHanded = T.Weapons[h.id :: string].kind == "blade",
+			support = h.support, magWell = h.magWell, oneHanded = h.id == "blade" or h.id == "core",
 		})
 	end
 end

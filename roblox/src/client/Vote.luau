@@ -51,6 +51,17 @@ local function label(parent: Instance, y: number, height: number, size: number):
 	return l
 end
 
+-- Party modes have long names, which shrink to fit on two lines.
+local function modeLabel(parent: Instance): TextLabel
+	local l = label(parent, 40, 32, 20)
+	l.TextWrapped = true
+	l.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = 20
+	limit.Parent = l
+	return l
+end
+
 local heading = label(panel, 0, 28, 22)
 heading.TextStrokeTransparency = 0.5
 
@@ -94,7 +105,7 @@ for i = 1, CARDS do
 	b.Activated:Connect(function()
 		send(i)
 	end)
-	cards[i] = { button = b, edge = edge, stripes = stripes, mode = label(b, 44, 26, 20), map = label(b, 70, 22, 16), votes = label(b, 98, 22, 16) }
+	cards[i] = { button = b, edge = edge, stripes = stripes, mode = modeLabel(b), map = label(b, 70, 22, 16), votes = label(b, 98, 22, 16) }
 end
 
 function Vote.draw()
