@@ -52,6 +52,7 @@ end
 local output = stage("AudioDeviceOutput", "Output")
 output.Player = player
 local limiter = stage("AudioLimiter", "Limiter", output) -- big moments stay big without crackling
+limiter.MaxLevel = -1 -- dB: a little room for the peaks between samples
 local ears = Instance.new("AudioListener")
 ears.AudioInteractionGroup = GROUP
 ears.Parent = workspace.CurrentCamera
