@@ -14,10 +14,16 @@
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
---   Social     the friends panel: inviting, joining, and a private server's settings
+--   Menus      the menu buttons and the panel they open
+--   Settings   sensitivity, field of view and button places, and saving them
+--   SettingsMenu  the menu to change them
+--   TouchEditor  moving and resizing the on-screen buttons
+--   Progress   your level and challenges: a menu, and messages when you complete one
+--   Social     the friends menu: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Vote       choosing the next map and mode in the lobby
+--   Device     tells the server what you play on
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -29,6 +35,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
+local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
@@ -36,15 +43,19 @@ local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
+local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Onboarding = require(script.Parent.Onboarding)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
+local Progress = require(script.Parent.Progress)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Settings = require(script.Parent.Settings)
+local SettingsMenu = require(script.Parent.SettingsMenu)
 local Social = require(script.Parent.Social)
 local TeamMarks = require(script.Parent.TeamMarks)
 local Tracers = require(script.Parent.Tracers)
@@ -54,6 +65,7 @@ local Weapons = require(script.Parent.Weapons)
 
 local player = Players.LocalPlayer
 
+Settings.start()
 Input.start()
 Aim.start()
 Pickups.start()
@@ -61,7 +73,11 @@ Scoreboard.start()
 Round.start()
 TeamMarks.start()
 Vote.start()
+Menus.start()
 Social.start()
+SettingsMenu.start()
+Progress.start()
+Device.start()
 Range.start()
 Onboarding.start()
 
@@ -92,7 +108,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
-	Input.step(not Round.isArmed() or Social.isOpen())
+	Input.step(not Round.isArmed() or Menus.isOpen())
 end)
 
 RunService.PreSimulation:Connect(function(dt)

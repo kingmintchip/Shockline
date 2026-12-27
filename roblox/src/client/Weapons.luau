@@ -18,6 +18,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
+local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 
@@ -225,6 +226,9 @@ end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
+	if not enabled then
+		return -- LB goes through the menus then
+	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
 	for i = 1, #order - 1 do
@@ -287,8 +291,8 @@ end
 function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
-	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
-	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
+	camera.FieldOfView = Settings.get("fov") / (if zoomed then weapon().zoom else 1)
+	UserInputService.MouseDeltaSensitivity = Settings.get("mouse") * Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.
@@ -310,7 +314,7 @@ end
 
 -- How much slower the view should turn than normal: 1, or less while zoomed.
 function Weapons.zoomFactor(): number
-	return if zoomed then 1 / weapon().zoom else 1
+	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
 end
 
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
@@ -407,5 +411,9 @@ function Weapons.reset()
 end
 
 Weapons.equip = equip
+
+Settings.onChange(function()
+	Weapons.setZoom(zoomed)
+end)
 
 return Weapons

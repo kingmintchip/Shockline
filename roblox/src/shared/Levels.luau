@@ -60,17 +60,17 @@ local DAILY: { { Challenge } } = {
 		{ id = "d_kill25", count = "kill", goal = 25, text = "Get 25 kills" },
 	},
 	{
-		{ id = "d_carbine10", count = "carbine", goal = 10, text = "Get 10 kills with the Carbine" },
+		{ id = "d_carbine10", count = "carbine", goal = 10, text = "Get 10 Carbine kills" },
 		{ id = "d_melee5", count = "melee", goal = 5, text = "Get 5 melee kills" },
-		{ id = "d_power5", count = "power", goal = 5, text = "Get 5 kills with power weapons" },
-		{ id = "d_pistol8", count = "pistol", goal = 8, text = "Get 8 kills with the Mag Pistol" },
+		{ id = "d_power5", count = "power", goal = 5, text = "Get 5 power weapon kills" },
+		{ id = "d_pistol8", count = "pistol", goal = 8, text = "Get 8 Mag Pistol kills" },
 		{ id = "d_grenade3", count = "grenade", goal = 3, text = "Get 3 grenade kills" },
 	},
 	{
 		{ id = "d_shield20", count = "shield", goal = 20, text = "Break 20 shields" },
 		{ id = "d_head5", count = "head", goal = 5, text = "Get 5 headshot kills" },
-		{ id = "d_streak2", count = "streak", goal = 2, text = "Get 3 kills in one life, twice" },
-		{ id = "d_field5", count = "field", goal = 5, text = "Get 5 kills with field weapons" },
+		{ id = "d_streak2", count = "streak", goal = 2, text = "3 kills in one life, twice" },
+		{ id = "d_field5", count = "field", goal = 5, text = "Get 5 field weapon kills" },
 	},
 }
 local WEEKLY: { { Challenge } } = {
@@ -84,11 +84,11 @@ local WEEKLY: { { Challenge } } = {
 		{ id = "w_head30", count = "head", goal = 30, text = "Get 30 headshot kills" },
 	},
 	{
-		{ id = "w_power25", count = "power", goal = 25, text = "Get 25 kills with power weapons" },
+		{ id = "w_power25", count = "power", goal = 25, text = "Get 25 power weapon kills" },
 		{ id = "w_melee20", count = "melee", goal = 20, text = "Get 20 melee kills" },
 		{ id = "w_hill180", count = "hill", goal = 180, text = "Score 3 minutes in Hill Hop" },
 		{ id = "w_grenade12", count = "grenade", goal = 12, text = "Get 12 grenade kills" },
-		{ id = "w_streak10", count = "streak", goal = 10, text = "Get 3 kills in one life, 10 times" },
+		{ id = "w_streak10", count = "streak", goal = 10, text = "3 kills in one life, 10 times" },
 	},
 }
 
