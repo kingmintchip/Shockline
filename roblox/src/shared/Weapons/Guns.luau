@@ -63,11 +63,16 @@ function Guns.solveImport(matches: { Match }): (number, CFrame, number)
 	return scale, best, bestErr
 end
 
+-- Colour and shine, from a line of GunRig.paints, ArmorRig.paints or Cosmetics.luau.
+function Guns.coat(p: BasePart, c)
+	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
+	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+end
+
 local function paint(p: BasePart, mat: string)
 	local c = RIG.paints[mat]
-	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
+	Guns.coat(p, c)
 	p.Transparency = if c.alpha then 1 - c.alpha else 0
-	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 end
 
 -- Builds every gun that the import has. An older import without the newer guns still gives the ones it has.
@@ -205,6 +210,17 @@ function Guns.paintTeam(model: Model, color: Color3)
 	for _, d in model:GetChildren() do
 		if d:GetAttribute("Mat") == RIG.team then
 			(d :: BasePart).Color = color
+		end
+	end
+end
+
+-- Paints a gun and its sleeves in the given colours, by material (Cosmetics.luau). Every other piece goes back to its
+-- standard look, except the team bands. Block guns have no materials and stay as they are.
+function Guns.wear(model: Model, skin, trim)
+	for _, d in model:GetChildren() do
+		local mat = d:GetAttribute("Mat")
+		if mat and mat ~= RIG.team then
+			Guns.coat(d :: BasePart, (skin and skin[mat]) or (trim and trim[mat]) or RIG.paints[mat])
 		end
 	end
 end

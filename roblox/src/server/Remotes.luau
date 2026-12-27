@@ -26,6 +26,7 @@ local Remotes = {
 	JoinFriend = remote("JoinFriend"), -- client -> server: take me to this friend's match
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
 	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
+	Equip = remote("Equip"), -- client -> server: wear this in that slot
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
 	Act = remote("Act"), -- server -> everyone: a character started a "reload", "melee", "slash" or "throw"
 	Projectile = remote("Projectile"), -- server -> everyone: something started flying

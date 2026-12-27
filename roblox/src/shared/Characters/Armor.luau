@@ -8,6 +8,8 @@
 --      very wide ones, whose arms would stick out far past the hitbox.
 --   3. Stretches each piece of armor to fit the avatar's own limbs (ArmorRig.luau says what each one fits).
 --   4. Paints the trim in the player's colour.
+-- Armor.wear then puts on the player's own helmet and trim (Cosmetics.luau). Helmets other than the Slot come from
+-- roblox/assets/shockline_helmets.glb, a second import.
 -- Hitbox.luau is separate, and the same for everyone.
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -41,6 +43,9 @@ local COLOR_SHIELD = Color3.fromRGB(SHIELD[1], SHIELD[2], SHIELD[3])
 local COLOR_BROKEN = Color3.fromRGB(255, 63, 90)
 local COLOR_OFF = Color3.fromRGB(28, 26, 34)
 
+-- Materials that show the team or the shield, whose colours change during a fight
+local KEEP = { [RIG.team] = true, ShieldGlow = true, PackLight1 = true, PackLight2 = true, PackLight3 = true }
+
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
@@ -52,11 +57,12 @@ end
 -- ---------------------------------------------------------------- the import
 type Piece = { part: BasePart, turn: CFrame, mat: string, center: Vector3 }
 local templates: { [string]: { Piece } }? = nil -- slot -> pieces, once installed
+local helmets: { [string]: { Piece } } = {} -- the same for every helmet but the Slot
 
-local function findImport(): Instance?
+local function findImport(name: string): Instance?
 	for _, place in { workspace :: Instance, ServerStorage } do
 		for _, d in place:GetDescendants() do
-			if d:IsA("Model") and string.lower(d.Name) == "shockline_armor" then
+			if d:IsA("Model") and string.lower(d.Name) == name then
 				return d
 			end
 		end
@@ -64,12 +70,12 @@ local function findImport(): Instance?
 	return nil
 end
 
--- Reads the import, undoes the scale and turn the importer gave it, and paints it. Call once on the server.
-function Armor.install(): boolean
-	local import = findImport()
+-- Reads an import, undoes the scale and turn the importer gave it, and paints it. `without`: what happens if it isn't there.
+local function read(name: string, slots, without: string): { [string]: { Piece } }?
+	local import = findImport(name)
 	if not import then
-		warn("[Shockline] No \"shockline_armor\" model found. Import roblox/assets/shockline_armor.glb with File > Import 3D. Players go without armor.")
-		return false
+		warn(`[Shockline] No "{name}" model found. Import roblox/assets/{name}.glb with File > Import 3D. {without}`)
+		return nil
 	end
 	local byName: { [string]: BasePart } = {}
 	for _, d in import:GetDescendants() do
@@ -78,23 +84,23 @@ function Armor.install(): boolean
 		end
 	end
 	local matches = {}
-	for _, slot in RIG.slots do
+	for _, slot in slots do
 		for _, pc in slot.pieces do
 			local part = byName[pc.name]
 			if not part then
-				warn(`[Shockline] shockline_armor has no piece "{pc.name}". Import roblox/assets/shockline_armor.glb again.`)
-				return false
+				warn(`[Shockline] {name} has no piece "{pc.name}". Import roblox/assets/{name}.glb again.`)
+				return nil
 			end
 			table.insert(matches, { part = part, want = (v3(pc.center) + v3(slot.layout)) * S })
 		end
 	end
 	local scale, turn, err = Guns.solveImport(matches)
 	if err > 0.01 * S then
-		warn(`[Shockline] shockline_armor doesn't match ArmorRig.luau (off by {err / S} m). Run export_armor.py and import again.`)
-		return false
+		warn(`[Shockline] {name} doesn't match ArmorRig.luau (off by {err / S} m). Run export_armor.py and import again.`)
+		return nil
 	end
 	local out = {}
-	for id, slot in RIG.slots do
+	for id, slot in slots do
 		out[id] = {}
 		for _, pc in slot.pieces do
 			local src = byName[pc.name]
@@ -109,16 +115,25 @@ function Armor.install(): boolean
 			p.CanTouch = false
 			p.Massless = true
 			p.CastShadow = true
-			p.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
-			p.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			Guns.coat(p, paint)
+			p.Transparency = if paint.alpha then 1 - paint.alpha else 0
 			p:SetAttribute("Mat", pc.mat)
 			table.insert(out[id], { part = p, turn = turn * src.CFrame.Rotation, mat = pc.mat, center = v3(pc.center) * S })
 		end
 	end
-	templates = out
 	if import:IsDescendantOf(workspace) then
 		import.Parent = ServerStorage
 	end
+	return out
+end
+
+-- Call once on the server.
+function Armor.install(): boolean
+	templates = read("shockline_armor", RIG.slots, "Players go without armor.")
+	if not templates then
+		return false
+	end
+	helmets = read("shockline_helmets", RIG.helmets, "Everyone wears the Slot helmet.") or {}
 	return true
 end
 
@@ -202,7 +217,7 @@ local function stretch(slot, limb: Vector3): Vector3
 	return Vector3.new(out[1], out[2], out[3])
 end
 
-local function wear(folder: Folder, body: BasePart, slot, pieces: { Piece })
+local function fit(folder: Instance, body: BasePart, id: string, slot, pieces: { Piece })
 	local by = stretch(slot, body.Size)
 	local origin: Vector3
 	if type(slot.anchor) == "string" then
@@ -216,6 +231,7 @@ local function wear(folder: Folder, body: BasePart, slot, pieces: { Piece })
 		p.Size = pc.part.Size * abs(pc.turn:Inverse() * by)
 		local at = CFrame.new(origin + pc.center * by) * pc.turn
 		p.CFrame = body.CFrame * at
+		p:SetAttribute("Slot", id)
 		p.Parent = folder
 		local w = Instance.new("Weld")
 		w.Part0, w.Part1 = body, p
@@ -291,7 +307,7 @@ function Armor.dress(char: Model, color: Color3): boolean
 		for _, name in slot.parts do
 			local body = char:FindFirstChild(name)
 			if body then
-				wear(folder, body :: BasePart, slot, templates[id])
+				fit(folder, body :: BasePart, id, slot, templates[id])
 			end
 		end
 	end
@@ -306,6 +322,37 @@ function Armor.paint(char: Model, color: Color3)
 	for _, d in if folder then folder:GetChildren() else {} do
 		if d:GetAttribute("Mat") == RIG.team then
 			(d :: BasePart).Color = color
+		end
+	end
+end
+
+-- Changes the helmet and colours of someone who has their armor on. Call it again after any change: what isn't given goes back
+-- to the standard look. The team's colour always stays.
+--   model    a helmet's shape, from ArmorRig.helmets; nil for the Slot
+--   helmet   colours for the helmet, by material
+--   trim     colours for everything, by material; the helmet's own win
+function Armor.wear(char: Model, look: { model: string?, helmet: any, trim: any })
+	local folder, head = char:FindFirstChild("Armor"), char:FindFirstChild("Head") :: BasePart?
+	if not folder or not head or not templates then
+		return
+	end
+	local id = if look.model and helmets[look.model] then look.model else nil
+	if folder:GetAttribute("Helmet") ~= id then
+		folder:SetAttribute("Helmet", id)
+		for _, d in folder:GetChildren() do
+			if d:GetAttribute("Slot") == "helmet" then
+				d:Destroy()
+			end
+		end
+		fit(folder, head, "helmet", if id then RIG.helmets[id] else RIG.slots.helmet, if id then helmets[id] else templates.helmet)
+		Armor.paint(char, char:GetAttribute("Color") :: Color3)
+	end
+	for _, d in folder:GetChildren() do
+		local mat = d:GetAttribute("Mat")
+		local own = look.helmet and d:GetAttribute("Slot") == "helmet" and look.helmet[mat]
+		local new = own or (look.trim and look.trim[mat])
+		if not KEEP[mat] then
+			Guns.coat(d :: BasePart, new or RIG.paints[mat])
 		end
 	end
 end

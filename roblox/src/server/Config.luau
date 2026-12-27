@@ -12,6 +12,7 @@
 --     neither. Shots that break the rules never count, whatever this says.
 --   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
 --   AnalyticsLog: true to print what would go to Roblox's analytics to the server log instead (default false)
+--   UnlockAll: true to own every skin, helmet and trim. Ignored outside Studio.
 local RunService = game:GetService("RunService")
 
 local main = script.Parent:WaitForChild("Main")
@@ -29,4 +30,5 @@ return {
 	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
 	analyticsLog = main:GetAttribute("AnalyticsLog") == true,
 	cheatKicks = main:GetAttribute("CheatKicks") == true,
+	unlockAll = main:GetAttribute("UnlockAll") == true and RunService:IsStudio(),
 }
