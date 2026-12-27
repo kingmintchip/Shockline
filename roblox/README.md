@@ -32,8 +32,9 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Social` (friends panel),
-  `Onboarding` (tips), `Range` (practice targets), `Hud`, `Scoreboard` and
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
+  data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
@@ -109,6 +110,19 @@ In Studio, check:
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
+
+## Sound
+- It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
+  (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
+  echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
+  is) and the set to upload, 89 files. Run it again when the browser game's sounds change, and upload what changed.
+- `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
+  but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
+  bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
+- Roblox plays only uploaded files. Import them with Studio's Asset Manager while signed in as the game's owner, then put
+  each asset id in `SoundIds.luau`. A file without an id is silent. A new gun needs its volume in `OWN` in the recorder.
+- They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
+- Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 
 ## Cheat checks
 Each player's own machine moves their character and says what their shots hit, so the server checks both. The numbers are
@@ -195,7 +209,7 @@ for levels (`xp`), currency, owned items and what is equipped. `src/server/Profi
 - `lune run tools/roblox/test_profile.luau` tests it against a pretend data store: quick rejoins, crashes, outages, shutdowns.
 
 ## Controls
-Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Walking, jumping and looking are Roblox's own. The rest is one list in `client/Input.luau`, built on
 Roblox's Input Action System.
 
 | | Keyboard and mouse | Controller | Phone or tablet |
@@ -208,13 +222,34 @@ Roblox's Input Action System.
 | Melee | F | B | MELEE |
 | Throw, change grenade | G, H | LT, LB | THROW, TYPE |
 | Crouch | Hold C or Shift | Click left stick | CROUCH |
-| Friends panel | P | D-pad down | Friends button |
+| Friends | P | D-pad down (LB and RB change menu) | Friends button |
+| Settings | M | D-pad down (LB and RB change menu) | Settings button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
-- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
 - Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
   and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
 - The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
+
+## Menus and settings
+- **Menus** (`client/Menus.luau`): buttons at the left edge and one panel. A menu adds itself with `Menus.add` and draws its rows;
+  freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
+- **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
+  view (60 to 105 degrees up and down) and volume. Look speeds multiply the player's own Roblox sensitivity.
+- **Move buttons** (touch): drag a button, tap it to change its size. Places are kept in jump button widths from Roblox's
+  jump button, so they suit another device too. Buttons can't cover Roblox's thumbstick area or the menu buttons, and the
+  thumbstick and jump button themselves stay where Roblox puts them.
+- **Saving**: changes count at once, and go to the server a second after the last one, into `settings` in the saved data. Only
+  what differs from normal is kept. `shared/Settings.luau` has the limits; the server applies them to what it is sent.
+- **Top bar**: everything but the crosshair, scope and screen tints uses `CoreUISafeInsets`, so nothing is under Roblox's
+  buttons or a notch. New screens should too.
+
+In Studio, check:
+- The match bars, score and menu buttons sit clear of the top bar and each other, on a phone too.
+- Turning feels even at look speeds of 0.2 and 3, for mouse, stick and thumb, and the view still stops straight up and down.
+- On a phone: drag FIRE, press Done, and FIRE works in its new place. No button fires while you move it.
+- Volume at 0 is silent, once the sounds are uploaded.
+- Settings survive leaving and rejoining (needs access to API services).
 
 ## Modes and voting
 Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
@@ -279,5 +314,4 @@ importer changing their scale and turn and dropping their colours. `python3 tool
 and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
 
 ## Not in this test yet
-The Swarm Pod, gun sounds and ambience (each sound has to be uploaded
-to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.
+The Swarm Pod, Roblox Server Authority (client prediction with rollback), and phone controls.

@@ -15,12 +15,13 @@
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Menus      the menu buttons and the panel they open
---   Settings   sensitivity, field of view and button places, and saving them
+--   Settings   sensitivity, field of view, volume and button places, and saving them
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
+--   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
@@ -33,6 +34,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
+local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
@@ -62,6 +64,7 @@ local Weapons = require(script.Parent.Weapons)
 local player = Players.LocalPlayer
 
 Settings.start()
+Audio.start()
 Input.start()
 Aim.start()
 Pickups.start()
@@ -97,6 +100,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Frost.step(dt)
 	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
+	Audio.step(now, if armed then char else nil, hum, hrp)
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
 	Hud.onTarget(armed and Aim.onTarget())
@@ -132,12 +136,14 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Weapons.setGrenades(a)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
+		Audio.own("pickup")
 		if a == "Health restored" then
 			Onboarding.healed()
 		end
 	elseif kind == "hit" then
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
+			Audio.own("kill")
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
@@ -152,6 +158,7 @@ end)
 Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: any, id: string)
 	if shooter == nil or shooter ~= player.Character then
 		local barrel = HeldGuns.fire(shooter) or from
+		Audio.shot(id, shooter, barrel)
 		for _, at in if typeof(to) == "table" then to else { to } do
 			Tracers.shot(T.Weapons[id], barrel, at)
 			Impacts.landed(barrel, at)
@@ -166,8 +173,11 @@ end)
 Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
-Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
-Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
+	HeldGuns.act(char, what, seconds)
+	Audio.act(char, what)
+end)
+Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	Impacts.hit(victim, attacker, kind, at, heavy)
 	if kind == "pop" and attacker and attacker == player.Character and victim ~= attacker then
 		Onboarding.broke()
@@ -177,7 +187,10 @@ Impacts.onMine = function(char: Model)
 	Range.struck(char)
 	Onboarding.landed()
 end
-Remotes.Death.OnClientEvent:Connect(Ragdolls.fall)
+Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?)
+	Audio.died(char, special)
+	Ragdolls.fall(char, from, kick, special)
+end)
 workspace.ChildRemoved:Connect(function(d)
 	if d.Name == "ShocklineMap" then
 		Ragdolls.clear() -- the floor they lay on has gone
@@ -187,6 +200,7 @@ end)
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
 	Weapons.reset()
+	Audio.reset()
 	char:WaitForChild("Humanoid")
 	Movement.setCrouch(false)
 	Weapons.equip()

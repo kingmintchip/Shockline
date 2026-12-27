@@ -195,7 +195,7 @@ local function land(u, target, off: Vector3)
 	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
 	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
 	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
+		bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
 	})
 end
 

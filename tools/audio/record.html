@@ -1,0 +1,61 @@
+<!doctype html>
+<script type="module">
+// Runs the browser game's own mixer (src/audio.js) faster than real time and hands back what would reach the speakers.
+// Used by record_roblox_sfx.mjs.
+import { Sfx } from '/src/audio.js';
+import { AUDIO } from '/src/audio_data.js';
+const RATE = 44100, LEAD = 1, random = Math.random;
+const decoded = {};
+const decoder = new OfflineAudioContext(2, 1, RATE);
+for (const [name, list] of Object.entries(AUDIO)) {
+  decoded[name] = await Promise.all(list.map((b64) => decoder.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer)));
+}
+function seed(s) { return () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }; }
+
+// plays: [{ at (seconds), name, vol, take (which recording; any if left out), p }]
+window.record = async ({ plays = [], seconds, map = 'confetti', ambience = false, steady = true, salt = 1 }) => {
+  const ctx = new OfflineAudioContext(2, Math.ceil((LEAD + seconds) * RATE), RATE);
+  // a gain with a start time is fully open until then, which clicks when a sound starts exactly on it; live play never does
+  const createGain = ctx.createGain.bind(ctx);
+  ctx.createGain = () => { const g = createGain(); g.gain.value = 0; return g; };
+  window.AudioContext = function () { return ctx; };
+  Math.random = seed(salt);
+  const sfx = new Sfx();
+  sfx.decodeAll = async () => {};
+  sfx.buffers = ambience ? decoded : Object.fromEntries(Object.entries(decoded).filter(([k]) => !k.startsWith('amb_')));
+  sfx.mapName = map;
+  if (ambience && steady) Math.random = () => 0; // from the start of the loop
+  sfx.init();
+  Math.random = seed(salt + 7);
+  const times = new Map();
+  for (const e of plays) { const t = Math.round((LEAD + (e.at || 0)) * RATE / 128) * 128 / RATE; times.set(t, [...(times.get(t) || []), e]); }
+  for (const [t, list] of times) {
+    const go = () => {
+      for (const e of list) {
+        if (e.take === undefined) { sfx.play(e.name, e.vol, e.p); continue; }
+        const all = sfx.buffers[e.name], was = Math.random;
+        sfx.buffers[e.name] = [all[e.take]];
+        Math.random = () => 0.5; // no pitch wander: the Roblox side adds its own
+        sfx.play(e.name, e.vol, e.p);
+        Math.random = was; sfx.buffers[e.name] = all;
+      }
+    };
+    ctx.suspend(t).then(() => { go(); ctx.resume(); });
+  }
+  const out = await ctx.startRendering();
+  Math.random = random;
+  // the mixer's waveshaper leaves a tiny constant offset, which nobody can hear: let it settle first, then take it out
+  const skip = LEAD * RATE, both = new Float32Array((out.length - skip) * 2), keep = 1 - (2 * Math.PI * 8) / RATE;
+  for (let c = 0; c < 2; c++) {
+    const d = out.getChannelData(c);
+    let y = 0;
+    for (let i = 1; i < d.length; i++) { y = keep * (y + d[i] - d[i - 1]); if (i >= skip) both[(i - skip) * 2 + c] = y; }
+  }
+  let s = ''; const b = new Uint8Array(both.buffer);
+  for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768));
+  return btoa(s);
+};
+window.takes = Object.fromEntries(Object.entries(decoded).map(([k, v]) => [k, v.length]));
+window.lengths = Object.fromEntries(Object.entries(decoded).map(([k, v]) => [k, v[0].length]));
+window.ready = true;
+</script>
