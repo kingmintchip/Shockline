@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local bladeLock = require(Shared.BladeLock)
 local Flight = require(Shared.Projectiles)
+local Party = require(Shared.Party)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
@@ -28,7 +29,7 @@ local camera = workspace.CurrentCamera
 
 local Weapons = {}
 
-local carry = table.clone(T.Loadout) -- your two guns
+local carry = table.clone(T.Loadout) -- your two guns, or only "core" while you have it in Live Wire (Units.sendCarry)
 local slot = 1
 local ammo = {} -- [id] = { mag, reserve }, predicted here, corrected by the server
 local firing = false
@@ -76,7 +77,11 @@ end
 local function refreshAmmo()
 	local d = weapon()
 	local a = ammo[d.id]
-	Hud.ammo(d.name, a.mag, if d.kind == "blade" then nil else a.reserve, os.clock() < reloadingUntil)
+	if d.kind == "core" then
+		Hud.ammo(d.name, "", nil, false)
+	else
+		Hud.ammo(d.name, a.mag, if d.kind == "blade" then nil else a.reserve, os.clock() < reloadingUntil)
+	end
 	ViewModel.setLoaded(a.mag > 0)
 end
 
@@ -155,7 +160,7 @@ function Weapons.swap(to: number?)
 		return
 	end
 	to = to or 3 - slot
-	if to == slot then
+	if to == slot or Weapons.isCore() then
 		return
 	end
 	slot = to :: number
@@ -221,7 +226,7 @@ function Weapons.throw()
 	if grenades[grenade] <= 0 then
 		Weapons.nextGrenade()
 	end
-	if not enabled or practising or not char or grenades[grenade] <= 0 or now < nextThrow then
+	if not enabled or practising or not char or Weapons.isCore() or grenades[grenade] <= 0 or now < nextThrow then
 		return
 	end
 	nextThrow = now + T.Grenades.cooldown
@@ -266,28 +271,37 @@ function Weapons.melee()
 	if now < nextMelee or not map then
 		return
 	end
-	nextMelee = now + T.meleeCooldown
+	local lunge, core = Party.melee(), Weapons.isCore()
+	nextMelee = now + (if core then T.Weapons.core.cooldown else T.meleeCooldown)
 	Weapons.used.melee += 1
 	if burstLeft > 0 then
 		burstLeft = 0
 		nextShot += weapon().cooldown - weapon().burstGap -- as on the server (Units.endBurst)
 	end
-	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
+	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), lunge)
 	send("Melee", who)
 	Weapons.setZoom(false)
-	local far = who ~= nil and Movement.lunge(who, T.meleeLunge, function(reached)
+	local function hit()
+		Impacts.strike(who :: Model)
+		local body = (who :: Model):FindFirstChild("UpperTorso") :: BasePart?
+		if core and body then
+			Tracers.shot(T.Weapons.arc, ViewModel.muzzle(), body.Position) -- lightning from the core to them
+			Audio.zap()
+		end
+	end
+	local far = who ~= nil and Movement.lunge(who, lunge, function(reached)
 		ViewModel.strike()
 		if reached then
-			Impacts.strike(who)
+			hit()
 		end
 	end)
-	Audio.swing(false, far)
-	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
+	Audio.swing(false, far, core)
+	ViewModel.melee(if far then lunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
 			local hum = who:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
-				Impacts.strike(who)
+				hit()
 			end
 		end)
 	end
@@ -339,6 +353,11 @@ function Weapons.isBlade(): boolean
 	return weapon().kind == "blade"
 end
 
+-- The core in Live Wire: fire and melee both swing it, and everything else waits.
+function Weapons.isCore(): boolean
+	return weapon().kind == "core"
+end
+
 function Weapons.isLocked(): boolean
 	return target ~= nil
 end
@@ -385,7 +404,12 @@ function Weapons.step(now: number)
 	spin = Spin.after(d, spin, now - lastStep, firing and ammo[d.id].mag > 0 and now >= reloadingUntil)
 	lastStep = now
 	ViewModel.setSpin(spin)
-	if d.kind == "blade" then
+	if d.kind == "core" then
+		if firing then
+			Weapons.melee()
+		end
+		return
+	elseif d.kind == "blade" then
 		if firing and triggerFresh and now >= nextShot then
 			triggerFresh = false
 			slash()

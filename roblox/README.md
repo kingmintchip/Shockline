@@ -115,7 +115,7 @@ In Studio, check:
 - It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
   (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
   echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
-  is) and the set to upload, 89 files. Run it again when the browser game's sounds change, and upload what changed.
+  is) and the set to upload, 91 files. Run it again when the browser game's sounds change, and upload what changed.
 - `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
   but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
   bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
@@ -192,7 +192,7 @@ next match.
 - Bots fill a team match up to 4v4 and a free-for-all up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
 - In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart or friends are split.
 - The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
-- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Vote`
+- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Party`, `Vote`
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
@@ -270,6 +270,40 @@ In Studio, check:
 - Bots walk onto the hill and hold it on all three maps, Gunmetal's shaft included.
 - After a vote for another map, its look, lighting and jump pads are right, and nobody drops in before it has loaded.
 - The vote cards leave room to walk about on a phone.
+
+## Party modes
+As in the browser game: party rules go on top of any mode, by adding their ids to its own with a `+`, such as
+`slayer+grabbag+orbit`. Rules are in `Tuning.Party` and `Tuning.Wire`; `shared/Party.luau` tells both sides what is on.
+- **Grab Bag** (`grabbag`): two random guns each life with extra ammo, and 1 to 3 Frags. The gun pads stay empty.
+- **Low Orbit** (`orbit`): 0.45 of the gravity. Jumps go higher and grenades fly further; jump pads land you where they
+  always do. The cheat checks use the same numbers.
+- **Live Wire** (`wire`, a mode of its own): carry the core and your team scores a point a second, first to 100. You can't
+  shoot while you have it: fire or melee swings it. It falls where you die and goes back to its pad after 15 seconds.
+- **Funhouse**: Big Head (`bighead`), Big Hands (`bighands`: longer melee reach, harder shove), Bobblehead (`bobble`) and
+  Confetti Kills (`confetti`). Popped heads and confetti stay until the next match. There are fewer scraps than in the
+  browser, because each one is a Part: 70 a death and 2,100 in all, less on slow devices (`Tuning.Party.confetti`).
+
+**Turning them on without a new build** (`server/Playlist.luau`). By default one of the three cards in a vote is a party
+mode at weekends, Friday 17:00 to Monday 08:00 UTC. To change that in the published game, open the experience's Configs
+page on Creator Hub (or File > Open Configs in Studio), add any of these keys and publish them. Servers use the new
+values from their next vote; a key that is missing or makes no sense falls back to `Tuning.Playlist`.
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `PartyWhen` | string | `weekend`, `always` or `off` |
+| `PartyCards` | number | how many of the three cards are party modes, 0 to 3 |
+| `PartyPlaylist` | string | the modes, with commas between: `slayer+grabbag, wire, hill+orbit+confetti` |
+
+The owner of a private server can pick any mode on the playlist on any day, unless `PartyWhen` is `off`.
+To try one in Studio, set `Mode` on the Main script to its id, or `Party` to `always` to get the cards in the vote.
+
+In Studio, check:
+- Low Orbit: jumps and pads feel right, and nobody is sent back, also with simulated lag.
+- Live Wire: the core in your hand and in others', the GRAB, KILL and ESCORT markers, and bots going for it on all maps.
+- Big heads and hands sit right on the armor and on the robots, in Grab Bag's guns too, and a shot at the edge of a big
+  head hits it.
+- Heads wobble without shaking, popped heads bounce and come to rest, and confetti lands flat. Watch the frame rate on a
+  phone once the floor is covered.
 
 ## How players and bots look
 Players keep their own Roblox avatar and wear Shockline armor over it. Bots are Mk2 robots.

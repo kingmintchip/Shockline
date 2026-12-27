@@ -1,5 +1,6 @@
 -- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
 -- ride again. The same code flies players (on their own machine) and bots (on the server).
+local Party = require(script.Parent.Party)
 local T = require(script.Parent.Tuning)
 local S = T.S
 
@@ -21,7 +22,10 @@ end
 
 -- How fast a pad throws you up. One with a Rise throws 1.2 m higher than the platform it serves.
 function Pads.speed(pad: Pad): number
-	return if pad.rise then math.sqrt(2 * T.gravity * (pad.rise + 1.2 * S)) elseif pad.lift then T.padUp * 12.2 / 11.2 else T.padUp
+	if pad.rise then
+		return math.sqrt(2 * Party.gravity() * (pad.rise + 1.2 * S))
+	end
+	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
@@ -51,7 +55,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
 				over = if here.push and (here.rise or hold) then here.pos else nil
-				drift = if here.push then here.push * T.padDrift else nil
+				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
 			elseif not here then
 				over, drift, clearY = nil, nil, nil

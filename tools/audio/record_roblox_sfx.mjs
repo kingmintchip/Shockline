@@ -9,8 +9,9 @@
 // Needs playwright and ffmpeg. Licenses: art/audio/CREDITS.md.
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
@@ -25,6 +26,7 @@ export const OWN = {
   explosion: 1.2, bounce: 0.7, orbBounce: 1, ricochet: 1, discHit: 1,
   hit: 0.7, head: 0.7, shieldPop: 1, shieldCharge: 0.8, beep: 1, kill: 0.8, death: 0.8, gib: 1, melt: 1,
   pickup: 1, land: 0.6, lanesOn: 1, lanesOff: 1,
+  partyHorn: 1, boing: 1, // party modes
 };
 
 // How loud it plays everyone else's, right beside you, where that isn't 1 (roblox/src/client/Sounds.luau has the same).
@@ -80,17 +82,32 @@ export function encode(x, gain, path, args) {
 
 const energy = (x) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0));
 
+function decode(path) {
+  const b = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', path, '-f', 'f32le', '-'], { maxBuffer: 1 << 28 }).stdout;
+  return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+}
+
+// The encoder never gives quite the same file twice. If nobody could hear the difference, the old one, which has been
+// uploaded, is as good.
+function sameSound(a, b) {
+  const x = decode(a), y = decode(b), n = Math.min(x.length, y.length);
+  if (Math.abs(x.length - y.length) > 0.05 * RATE * 2) return false;
+  return energy(x.slice(0, n).map((v, i) => v - y[i])) < 0.05 * energy(x);
+}
+
 async function main() {
   const out = join(ROOT, 'art/audio/roblox');
-  rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const rec = await openRecorder();
-  const rows = [], files = [];
+  const rows = [], files = [], changed = [];
   const save = (name, sounds, quality) => { // returns how loud to play them
     const loudest = Math.max(...sounds.map(peakOf));
     sounds.forEach((x, i) => {
       const file = `${name}${sounds.length > 1 || !name.startsWith('amb_') ? `_${i + 1}` : ''}.ogg`;
-      encode(x, 0.9 / loudest, join(out, file), ['-c:a', 'libvorbis', '-q:a', String(quality)]);
+      const old = join(out, file), fresh = join(tmpdir(), `shockline_${process.pid}.ogg`);
+      encode(x, 0.9 / loudest, fresh, ['-c:a', 'libvorbis', '-q:a', String(quality)]);
+      if (!existsSync(old) || !sameSound(old, fresh)) { copyFileSync(fresh, old); changed.push(file); }
+      rmSync(fresh);
       files.push(file);
     });
     return loudest / 0.9;
@@ -139,7 +156,7 @@ ${rows.join('\n')}
     mkdirSync(to, { recursive: true });
     for (const f of files) copyFileSync(join(out, f), join(to, `shockline_${f}`));
   }
-  console.log(files.length, 'files to upload');
+  console.log(`${files.length} files. New or changed, so to upload: ${changed.join(', ') || 'none'}`);
 }
 
 if (process.argv[1] === import.meta.filename) await main();

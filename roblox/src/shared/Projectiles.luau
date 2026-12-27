@@ -1,6 +1,7 @@
 -- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
 -- decides what it hits; every client flies its own copy of the same path to draw it, so nothing is sent while it is in
 -- the air. Both take the same fixed steps, so both see the same bounces.
+local Party = require(script.Parent.Party)
 local T = require(script.Parent.Tuning)
 
 local Projectiles = {}
@@ -59,7 +60,7 @@ local function step(f: Flight, d, params: RaycastParams): boolean
 	if f.age >= d.life then
 		return true
 	end
-	f.vel -= Vector3.new(0, d.gravity * STEP, 0)
+	f.vel -= Vector3.new(0, d.gravity * Party.weight() * STEP, 0)
 	local left = STEP
 	for _ = 1, 3 do -- a corner can take more than one bounce in a step
 		local move = f.vel * left
