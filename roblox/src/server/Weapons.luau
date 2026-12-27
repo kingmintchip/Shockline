@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local lock = require(Shared.BladeLock)
+local Party = require(Shared.Party)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
@@ -114,7 +115,6 @@ end
 -- when you arrive. Players lunge on their own machine and say who they went for; the server moves the bots.
 type Strike = { target: any, at: number, ends: number }
 local strikes: { [any]: Strike } = {} -- by who strikes
-local LUNGE = T.meleeLunge
 
 local function rootOf(u): BasePart?
 	local c = u.Character
@@ -140,7 +140,7 @@ local function checkTarget(p: Player, char: any)
 	end
 	local off = their.CFrame.Position - root.CFrame.Position
 	local flat = Vector3.new(off.X, 0, off.Z)
-	if off.Magnitude > LUNGE.lungeRange + 2 * S -- lag slack
+	if off.Magnitude > Party.melee().lungeRange + 2 * S -- lag slack
 		or (flat.Magnitude > 1 * S and flat.Unit:Dot(root.CFrame.LookVector) < 0.4)
 		or workspace:Raycast(root.CFrame.Position, off, solidParams) then
 		return nil
@@ -160,7 +160,7 @@ local function botTarget(u)
 		end
 	end
 	local aim = (root.CFrame * CFrame.Angles(u.Character:GetAttribute("Pitch") or 0, 0, 0)).LookVector
-	local char = lock(eye, aim, foes, solidParams, LUNGE)
+	local char = lock(eye, aim, foes, solidParams, Party.melee())
 	return if char then Units.byChar[char] else nil
 end
 
@@ -169,13 +169,14 @@ function Weapons.melee(u, char: any)
 	local st = state[u]
 	local now = os.clock()
 	local early = if Units.isPlayer(u) then 0.15 else 0 -- some slack for network jitter
+	local lunge = Party.melee()
 	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee - early then
 		return
 	end
-	st.nextMelee = math.max(now, st.nextMelee) + T.meleeCooldown
+	st.nextMelee = math.max(now, st.nextMelee) + (if st.core then T.Weapons.core.cooldown else T.meleeCooldown)
 	if Units.isPlayer(u) then
 		Units.endBurst(Units.held(u))
-		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, LUNGE)
+		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, lunge)
 		if Guard.held(u) then
 			return
 		end
@@ -185,7 +186,7 @@ function Weapons.melee(u, char: any)
 	if target then
 		-- a player's lunge is seen here a little late, so give it a moment longer to arrive
 		local late = if Units.isPlayer(u) then 0.25 else 0
-		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + LUNGE.lungeTime + late }
+		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + lunge.lungeTime + late }
 	end
 end
 
@@ -193,14 +194,19 @@ local function land(u, target, off: Vector3)
 	local a, b = rootOf(u) :: BasePart, rootOf(target) :: BasePart
 	local behind = b.CFrame.LookVector:Dot(a.CFrame.LookVector) > 0.5
 	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
-	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
-	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
-	})
+	local at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0)
+	local core = if state[u].core then T.Weapons.core else nil
+	if core then
+		Remotes.ShotFx:FireAllClients(u.Character, a.CFrame.Position, at, "arc") -- lightning from the core to them
+	end
+	Projectiles.push(target, (dir * 5 * S + Vector3.new(0, 2 * S, 0)) * Party.shove())
+	Combat.damage(target, u, if core then core.damage else T.meleeDamage, false, nil,
+		if core then core.name elseif behind then "Melee (from behind)" else "Melee", { bleed = true, kill = behind, heavy = true, at = at })
 end
 
 -- Every frame: strikes that are due, and bots in mid lunge.
 function Weapons.step(now: number)
+	local lunge = Party.melee()
 	for u, s in strikes do
 		local st, their = state[u], state[s.target]
 		local off = if st and st.alive and their and their.alive and not Match.over then gap(u, s.target) else nil
@@ -210,14 +216,14 @@ function Weapons.step(now: number)
 			local d = off.Magnitude
 			local last = now > s.ends
 			-- at the last moment, a player who is nearly there gets it: they may have arrived on their own screen
-			if d < LUNGE.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
+			if d < lunge.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
 				strikes[u] = nil
 				land(u, s.target, off)
 			elseif last then
 				strikes[u] = nil
 			elseif not Units.isPlayer(u) then
 				local root = rootOf(u) :: BasePart
-				root.AssemblyLinearVelocity = off.Unit * LUNGE.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, LUNGE.rise), 0)
+				root.AssemblyLinearVelocity = off.Unit * lunge.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, lunge.rise), 0)
 			end
 		end
 	end
@@ -291,7 +297,7 @@ function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: numbe
 	local st = state[u]
 	local now = os.clock()
 	local early = if Units.isPlayer(u) then 0.15 else 0
-	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
+	if Match.over or not st or not st.alive or st.core or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
 		return false
 	end
 	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
@@ -447,7 +453,7 @@ end
 
 local function onSwap(p: Player, slot: number)
 	local st = state[p]
-	if st and (slot == 1 or slot == 2) then
+	if st and not st.core and (slot == 1 or slot == 2) then
 		Units.setSlot(p, slot)
 		Units.sendAmmo(p)
 	end

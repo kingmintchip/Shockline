@@ -13,6 +13,7 @@ local Config = require(script.Parent.Config)
 local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Playlist = require(script.Parent.Playlist)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
@@ -34,27 +35,47 @@ local function shuffle(list)
 	return list
 end
 
--- Three choices, as different as they can be: every map and every mode comes up once if there are three of each.
+-- The three modes on offer. While party modes are on, they take the first of the places (server Playlist.luau).
+local function dealModes(): { string }
+	local modes, party = {}, Playlist.modes()
+	for id, mode in T.Modes do
+		if not mode.party then
+			table.insert(modes, id)
+		end
+	end
+	table.sort(modes)
+	shuffle(modes)
+	shuffle(party)
+	local playing = table.find(party, Modes.id)
+	if playing then
+		table.insert(party, table.remove(party, playing) :: string) -- last in line
+	end
+	local list = {}
+	for i = 1, math.min(Playlist.cards(), #party) do
+		list[i] = party[i]
+	end
+	for i = 1, CHOICES - #list do
+		table.insert(list, modes[(i - 1) % #modes + 1])
+	end
+	return shuffle(list)
+end
+
+-- Three choices, as different as they can be: every map and every mode comes up once if there are enough of each.
 -- Never the match just played.
 local function deal()
 	local maps = World.playable()
-	local modes = {}
-	for id in T.Modes do
-		table.insert(modes, id)
-	end
-	table.sort(modes)
 	local again
 	repeat
 		shuffle(maps)
-		shuffle(modes)
+		local modes = dealModes()
 		choices = {}
 		again = false
 		for i = 1, CHOICES do
-			local map, mode = maps[(i - 1) % #maps + 1], modes[(i - 1) % #modes + 1]
+			local map, mode = maps[(i - 1) % #maps + 1], modes[i]
 			choices[i] = { map = map, mode = mode }
 			again = again or (map == World.map and mode == Modes.id)
 		end
-	until not again or #maps * #modes <= CHOICES
+	until not again or #maps == 1
 end
 
 local function count(): { number }
@@ -69,7 +90,7 @@ local function show(picked: number?)
 	local list = {}
 	for i, c in choices do
 		local look = c.map.look
-		list[i] = { map = c.map.name, title = c.map.title, mode = T.Modes[c.mode].name, colors = { look.skyGrad[1], look.skyGrad[3], look.ground } }
+		list[i] = { map = c.map.name, title = c.map.title, mode = Modes.title(c.mode), colors = { look.skyGrad[1], look.skyGrad[3], look.ground } }
 	end
 	workspace:SetAttribute("Vote", HttpService:JSONEncode({ choices = list, counts = count(), picked = picked, host = if Host.pick then Host.name() else nil }))
 end

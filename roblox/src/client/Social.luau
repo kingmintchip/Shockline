@@ -117,6 +117,13 @@ local function button(id: string, text: string, on: boolean, press: () -> (), co
 	b.TextColor3 = if on then NAVY else WHITE
 	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Text = text
+	if #text > 24 then -- party modes have long names: shrink them to fit
+		b.TextScaled = true
+		b.TextWrapped = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 15
+		limit.Parent = b
+	end
 	b.Parent = rows
 	round(b)
 	b.Activated:Connect(press)

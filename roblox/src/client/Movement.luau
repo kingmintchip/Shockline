@@ -65,7 +65,7 @@ local function offTo(rule, hrp: BasePart, their: BasePart): Vector3
 	return if rule.flat then Vector3.new(off.X, 0, off.Z) else off
 end
 
--- Flies you at a character. `rule` is T.Weapons.blade or T.meleeLunge; `done` is called when you get there or give up.
+-- Flies you at a character. `rule` is T.Weapons.blade or Party.melee(); `done` is called when you get there or give up.
 -- Returns false if they are already in reach.
 function Movement.lunge(at: Model, rule: any, done: (reached: boolean) -> ()): boolean
 	local char = player.Character

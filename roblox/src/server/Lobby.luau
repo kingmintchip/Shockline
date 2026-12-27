@@ -79,7 +79,7 @@ local function showScores()
 	local top = Units.standings()
 	for i, row in rows do
 		local s = top[i]
-		local hill = if Modes.now.points == "hill" and s then `{s.hill} s on the hill   ` else ""
+		local hill = if Modes.isTimed() and s then `{s.hill} s {if Modes.now.points == "wire" then "with the core" else "on the hill"}   ` else ""
 		row.Text = if s then `{i}.  {s.unit.DisplayName}   {hill}{s.kills} / {s.deaths}` else ""
 	end
 end

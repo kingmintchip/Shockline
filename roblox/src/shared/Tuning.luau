@@ -143,6 +143,14 @@ T.Weapons = {
 		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
 		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
 	},
+
+	-- Not a gun: the core in the Live Wire mode, held in place of both guns. Fire or melee swings it, with a melee strike's
+	-- reach and lunge.
+	core = {
+		id = "core", name = "Live Wire", mode = "auto", burst = 1, burstGap = 0, kind = "core",
+		cooldown = 0.75, damage = 120, spread = 0, mag = 1, reserve = 0, reload = 0, zoom = 0, range = 4.2 * S,
+		tracer = Color3.fromRGB(255, 240, 74), kick = 0, priority = 9, botRange = { 0, 2.5 * S },
+	},
 }
 T.Loadout = { "carbine", "pistol" }
 
@@ -255,11 +263,66 @@ T.Teams = {
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
 }
 
--- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills" or "hill".
+-- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills", "hill" or "wire".
+-- party: only in the vote while party modes are on (T.Playlist).
 T.Modes = {
 	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
 	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
 	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+	wire = { name = "Live Wire", team = true, slots = 8, points = "wire", limit = 100, goal = "Hold the Live Wire for 100 seconds", party = true },
+}
+
+-- Party rules, laid over any mode by adding their ids to its own with a +: "slayer+grabbag+orbit" (shared/Party.luau).
+-- As in the browser game (GRAB_BAG, LOW_ORBIT and FUNHOUSE in config.js). `front`: goes before the mode's name.
+T.Party = {
+	order = { "grabbag", "orbit", "bighead", "bighands", "bobble", "confetti" },
+	grabbag = {
+		name = "Grab Bag", front = true,
+		-- two different guns each life, drawn by these weights, with their reserve times `reserve` (or `reserves`, for some)
+		weights = {
+			carbine = 1, pistol = 0.8, arc = 1, marksman = 1, scatter = 0.7, rail = 0.45, orb = 0.45, blade = 0.45, rocket = 0.45, saucer = 0.9,
+			chill = 0.9,
+		},
+		reserve = 1.5, reserves = { orb = 2, blade = 1 },
+		frags = { 1, 3 },
+	},
+	orbit = { name = "Low Orbit", front = true, gravity = 0.45, jump = 0.85 },
+	bighead = { name = "Big Head", scale = 3, hit = 2.6 }, -- hit: how much bigger the part you can shoot is
+	bighands = { name = "Big Hands", scale = 2.6, reach = 1.5, lunge = 1.3, push = 1.8 },
+	bobble = {
+		name = "Bobblehead", scale = 1.35, hit = 1.35,
+		spring = 140, damp = 7, drive = 0.02, -- drive: how far the head leans for each m/s^2
+		pop = 8.5 * S, -- how fast a head pops off
+	},
+	confetti = {
+		name = "Confetti Kills", speed = 6.5 * S, maxAir = 12,
+		pieces = 70, most = 2100, -- the browser game has 220 a death and 30,000 in all, but here every scrap is a Part
+		colors = {
+			Color3.fromHex("ff3d8b"), Color3.fromHex("3ff6ff"), Color3.fromHex("ffe14a"), Color3.fromHex("7dff6a"), Color3.fromHex("ff8a2a"),
+			Color3.fromHex("b47bff"), Color3.fromHex("ffffff"),
+		},
+	},
+}
+
+-- When party modes are in the vote, and which. These are only the defaults: the published game reads PartyWhen, PartyCards
+-- and PartyPlaylist from its Configs page on Creator Hub, which needs no new build (server Playlist.luau).
+T.Playlist = {
+	when = "weekend", -- or "always", or "off"
+	from = { 6, 17 }, -- a weekend, in UTC: Friday 17:00 (days count from Sunday, 1)
+	to = { 2, 8 }, -- to Monday 08:00
+	cards = 1, -- how many of the three choices are party modes
+	modes = {
+		"slayer+grabbag", "slayer+orbit", "wire", "slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
+		"slayer+grabbag+orbit",
+	},
+}
+
+-- Live Wire (config.js MODES.wire): a core lies on the map. Pick it up and your team scores a point a second, but you can't
+-- shoot while you hold it, only swing it.
+T.Wire = {
+	reach = 1.4 * S,
+	returnAfter = 15, -- seconds a dropped one lies there before it goes back
+	color = Color3.fromRGB(255, 240, 74), -- while nobody has it
 }
 
 -- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
