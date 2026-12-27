@@ -198,6 +198,10 @@ function Locker.start()
 		Menus.draw("locker")
 	end
 	player:GetAttributeChangedSignal("Owned"):Connect(redraw)
+	player.CharacterAdded:Connect(function(char)
+		char:WaitForChild("Armor", 10)
+		task.delay(0.3, redraw) -- there was no one to show while you were down
+	end)
 	for _, attribute in Cosmetics.attribute do
 		player:GetAttributeChangedSignal(attribute):Connect(function()
 			redraw()

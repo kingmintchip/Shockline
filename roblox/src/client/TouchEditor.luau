@@ -40,10 +40,8 @@ function TouchEditor.open(done: () -> ())
 	local picked: string? = nil
 	local drag: { name: string, input: InputObject, from: Vector2, start: Vector2 }? = nil
 
-	-- in the middle, where a button would hide who you are shooting at anyway
+	-- in the top left corner, over the menu buttons and the thumbstick, where no button can go
 	local card = Instance.new("Frame")
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.fromScale(0.5, 0.36)
 	card.Size = UDim2.fromOffset(300, 148)
 	card.BackgroundColor3 = Menus.NAVY
 	card.BackgroundTransparency = 0.1
