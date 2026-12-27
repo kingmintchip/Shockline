@@ -2210,21 +2210,36 @@ function Pads.speed(pad: Pad): number
 	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
+-- Landing against the edge of a ledge, Roblox lifts a body onto it so hard (60 studs/s) that it flies off the top. Limits
+-- that lift. Call every frame while alive; jumps, pads and blasts are in other states, so it leaves them alone.
+function Pads.steady(hum: Humanoid, hrp: BasePart)
+	local state = hum:GetState()
+	if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+		local v = hrp.AssemblyLinearVelocity
+		if v.Y > T.stepUp then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, T.stepUp, v.Z)
+		end
+	end
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.
 function Pads.rider(pads: { Pad }, hold: boolean?)
 	local rider = {}
 	local last, over, drift, clearY = nil, nil, nil, nil
+	local rising = false -- on the way up from a pad. FloorMaterial still names the floor until you are well clear of it
 
 	function rider.reset()
 		last, over, drift, clearY = nil, nil, nil, nil
+		rising = false
 	end
 
 	function rider.step(hum: Humanoid, hrp: BasePart)
 		local feet = hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0)
 		local v = hrp.AssemblyLinearVelocity
-		if hum.FloorMaterial ~= Enum.Material.Air then
+		rising = rising and v.Y > 1
+		if not rising and hum.FloorMaterial ~= Enum.Material.Air then
 			local here: Pad? = nil
 			for _, p in pads do
 				local off = feet - p.pos
@@ -2236,6 +2251,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 			if here and here ~= last then
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+				rising = true
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
@@ -2874,6 +2890,7 @@ local T = {
 	padDrift = 3.6 * S,
 	padRise = 3.0 * S,
 	padRadius = 1.2 * S,
+	stepUp = 14, -- studs/s: the fastest a body may be lifted onto a step or a ledge's edge. Ramps need 9
 }
 
 -- Aim help for sticks and thumbs, never for a mouse (game.js aimOverEnemy and magnetize). Angles in radians.
@@ -3038,7 +3055,7 @@ T.Grenades = {
 }
 
 -- Deaths (KICK in game.js, DEATH_FX in config.js): how hard a kill throws the body, in studs a second, and how often it
--- blows the body apart or melts it instead. By weapon name, as in the kill feed.
+-- bursts the body or melts it instead. By weapon name, as in the kill feed.
 T.Deaths = {
 	kick = {
 		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
@@ -3058,12 +3075,14 @@ T.FairPlay = {
 	speedRoom = 2 * S, -- how far ahead of that anyone may get
 	stallTime = 0.75, -- after a stalled connection, this much walking may arrive at once
 	hangTime = 1.5, -- someone who hangs in the air without moving is taken for a stalled connection for this long
-	heightRoom = 1.4 * S,
+	heightRoom = 1.4 * S, -- more in Low Orbit, as much as everyone stays longer in the air
+	jumpSlack = 1.06, -- Roblox throws a jump up this much faster than JumpPower
 	wallStall = 0.2, -- after a stall this long, a step through a corner is not held against them
 	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
 	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
 	padSlack = 1 * S,
-	footRadius = 0.9, footSlack = 1.5,
+	footWidth = 3, footSlack = 1.5, footLift = 2, -- a little wider than a body
+	touchWidth = 3.5, slideFall = 4, -- someone touching a wall may fall as slowly as this, in studs a second
 	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
 	-- shots
 	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.
@@ -3123,10 +3142,11 @@ T.Party = {
 	bobble = {
 		name = "Bobblehead", scale = 1.35, hit = 1.35,
 		spring = 140, damp = 7, drive = 0.02, -- drive: how far the head leans for each m/s^2
-		pop = 8.5 * S, -- how fast a head pops off
+		pop = 8.5 * S, -- how fast a helmet pops off
 	},
 	confetti = {
 		name = "Confetti Kills", speed = 6.5 * S, maxAir = 12,
+		puff = 24, -- scraps when a power weapon bursts a body in any mode, or a helmet pops off
 		pieces = 70, most = 2100, -- the browser game has 220 a death and 30,000 in all, but here every scrap is a Part
 		colors = {
 			Color3.fromHex("ff3d8b"), Color3.fromHex("3ff6ff"), Color3.fromHex("ffe14a"), Color3.fromHex("7dff6a"), Color3.fromHex("ff8a2a"),
@@ -4522,6 +4542,7 @@ local function step(u, m, dt: number)
 		roam(u, m, hum, root, dt)
 	end
 	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	Pads.steady(hum, root)
 	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
@@ -5129,10 +5150,14 @@ type Track = {
 local tracks: { [Player]: Track } = {}
 
 local mapParams: RaycastParams
+local touchParams = OverlapParams.new()
+touchParams.FilterType = Enum.RaycastFilterType.Include
+touchParams.MaxParts = 1
 local pads: { Pads.Pad } = {}
 local lanes: { BasePart } = {}
 World.onLoad(function()
 	mapParams = Flight.mapParams(World.root)
+	touchParams.FilterDescendantsInstances = mapParams.FilterDescendantsInstances
 	pads = Pads.list(World.root)
 	local folder = World.root:FindFirstChild("Lanes")
 	lanes = {}
@@ -5155,8 +5180,11 @@ end
 
 -- Standing on the map, or on someone's head. The server can't read Humanoid.FloorMaterial for players.
 local function grounded(p: Player, pos: Vector3, height: number): boolean
-	local r = F.footRadius
-	if workspace:Spherecast(pos, r, Vector3.new(0, r - height - F.footSlack, 0), mapParams) then
+	-- A flat box as wide as the body, for its corners can rest on the edge of a ledge or ramp that its middle is not over.
+	-- It starts above their middle: a cast ignores what it starts in, and such an edge can be as high as their waist.
+	local up = F.footLift
+	local down = Vector3.new(0, -up - height - F.footSlack, 0)
+	if workspace:Blockcast(CFrame.new(pos + Vector3.new(0, up, 0)), Vector3.new(F.footWidth, 0.1, F.footWidth), down, mapParams) then
 		return true
 	end
 	for u, st in Units.state do
@@ -5169,6 +5197,12 @@ local function grounded(p: Player, pos: Vector3, height: number): boolean
 		end
 	end
 	return false
+end
+
+-- Against a wall or the edge of a ledge, with any part of the body.
+local function touching(pos: Vector3, height: number): boolean
+	local size = Vector3.new(F.touchWidth, height + F.footLift, F.touchWidth)
+	return #workspace:GetPartBoundsInBox(CFrame.new(pos + Vector3.new(0, (F.footLift - height) / 2, 0)), size, touchParams) > 0
 end
 
 -- The fastest upward speed they can have from a pad at `feet`, or 0. If their connection stalled, `was` is where they were
@@ -5287,10 +5321,13 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.push = Vector3.zero
 	end
 	if stands then
-		t.top, t.rise = pos.Y, Party.jumpVel() + t.push.Y
+		t.top, t.rise = pos.Y, Party.jumpVel() * F.jumpSlack + t.push.Y
 	else
 		t.top += t.rise * dt
 		t.rise -= gravity * dt
+		if t.rise < -F.slideFall and touching(pos, height) then
+			t.rise = -F.slideFall -- rubbing down a wall, or caught on an edge for a moment, they fall slower than through air
+		end
 	end
 	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
 	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)
@@ -5300,7 +5337,7 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	end
 	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
 	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * gravity) else 0)
-	if not (pos.Y <= peak + F.heightRoom) then
+	if not (pos.Y <= peak + F.heightRoom * airtime) then -- small errors add up for as long as they are in the air
 		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
 		return
 	end
@@ -9847,8 +9884,8 @@ return Frost
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
--- necks (Bobblehead), heads that pop off and bounce (Bobblehead and Big Head), and bursts of confetti in place of a body
--- (Confetti Kills). The mess stays until the next match. How big heads and hands are is up to the server (BigParts.luau).
+-- necks (Bobblehead), helmets that pop off and bounce (Bobblehead and Big Head), and bursts of confetti in place of a body
+-- (Confetti Kills). In the browser the whole head comes off; here it stays on, for the content rating (Ragdolls.luau). The mess stays until the next match. How big heads and hands are is up to the server (BigParts.luau).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9953,42 +9990,48 @@ function Funhouse.pose(dt: number)
 	end
 end
 
--- ---------------------------------------------------------------- heads that pop off
-local MOST_HEADS = 40
+-- ---------------------------------------------------------------- helmets that pop off
+local MOST_HELMETS = 40
 type Loose = { model: Model, ball: BasePart?, still: number }
-local heads: { Loose } = {}
+local helmets: { Loose } = {}
 
--- What a body's head is made of: the helmet over an avatar's, the robot's own pieces, or the plain head if it has neither.
-local function headPieces(body: Model): { BasePart }
-	local head = body:FindFirstChild("Head")
+-- The helmet over an avatar's head. The robots' helmets are their heads, so they have none to lose.
+local function helmetPieces(body: Model, head: BasePart): { BasePart }
 	local list = {}
-	for _, name in { "Armor", "Skin" } do
-		local folder = body:FindFirstChild(name)
-		for _, d in if folder then folder:GetChildren() else {} do
-			local w = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
-			if w and (w :: any).Part0 == head then
-				table.insert(list, d :: BasePart)
-			end
+	local armor = body:FindFirstChild("Armor")
+	for _, d in if armor then armor:GetChildren() else {} do
+		local w = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
+		if w and (w :: any).Part0 == head then
+			table.insert(list, d :: BasePart)
 		end
-	end
-	if #list == 0 and head then
-		table.insert(list, head :: BasePart)
 	end
 	return list
 end
 
--- Takes the head off `body` (the copy that Ragdolls.luau drops) and sends it flying. `away`: the way the blow went.
-function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
-	local pieces = headPieces(body)
+-- Knocks the helmet off `body` (the copy that Ragdolls.luau drops) in a puff of confetti. The head under it, which
+-- Armor.luau hides, shows again and stays where it is. `away`: the way the blow went.
+function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
+	local head = body:FindFirstChild("Head") :: BasePart?
+	if not head then
+		return
+	end
+	Funhouse.burst(head.CFrame.Position, vel, away, C.puff)
+	local pieces = helmetPieces(body, head)
 	if #pieces == 0 then
 		return
+	end
+	head.Transparency = 0
+	for _, d in head:GetChildren() do
+		if d:IsA("Decal") then
+			d.Transparency = 0
+		end
 	end
 	local middle = Vector3.zero
 	for _, p in pieces do
 		middle += p.CFrame.Position / #pieces
 	end
 	local model = Instance.new("Model")
-	model.Name = "LooseHead"
+	model.Name = "LooseHelmet"
 	local ball = Instance.new("Part")
 	ball.Name = "Ball"
 	ball.Shape = Enum.PartType.Ball
@@ -10031,9 +10074,9 @@ function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
 	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
-	table.insert(heads, { model = model, ball = ball, still = 0 })
-	while #heads > math.max(4, MOST_HEADS * Quality.level()) do
-		(table.remove(heads, 1) :: Loose).model:Destroy()
+	table.insert(helmets, { model = model, ball = ball, still = 0 })
+	while #helmets > math.max(4, MOST_HELMETS * Quality.level()) do
+		(table.remove(helmets, 1) :: Loose).model:Destroy()
 	end
 end
 
@@ -10048,14 +10091,14 @@ local function settle(h: Loose)
 	h.ball = nil
 end
 
-local function stepHeads(dt: number)
-	for i = #heads, 1, -1 do
-		local h = heads[i]
+local function stepHelmets(dt: number)
+	for i = #helmets, 1, -1 do
+		local h = helmets[i]
 		if not h.ball then
 			continue
 		elseif not h.ball:IsDescendantOf(workspace) then -- fell out of the world
 			h.model:Destroy()
-			table.remove(heads, i)
+			table.remove(helmets, i)
 			continue
 		end
 		h.still = if h.ball.AssemblyLinearVelocity.Magnitude < 0.45 * S then h.still + dt else 0
@@ -10098,10 +10141,10 @@ local function takeScrap(): BasePart
 	return p
 end
 
--- A body bursts. `away`: the way the blow went, or zero.
-function Funhouse.burst(middle: Vector3, vel: Vector3, away: Vector3)
+-- A body bursts. `away`: the way the blow went, or zero. `pieces`: how many scraps, if not the full C.pieces.
+function Funhouse.burst(middle: Vector3, vel: Vector3, away: Vector3, pieces: number?)
 	mess.Parent = workspace
-	for _ = 1, math.max(16, math.floor(C.pieces * Quality.level())) do
+	for _ = 1, math.max(8, math.floor((pieces or C.pieces) * Quality.level())) do
 		local out = Vector3.new(between(-1, 1), between(-0.2, 1), between(-1, 1))
 		out = if out.Magnitude > 0.01 then out.Unit else Vector3.yAxis
 		local p = takeScrap()
@@ -10158,16 +10201,16 @@ end
 -- ----------------------------------------------------------------
 -- Every frame.
 function Funhouse.step(dt: number)
-	stepHeads(dt)
+	stepHelmets(dt)
 	stepScraps(dt)
 end
 
 -- Sweeps up, for a new match or a new map.
 function Funhouse.clear()
-	for _, h in heads do
+	for _, h in helmets do
 		h.model:Destroy()
 	end
-	table.clear(heads)
+	table.clear(helmets)
 	table.clear(flying)
 	for _, p in scraps do
 		p.CFrame = AWAY
@@ -11255,7 +11298,8 @@ return Hud
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
 --   shield   cyan sparks, and the body lights up cyan
 --   pop      the shield breaks: a big burst and a brighter, longer flash
---   body     red sparks and a short red flash
+--   body     orange sparks and a short red flash (never red sparks: Roblox counts those as blood)
+--   burst    a body bursts (Ragdolls.luau): a big orange shower, and no flash
 --   a wall   a few yellow sparks
 -- Your own hits show at once, without waiting for the server (Impacts.shot, Impacts.strike). Everyone else's, and the ones
 -- on you, come from the server (Impacts.hit).
@@ -11278,12 +11322,13 @@ local Impacts = {}
 
 Impacts.onMine = function(_char: Model) end -- your shot or strike landed on someone (Main sets this)
 
-type Look = { color: Color3, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
+type Look = { color: Color3, spark: Color3?, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
 local LOOKS: { [string]: Look } = {
 	wall = { color = Color3.fromRGB(255, 208, 144), count = 5, speed = 3, size = 0.07 },
 	shield = { color = Color3.fromRGB(143, 248, 255), count = 9, speed = 4, size = 0.12, fill = 0.35, time = 0.3, flinch = 0.4 },
 	pop = { color = Color3.fromRGB(143, 248, 255), count = 40, speed = 7, size = 0.16, fill = 0.05, time = 0.55, flinch = 1 },
-	body = { color = Color3.fromRGB(255, 70, 60), count = 10, speed = 4, size = 0.12, fill = 0.45, time = 0.2, flinch = 0.7 },
+	burst = { color = Color3.fromRGB(255, 160, 40), count = 40, speed = 7, size = 0.16 },
+	body = { color = Color3.fromRGB(255, 70, 60), spark = Color3.fromRGB(255, 160, 40), count = 10, speed = 4, size = 0.12, fill = 0.45, time = 0.2, flinch = 0.7 },
 }
 
 -- ---------------------------------------------------------------- sparks
@@ -11296,7 +11341,7 @@ local function makeEmitter(look: Look): ParticleEmitter
 	spot.Name = "ShocklineSparks"
 	local e = Instance.new("ParticleEmitter")
 	e.Rate = 0
-	e.Color = ColorSequence.new(Color3.new(1, 1, 1), look.color)
+	e.Color = ColorSequence.new(Color3.new(1, 1, 1), look.spark or look.color)
 	e.LightEmission = 1
 	e.LightInfluence = 0
 	e.Size = NumberSequence.new(look.size * S, 0)
@@ -11414,6 +11459,11 @@ function Impacts.shot(res: RaycastResult?)
 	elseif Hitbox.areFoes(player.Character, char) then
 		mine(char, kindFor(char), res.Position)
 	end
+end
+
+-- A body bursts.
+function Impacts.burst(at: Vector3)
+	sparks("burst", at)
 end
 
 -- A disc has glanced off a wall.
@@ -11646,7 +11696,7 @@ return Input
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
---   Funhouse   wobbling heads, popped heads and confetti
+--   Funhouse   wobbling heads, popped helmets and confetti
 --   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
@@ -11706,14 +11756,10 @@ RunService.RenderStepped:Connect(function(dt)
 	Quality.step(dt)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local alive = hum ~= nil and hum.Health > 0
 	local armed = alive and Round.isArmed()
 	if alive then
 		Weapons.step(now)
-		if hrp then
-			Movement.step(hum :: Humanoid, hrp)
-		end
 	end
 	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
 	Projectiles.step(dt)
@@ -11734,6 +11780,13 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 RunService.PreSimulation:Connect(function(dt)
+	-- movement sets speeds, so it runs right before the physics, which goes on even while nothing is drawn
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if hum and hrp and hum.Health > 0 then
+		Movement.step(hum, hrp)
+	end
 	HeldGuns.step(dt, os.clock())
 	Funhouse.pose(dt)
 end)
@@ -11816,7 +11869,8 @@ end)
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
 	Weapons.reset()
-	char:WaitForChild("Humanoid")
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- your own machine moves you, so the server can't turn this off
 	Movement.setCrouch(false)
 	Weapons.equip()
 	Movement.reset()
@@ -11928,16 +11982,19 @@ local function stepLunge(hum: Humanoid, hrp: BasePart)
 	hrp.AssemblyLinearVelocity = off.Unit * rule.lungeSpeed + Vector3.new(0, up, 0)
 end
 
--- Every frame while alive.
+-- Before every physics step while alive (RunService.PreSimulation).
 function Movement.step(hum: Humanoid, hrp: BasePart)
 	pace(hum)
+	Pads.steady(hum, hrp)
 	if prey then
 		stepLunge(hum, hrp)
 		return
 	end
 	if thrown then
 		-- as on the jump pads: the Humanoid brakes in the air when no key is held, so keep the speed until you steer or land
-		local landed = hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
+		-- FloorMaterial still names the floor on the way up, until well clear of it
+		local falling = hrp.AssemblyLinearVelocity.Y <= 1
+		local landed = falling and hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
 		if landed or hum.MoveDirection.Magnitude > 0.1 and os.clock() - thrownAt > 0.25 then
 			thrown = nil
 		else
@@ -12812,7 +12869,9 @@ return Quality
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
--- in src/ragdoll.js. Power weapons sometimes blow it apart instead, and the Ion Cleaver melts it (T.Deaths).
+-- in src/ragdoll.js. Power weapons sometimes burst it instead, and the Ion Cleaver melts it (T.Deaths).
+-- Content rating: Roblox counts dismemberment as gore. So no limb or head ever comes off a body here, unlike in the browser
+-- game: a burst body vanishes into armor plates, sparks and confetti, and only helmets pop off. Keep it that way.
 -- It is only for show: every client drops its own copy of the body and hides the real one, so bodies cost the server
 -- nothing and never get in anyone's way (the "Ragdolls" collision group touches the map and nothing else).
 local CollectionService = game:GetService("CollectionService")
@@ -12826,6 +12885,7 @@ local GunPose = require(Shared.Characters.GunPose)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Party = require(Shared.Party)
 local Funhouse = require(script.Parent.Funhouse)
+local Impacts = require(script.Parent.Impacts)
 local Quality = require(script.Parent.Quality)
 local Round = require(script.Parent.Round)
 local S = T.S
@@ -12836,6 +12896,8 @@ local LIFE = 7 -- seconds a body stays
 local FADE = 0.6
 local MOST = 6 -- bodies at once, on a device that can take it
 local MELT_TIME = 1.4
+local PLATES = 12 -- thrown by a body that bursts
+local PLATE_COLOR = Color3.fromRGB(236, 228, 210) -- for a body without armor
 
 -- How each joint hangs once the body is limp: how far it swings and twists, in degrees. The torso, knees and ankles stay
 -- nearly stiff, as in the browser game, so bodies topple instead of folding up. No entry in `swing`: welded.
@@ -12957,8 +13019,8 @@ local function socket(part0: BasePart, part1: BasePart, at0: CFrame, at1: CFrame
 	b.Parent = part1
 end
 
--- Swaps the joints for loose ones, or for none at all if `apart`. Returns the colliders.
-local function loosen(body: Model, apart: boolean): { BasePart }
+-- Swaps the joints for loose ones. Returns the colliders.
+local function loosen(body: Model): { BasePart }
 	local colliders = {}
 	local lower = body:FindFirstChild("LowerTorso") :: BasePart?
 	if lower then
@@ -12977,7 +13039,7 @@ local function loosen(body: Model, apart: boolean): { BasePart }
 			continue
 		end
 		table.insert(colliders, addCollider(part))
-		if not j or not j.parent or apart then
+		if not j or not j.parent then
 			continue
 		end
 		if limb.swing then
@@ -13005,16 +13067,56 @@ end
 
 -- The velocity of each piece as the body starts to fall. A shot or a strike moves the upper body more than the feet, so it
 -- topples away from the killer. `push`: which way it is thrown, times how hard.
-local function throw(colliders: { BasePart }, vel: Vector3, push: Vector3, feet: number, apart: boolean, middle: Vector3)
+local function throw(colliders: { BasePart }, vel: Vector3, push: Vector3, feet: number)
 	for _, p in colliders do
-		local v = vel + push * (0.3 + math.clamp((p.CFrame.Position.Y - feet) / (1.6 * S), 0, 1))
-		if apart then
-			local out = p.CFrame.Position - middle
-			out = Vector3.new(out.X, math.max(out.Y, 0.1), out.Z).Unit
-			v += out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
-			p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
+		p.AssemblyLinearVelocity = vel + push * (0.3 + math.clamp((p.CFrame.Position.Y - feet) / (1.6 * S), 0, 1))
+	end
+end
+
+-- Leaves nothing of the body but its chest, unseen, for the camera to watch.
+local function vanish(body: Model)
+	for _, d in body:GetChildren() do
+		if d.Name == "UpperTorso" then
+			(d :: BasePart).Anchored = true
+			(d :: BasePart).Transparency = 1
+			d:ClearAllChildren()
+		else
+			d:Destroy()
 		end
-		p.AssemblyLinearVelocity = v
+	end
+end
+
+-- The colours of what the body wears, so its plates match the trim and any skin. Not the parts that glow.
+local function wornColors(body: Model): { Color3 }
+	local list = {}
+	for _, name in { "Armor", "Skin" } do
+		local folder = body:FindFirstChild(name)
+		for _, d in if folder then folder:GetChildren() else {} do
+			if d:IsA("BasePart") and d.Material ~= Enum.Material.Neon then
+				table.insert(list, d.Color)
+			end
+		end
+	end
+	return if #list > 0 then list else { PLATE_COLOR }
+end
+
+-- Plain flat plates, all alike, so that none looks like part of a body. They live and fade with `body`.
+local function throwPlates(body: Model, colors: { Color3 }, middle: Vector3, vel: Vector3, push: Vector3)
+	for _ = 1, math.max(4, math.floor(PLATES * Quality.level())) do
+		local out = Vector3.new(math.random() - 0.5, 0.1 + math.random() * 0.4, math.random() - 0.5).Unit
+		local p = Instance.new("Part")
+		p.Name = "Plate"
+		p.Size = Vector3.new(0.2 + 0.14 * math.random(), 0.05, 0.14 + 0.1 * math.random()) * S
+		p.CFrame = CFrame.new(middle + out * 0.3 * S) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+		p.Color = colors[math.random(#colors)]
+		p.Material = Enum.Material.SmoothPlastic
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CollisionGroup = "Ragdolls"
+		p.Parent = body
+		p.AssemblyLinearVelocity = vel + push * 0.6 + out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
+		p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
 	end
 end
 
@@ -13078,31 +13180,31 @@ function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: stri
 	body.PrimaryPart = body:FindFirstChild("LowerTorso") :: BasePart?
 	local away = if from then Vector3.new(middle.X - from.X, 0, middle.Z - from.Z) else Vector3.zero
 	away = if away.Magnitude > 0.01 then away.Unit else Vector3.zero
-	if Party.has("bighead") or Party.has("bobble") then
-		Funhouse.popHead(body, vel, away)
-	end
+	local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
 	local b: Body = { model = body, born = os.clock() }
 	if special == "confetti" then
 		Funhouse.burst(Vector3.new(middle.X, feet + 0.95 * S, middle.Z), vel, away)
-		for _, d in body:GetChildren() do
-			if d.Name == "UpperTorso" then -- all that is left, unseen, for the camera to watch
-				(d :: BasePart).Anchored = true
-				(d :: BasePart).Transparency = 1
-				d:ClearAllChildren()
-			else
-				d:Destroy()
-			end
-		end
+		vanish(body)
 		body.Parent = workspace
+	elseif special == "explode" then
+		local colors = wornColors(body)
+		local chest = Vector3.new(middle.X, feet + 0.95 * S, middle.Z)
+		vanish(body)
+		body.Parent = workspace
+		throwPlates(body, colors, chest, vel, push)
+		Funhouse.burst(chest, vel, away, T.Party.confetti.puff)
+		Impacts.burst(chest)
 	elseif special == "melt" then
 		b.melt = startMelt(body, feet, middle)
 		;(b.melt :: any).puddle.Parent = workspace
 		body.Parent = workspace
 	else
-		local colliders = loosen(body, special == "explode")
+		if Party.has("bighead") or Party.has("bobble") then -- only here, where a body is left to wear the head
+			Funhouse.popHelmet(body, vel, away)
+		end
+		local colliders = loosen(body)
 		body.Parent = workspace
-		local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
-		throw(colliders, vel, push, feet, special == "explode", middle)
+		throw(colliders, vel, push, feet)
 	end
 	table.insert(bodies, b)
 	while #bodies > math.max(1, MOST * Quality.level()) do

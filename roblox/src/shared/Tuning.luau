@@ -209,7 +209,7 @@ T.Grenades = {
 }
 
 -- Deaths (KICK in game.js, DEATH_FX in config.js): how hard a kill throws the body, in studs a second, and how often it
--- blows the body apart or melts it instead. By weapon name, as in the kill feed.
+-- bursts the body or melts it instead. By weapon name, as in the kill feed.
 T.Deaths = {
 	kick = {
 		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
@@ -296,10 +296,11 @@ T.Party = {
 	bobble = {
 		name = "Bobblehead", scale = 1.35, hit = 1.35,
 		spring = 140, damp = 7, drive = 0.02, -- drive: how far the head leans for each m/s^2
-		pop = 8.5 * S, -- how fast a head pops off
+		pop = 8.5 * S, -- how fast a helmet pops off
 	},
 	confetti = {
 		name = "Confetti Kills", speed = 6.5 * S, maxAir = 12,
+		puff = 24, -- scraps when a power weapon bursts a body in any mode, or a helmet pops off
 		pieces = 70, most = 2100, -- the browser game has 220 a death and 30,000 in all, but here every scrap is a Part
 		colors = {
 			Color3.fromHex("ff3d8b"), Color3.fromHex("3ff6ff"), Color3.fromHex("ffe14a"), Color3.fromHex("7dff6a"), Color3.fromHex("ff8a2a"),
