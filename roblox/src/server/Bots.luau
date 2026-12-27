@@ -95,7 +95,7 @@ local function resetBrain(u)
 	m.target, m.visible, m.reactAt = nil, false, 0
 	m.think, m.tremT, m.tremYaw, m.tremPitch, m.tremYawT, m.tremPitchT = 0, 0, 0, 0, 0, 0
 	m.plan, m.planUntil, m.planDir, m.planStart = "strafe", 0, 1, 0
-	m.frozenUntil, m.lastVel, m.lastPos = 0, Vector3.zero, Vector3.zero
+	m.frozenUntil, m.wasFrozen, m.lastVel, m.lastPos = 0, false, Vector3.zero, Vector3.zero
 	m.burstUntil, m.pauseUntil, m.nextShot = 0, 0, 0
 	m.nextSwap, m.nextGrenade = 0, os.clock() + rand(2, 6)
 	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
@@ -237,7 +237,7 @@ local function scan(u, m, eye: Vector3)
 			local easy = ctx.isEasy(best)
 			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react * (if easy then EASY.react else 1)
 			m.aimHead = not easy and rng:NextNumber() < D.headChance
-			m.burstUntil, m.pauseUntil, m.frozenUntil = 0, 0, 0
+			m.burstUntil, m.pauseUntil, m.frozenUntil, m.wasFrozen = 0, 0, 0, false
 			local p, v = perceive(best, D.perceive)
 			m.lastPos, m.lastVel = p or Vector3.zero, v
 		end
@@ -304,7 +304,8 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 		aim = (aim + Vector3.new(0, math.clamp(dist / S * 0.008, 0.02, 0.2), 0)).Unit
 	end
 	if ctx.fire(u, eye, aim, D.spread) and (def.power or def.mode == "semi" or def.kind == "projectile") then
-		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- a human pause between single shots
+		local pause = def.botPause or { 0, D.semiDelay } -- a human pause between single shots
+		m.nextShot = now + def.cooldown + rand(pause[1], pause[2])
 	end
 end
 
@@ -506,12 +507,16 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	local P = m.persona
 	-- surprise: when the target reverses, starts, stops or jumps, keep aiming along the old line for a moment
 	if now >= m.frozenUntil then
+		if m.wasFrozen then -- caught up: start again from what they see now, or the old line would surprise them forever
+			m.wasFrozen = false
+			m.lastVel, m.lastPos = v, p
+		end
 		local sp, lsp = Vector2.new(v.X, v.Z).Magnitude, Vector2.new(m.lastVel.X, m.lastVel.Z).Magnitude
 		local reversed = sp > 2 * S and lsp > 2 * S and (v.X * m.lastVel.X + v.Z * m.lastVel.Z) / (sp * lsp) < 0.2
 		local startStop = (sp > 3 * S and lsp < 0.8 * S) or (sp < 0.8 * S and lsp > 3 * S)
 		local hopped = v.Y - m.lastVel.Y > 3.5 * S
 		if reversed or startStop or hopped then
-			m.frozenUntil = now + D.surprise * P.react * rand(0.8, 1.2)
+			m.frozenUntil, m.wasFrozen = now + D.surprise * P.react * rand(0.8, 1.2), true
 			m.freezePos, m.freezeVel, m.freezeT = m.lastPos, m.lastVel, now
 		else
 			m.lastVel, m.lastPos = v, p
@@ -652,6 +657,7 @@ local function step(u, m, dt: number)
 		roam(u, m, hum, root, dt)
 	end
 	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	Pads.steady(hum, root)
 	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then

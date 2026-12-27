@@ -540,6 +540,8 @@ return {
 -- an avatar and on the Mk2 robot. Only looks: the hitbox grows by itself (Hitbox.attach).
 local BigParts = {}
 
+local MITT = 1.9 -- studs. No side of a glove grows past this: an avatar's hands can be long, and would end up as barrels
+
 -- The joint a piece grows from, on the body part that wears it.
 local function pivotOn(body: BasePart): Vector3
 	local head = body.Name == "Head"
@@ -550,13 +552,24 @@ local function pivotOn(body: BasePart): Vector3
 	return Vector3.new(0, if head then -body.Size.Y / 2 else body.Size.Y / 2, 0)
 end
 
-local function grow(piece: BasePart, weld: any, by: number)
+local function box(turn: CFrame, size: Vector3): Vector3
+	local x, y, z = turn.XVector * size.X, turn.YVector * size.Y, turn.ZVector * size.Z
+	return Vector3.new(math.abs(x.X) + math.abs(y.X) + math.abs(z.X), math.abs(x.Y) + math.abs(y.Y) + math.abs(z.Y), math.abs(x.Z) + math.abs(y.Z) + math.abs(z.Z))
+end
+
+local function grow(piece: BasePart, weld: any, by: number, limit: number)
 	local body = weld.Part0 :: BasePart
 	local at: CFrame = if weld:IsA("Weld") then weld.C0 else body.CFrame:ToObjectSpace(piece.CFrame)
 	local pivot = pivotOn(body)
-	at = at.Rotation + pivot + (at.Position - pivot) * by
+	local was = piece.Size
+	local size = Vector3.new(
+		math.max(was.X, math.min(was.X * by, limit)),
+		math.max(was.Y, math.min(was.Y * by, limit)),
+		math.max(was.Z, math.min(was.Z * by, limit))
+	)
+	at = at.Rotation + pivot + (at.Position - pivot) * (box(at, size) / box(at, was))
 	weld:Destroy()
-	piece.Size *= by
+	piece.Size = size
 	piece.CFrame = body.CFrame * at
 	local w = Instance.new("Weld")
 	w.Part0, w.Part1 = body, piece
@@ -574,7 +587,7 @@ function BigParts.scale(char: Model, head: number, hands: number)
 			if on then
 				local by = if on.Name == "Head" then head elseif on.Name == "LeftHand" or on.Name == "RightHand" then hands else 1
 				if by ~= 1 then
-					grow(d :: BasePart, weld, by)
+					grow(d :: BasePart, weld, by, if on.Name == "Head" then math.huge else MITT)
 				end
 			end
 		end
@@ -2197,21 +2210,36 @@ function Pads.speed(pad: Pad): number
 	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
+-- Landing against the edge of a ledge, Roblox lifts a body onto it so hard (60 studs/s) that it flies off the top. Limits
+-- that lift. Call every frame while alive; jumps, pads and blasts are in other states, so it leaves them alone.
+function Pads.steady(hum: Humanoid, hrp: BasePart)
+	local state = hum:GetState()
+	if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+		local v = hrp.AssemblyLinearVelocity
+		if v.Y > T.stepUp then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, T.stepUp, v.Z)
+		end
+	end
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.
 function Pads.rider(pads: { Pad }, hold: boolean?)
 	local rider = {}
 	local last, over, drift, clearY = nil, nil, nil, nil
+	local rising = false -- on the way up from a pad. FloorMaterial still names the floor until you are well clear of it
 
 	function rider.reset()
 		last, over, drift, clearY = nil, nil, nil, nil
+		rising = false
 	end
 
 	function rider.step(hum: Humanoid, hrp: BasePart)
 		local feet = hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0)
 		local v = hrp.AssemblyLinearVelocity
-		if hum.FloorMaterial ~= Enum.Material.Air then
+		rising = rising and v.Y > 1
+		if not rising and hum.FloorMaterial ~= Enum.Material.Air then
 			local here: Pad? = nil
 			for _, p in pads do
 				local off = feet - p.pos
@@ -2223,6 +2251,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 			if here and here ~= last then
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+				rising = true
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
@@ -2861,6 +2890,7 @@ local T = {
 	padDrift = 3.6 * S,
 	padRise = 3.0 * S,
 	padRadius = 1.2 * S,
+	stepUp = 14, -- studs/s: the fastest a body may be lifted onto a step or a ledge's edge. Ramps need 9
 }
 
 -- Aim help for sticks and thumbs, never for a mouse (game.js aimOverEnemy and magnetize). Angles in radians.
@@ -2876,6 +2906,7 @@ T.Assist = {
 --         "blade" slashes
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
+--   botPause: how much longer than the cooldown bots wait between shots, in seconds; otherwise it depends on their skill
 --   bleed: damage left over when a shield breaks goes on to health
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
@@ -2951,7 +2982,7 @@ T.Weapons = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, respawn = 40,
+		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
@@ -3044,12 +3075,14 @@ T.FairPlay = {
 	speedRoom = 2 * S, -- how far ahead of that anyone may get
 	stallTime = 0.75, -- after a stalled connection, this much walking may arrive at once
 	hangTime = 1.5, -- someone who hangs in the air without moving is taken for a stalled connection for this long
-	heightRoom = 1.4 * S,
+	heightRoom = 1.4 * S, -- more in Low Orbit, as much as everyone stays longer in the air
+	jumpSlack = 1.06, -- Roblox throws a jump up this much faster than JumpPower
 	wallStall = 0.2, -- after a stall this long, a step through a corner is not held against them
 	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
 	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
 	padSlack = 1 * S,
-	footRadius = 0.9, footSlack = 1.5,
+	footWidth = 3, footSlack = 1.5, footLift = 2, -- a little wider than a body
+	touchWidth = 3.5, slideFall = 4, -- someone touching a wall may fall as slowly as this, in studs a second
 	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
 	-- shots
 	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.
@@ -3946,7 +3979,7 @@ local function resetBrain(u)
 	m.target, m.visible, m.reactAt = nil, false, 0
 	m.think, m.tremT, m.tremYaw, m.tremPitch, m.tremYawT, m.tremPitchT = 0, 0, 0, 0, 0, 0
 	m.plan, m.planUntil, m.planDir, m.planStart = "strafe", 0, 1, 0
-	m.frozenUntil, m.lastVel, m.lastPos = 0, Vector3.zero, Vector3.zero
+	m.frozenUntil, m.wasFrozen, m.lastVel, m.lastPos = 0, false, Vector3.zero, Vector3.zero
 	m.burstUntil, m.pauseUntil, m.nextShot = 0, 0, 0
 	m.nextSwap, m.nextGrenade = 0, os.clock() + rand(2, 6)
 	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
@@ -4088,7 +4121,7 @@ local function scan(u, m, eye: Vector3)
 			local easy = ctx.isEasy(best)
 			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react * (if easy then EASY.react else 1)
 			m.aimHead = not easy and rng:NextNumber() < D.headChance
-			m.burstUntil, m.pauseUntil, m.frozenUntil = 0, 0, 0
+			m.burstUntil, m.pauseUntil, m.frozenUntil, m.wasFrozen = 0, 0, 0, false
 			local p, v = perceive(best, D.perceive)
 			m.lastPos, m.lastVel = p or Vector3.zero, v
 		end
@@ -4155,7 +4188,8 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 		aim = (aim + Vector3.new(0, math.clamp(dist / S * 0.008, 0.02, 0.2), 0)).Unit
 	end
 	if ctx.fire(u, eye, aim, D.spread) and (def.power or def.mode == "semi" or def.kind == "projectile") then
-		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- a human pause between single shots
+		local pause = def.botPause or { 0, D.semiDelay } -- a human pause between single shots
+		m.nextShot = now + def.cooldown + rand(pause[1], pause[2])
 	end
 end
 
@@ -4357,12 +4391,16 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	local P = m.persona
 	-- surprise: when the target reverses, starts, stops or jumps, keep aiming along the old line for a moment
 	if now >= m.frozenUntil then
+		if m.wasFrozen then -- caught up: start again from what they see now, or the old line would surprise them forever
+			m.wasFrozen = false
+			m.lastVel, m.lastPos = v, p
+		end
 		local sp, lsp = Vector2.new(v.X, v.Z).Magnitude, Vector2.new(m.lastVel.X, m.lastVel.Z).Magnitude
 		local reversed = sp > 2 * S and lsp > 2 * S and (v.X * m.lastVel.X + v.Z * m.lastVel.Z) / (sp * lsp) < 0.2
 		local startStop = (sp > 3 * S and lsp < 0.8 * S) or (sp < 0.8 * S and lsp > 3 * S)
 		local hopped = v.Y - m.lastVel.Y > 3.5 * S
 		if reversed or startStop or hopped then
-			m.frozenUntil = now + D.surprise * P.react * rand(0.8, 1.2)
+			m.frozenUntil, m.wasFrozen = now + D.surprise * P.react * rand(0.8, 1.2), true
 			m.freezePos, m.freezeVel, m.freezeT = m.lastPos, m.lastVel, now
 		else
 			m.lastVel, m.lastPos = v, p
@@ -4503,6 +4541,7 @@ local function step(u, m, dt: number)
 		roam(u, m, hum, root, dt)
 	end
 	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	Pads.steady(hum, root)
 	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
@@ -5110,10 +5149,14 @@ type Track = {
 local tracks: { [Player]: Track } = {}
 
 local mapParams: RaycastParams
+local touchParams = OverlapParams.new()
+touchParams.FilterType = Enum.RaycastFilterType.Include
+touchParams.MaxParts = 1
 local pads: { Pads.Pad } = {}
 local lanes: { BasePart } = {}
 World.onLoad(function()
 	mapParams = Flight.mapParams(World.root)
+	touchParams.FilterDescendantsInstances = mapParams.FilterDescendantsInstances
 	pads = Pads.list(World.root)
 	local folder = World.root:FindFirstChild("Lanes")
 	lanes = {}
@@ -5136,8 +5179,11 @@ end
 
 -- Standing on the map, or on someone's head. The server can't read Humanoid.FloorMaterial for players.
 local function grounded(p: Player, pos: Vector3, height: number): boolean
-	local r = F.footRadius
-	if workspace:Spherecast(pos, r, Vector3.new(0, r - height - F.footSlack, 0), mapParams) then
+	-- A flat box as wide as the body, for its corners can rest on the edge of a ledge or ramp that its middle is not over.
+	-- It starts above their middle: a cast ignores what it starts in, and such an edge can be as high as their waist.
+	local up = F.footLift
+	local down = Vector3.new(0, -up - height - F.footSlack, 0)
+	if workspace:Blockcast(CFrame.new(pos + Vector3.new(0, up, 0)), Vector3.new(F.footWidth, 0.1, F.footWidth), down, mapParams) then
 		return true
 	end
 	for u, st in Units.state do
@@ -5150,6 +5196,12 @@ local function grounded(p: Player, pos: Vector3, height: number): boolean
 		end
 	end
 	return false
+end
+
+-- Against a wall or the edge of a ledge, with any part of the body.
+local function touching(pos: Vector3, height: number): boolean
+	local size = Vector3.new(F.touchWidth, height + F.footLift, F.touchWidth)
+	return #workspace:GetPartBoundsInBox(CFrame.new(pos + Vector3.new(0, (F.footLift - height) / 2, 0)), size, touchParams) > 0
 end
 
 -- The fastest upward speed they can have from a pad at `feet`, or 0. If their connection stalled, `was` is where they were
@@ -5268,10 +5320,13 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.push = Vector3.zero
 	end
 	if stands then
-		t.top, t.rise = pos.Y, Party.jumpVel() + t.push.Y
+		t.top, t.rise = pos.Y, Party.jumpVel() * F.jumpSlack + t.push.Y
 	else
 		t.top += t.rise * dt
 		t.rise -= gravity * dt
+		if t.rise < -F.slideFall and touching(pos, height) then
+			t.rise = -F.slideFall -- rubbing down a wall, or caught on an edge for a moment, they fall slower than through air
+		end
 	end
 	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
 	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)
@@ -5281,7 +5336,7 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	end
 	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
 	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * gravity) else 0)
-	if not (pos.Y <= peak + F.heightRoom) then
+	if not (pos.Y <= peak + F.heightRoom * airtime) then -- small errors add up for as long as they are in the air
 		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
 		return
 	end
@@ -10042,7 +10097,7 @@ function Audio.reset()
 end
 
 -- Every frame. `char` is your character while you are alive and fighting.
-function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
+function Audio.step(now: number, char: Model?)
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
@@ -10063,6 +10118,7 @@ function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
 		nextBeep = now + 0.5
 		Audio.own("beep")
 	end
+	local hum, root = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hum and root then
 		if hum.FloorMaterial == Enum.Material.Air then
 			fall = -root.AssemblyLinearVelocity.Y
@@ -10124,8 +10180,8 @@ function CoreLook.make(scale: number, at: Vector3, light: boolean): Model
 	if light then
 		local glow = Instance.new("PointLight")
 		glow.Color = T.Wire.color
-		glow.Range = 7 * S
-		glow.Brightness = 2
+		glow.Range = 5 * S
+		glow.Brightness = 0.6 -- brighter washes out Confetti's white floor
 		glow.Parent = ball
 	end
 	for _, p in { ball, shell } do
@@ -12233,14 +12289,10 @@ RunService.RenderStepped:Connect(function(dt)
 	Quality.step(dt)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local alive = hum ~= nil and hum.Health > 0
 	local armed = alive and Round.isArmed()
 	if alive then
 		Weapons.step(now)
-		if hrp then
-			Movement.step(hum :: Humanoid, hrp)
-		end
 	end
 	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
 	Projectiles.step(dt)
@@ -12251,7 +12303,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Ragdolls.step(now)
 	Funhouse.step(dt)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
-	Audio.step(now, if armed then char else nil, hum, hrp)
+	Audio.step(now, if armed then char else nil)
 	Hill.step(now, char)
 	Wire.step(now)
 	Hud.step(dt, now, char)
@@ -12262,6 +12314,13 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 RunService.PreSimulation:Connect(function(dt)
+	-- movement sets speeds, so it runs right before the physics, which goes on even while nothing is drawn
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if hum and hrp and hum.Health > 0 then
+		Movement.step(hum, hrp)
+	end
 	HeldGuns.step(dt, os.clock())
 	Funhouse.pose(dt)
 end)
@@ -12354,7 +12413,8 @@ end)
 local function onCharacter(char: Model)
 	Weapons.reset()
 	Audio.reset()
-	char:WaitForChild("Humanoid")
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- your own machine moves you, so the server can't turn this off
 	Movement.setCrouch(false)
 	Weapons.equip()
 	Movement.reset()
@@ -12468,16 +12528,19 @@ local function stepLunge(hum: Humanoid, hrp: BasePart)
 	hrp.AssemblyLinearVelocity = off.Unit * rule.lungeSpeed + Vector3.new(0, up, 0)
 end
 
--- Every frame while alive.
+-- Before every physics step while alive (RunService.PreSimulation).
 function Movement.step(hum: Humanoid, hrp: BasePart)
 	pace(hum)
+	Pads.steady(hum, hrp)
 	if prey then
 		stepLunge(hum, hrp)
 		return
 	end
 	if thrown then
 		-- as on the jump pads: the Humanoid brakes in the air when no key is held, so keep the speed until you steer or land
-		local landed = hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
+		-- FloorMaterial still names the floor on the way up, until well clear of it
+		local falling = hrp.AssemblyLinearVelocity.Y <= 1
+		local landed = falling and hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
 		if landed or hum.MoveDirection.Magnitude > 0.1 and os.clock() - thrownAt > 0.25 then
 			thrown = nil
 		else
@@ -15997,8 +16060,21 @@ beam.Transparency = 0.65
 beam.Size = Vector3.new(BEAM, 0.6, 0.6) -- a cylinder's length is its X axis
 beam.Parent = folder
 
+-- The marker hangs on a part of its own: Roblox draws a billboard only while its part is on screen, whatever the offset,
+-- and the beam's middle is far overhead.
+local pin = Instance.new("Part")
+pin.Name = "Pin"
+pin.Anchored = true
+pin.CanCollide = false
+pin.CanQuery = false
+pin.CanTouch = false
+pin.CastShadow = false
+pin.Transparency = 1
+pin.Size = Vector3.one * 0.2
+pin.Parent = folder
+
 local marker = Instance.new("BillboardGui")
-marker.Adornee = beam
+marker.Adornee = pin
 marker.AlwaysOnTop = true
 marker.LightInfluence = 0
 marker.Size = UDim2.fromOffset(160, 44)
@@ -16058,7 +16134,7 @@ function Wire.step(now: number)
 	marker.Enabled = shown
 	beam.CFrame = if shown then CFrame.new(feet + Vector3.new(0, BEAM / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2) else AWAY
 	beam.Color = color
-	marker.StudsOffsetWorldSpace = Vector3.new(0, (if loose then 1.8 * S else 2.8 * S) - BEAM / 2, 0) -- measured from the beam's middle
+	pin.CFrame = if shown then CFrame.new(feet + Vector3.new(0, if loose then 1.8 * S else 2.8 * S, 0)) else AWAY
 	text.TextColor3 = color
 	local back = part:GetAttribute("ReturnsIn")
 	text.Text = if not loose then (if Hitbox.areFoes(mine, carrier) then "KILL" else "ESCORT")

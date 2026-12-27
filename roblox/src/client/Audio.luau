@@ -482,7 +482,7 @@ function Audio.reset()
 end
 
 -- Every frame. `char` is your character while you are alive and fighting.
-function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
+function Audio.step(now: number, char: Model?)
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
@@ -503,6 +503,7 @@ function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
 		nextBeep = now + 0.5
 		Audio.own("beep")
 	end
+	local hum, root = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hum and root then
 		if hum.FloorMaterial == Enum.Material.Air then
 			fall = -root.AssemblyLinearVelocity.Y

@@ -40,8 +40,8 @@ function CoreLook.make(scale: number, at: Vector3, light: boolean): Model
 	if light then
 		local glow = Instance.new("PointLight")
 		glow.Color = T.Wire.color
-		glow.Range = 7 * S
-		glow.Brightness = 2
+		glow.Range = 5 * S
+		glow.Brightness = 0.6 -- brighter washes out Confetti's white floor
 		glow.Parent = ball
 	end
 	for _, p in { ball, shell } do

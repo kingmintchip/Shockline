@@ -44,6 +44,7 @@ local T = {
 	padDrift = 3.6 * S,
 	padRise = 3.0 * S,
 	padRadius = 1.2 * S,
+	stepUp = 14, -- studs/s: the fastest a body may be lifted onto a step or a ledge's edge. Ramps need 9
 }
 
 -- Aim help for sticks and thumbs, never for a mouse (game.js aimOverEnemy and magnetize). Angles in radians.
@@ -59,6 +60,7 @@ T.Assist = {
 --         "blade" slashes
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
+--   botPause: how much longer than the cooldown bots wait between shots, in seconds; otherwise it depends on their skill
 --   bleed: damage left over when a shield breaks goes on to health
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
@@ -134,7 +136,7 @@ T.Weapons = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, respawn = 40,
+		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
@@ -227,12 +229,14 @@ T.FairPlay = {
 	speedRoom = 2 * S, -- how far ahead of that anyone may get
 	stallTime = 0.75, -- after a stalled connection, this much walking may arrive at once
 	hangTime = 1.5, -- someone who hangs in the air without moving is taken for a stalled connection for this long
-	heightRoom = 1.4 * S,
+	heightRoom = 1.4 * S, -- more in Low Orbit, as much as everyone stays longer in the air
+	jumpSlack = 1.06, -- Roblox throws a jump up this much faster than JumpPower
 	wallStall = 0.2, -- after a stall this long, a step through a corner is not held against them
 	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
 	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
 	padSlack = 1 * S,
-	footRadius = 0.9, footSlack = 1.5,
+	footWidth = 3, footSlack = 1.5, footLift = 2, -- a little wider than a body
+	touchWidth = 3.5, slideFall = 4, -- someone touching a wall may fall as slowly as this, in studs a second
 	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
 	-- shots
 	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.
