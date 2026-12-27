@@ -9258,8 +9258,8 @@ local function deliver(p: Player, data, purchase: string, id: string, spent: num
 		if data.owned[item] then
 			had += 1
 		end
+		Cosmetics.grant(p, item) -- first, since it only tells the client about items that are new
 		data.owned[item] = true -- even if it has left the catalogue, so it is theirs if it comes back
-		Cosmetics.grant(p, item)
 	end
 	data.receipts[purchase] = id
 	setPaying(p, id, false)
