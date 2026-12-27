@@ -140,10 +140,10 @@ return {
 			layout = {0.7, 1.42, 0.0},
 			pieces = {
 				{ name = "porthole__Brass", mat = "Brass", center = {0.0, 0.2395, -0.0684} },
-				{ name = "porthole__Glass", mat = "Glass", center = {0.0, 0.1953, -0.1813} },
+				{ name = "porthole__Glass", mat = "Glass", center = {0.0, 0.1953, -0.2033} },
 				{ name = "porthole__Shell", mat = "Shell", center = {0.0, 0.1953, 0.0} },
 				{ name = "porthole__Team", mat = "Team", center = {0.0, 0.1953, 0.0} },
-				{ name = "porthole__Visor", mat = "Visor", center = {0.0, 0.1953, -0.186} },
+				{ name = "porthole__Visor", mat = "Visor", center = {0.0, 0.1953, -0.208} },
 			},
 		},
 	},

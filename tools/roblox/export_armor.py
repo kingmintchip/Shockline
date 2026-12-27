@@ -42,10 +42,11 @@ SLOTS = {
 }
 
 # Helmets to swap for the Slot: how each one's materials change. The largest surface takes the team colour, as on the Slot.
-# "layout" spreads them out in their GLB.
+# "forward" brings a material that far towards the front, in metres. "layout" spreads them out in their GLB.
 HELMETS = {
     "dome": {"swap": {"Shell": "Team", "Suit": "Team", "Team": "Shell", "ShellShade": "Shell"}, "layout": [0, 1.42, 0]},
-    "porthole": {"swap": {"Shell": "Team", "Team": "Shell"}, "layout": [0.7, 1.42, 0]},
+    # its window and visor lie inside the solid shell, so they go just in front of it
+    "porthole": {"swap": {"Shell": "Team", "Team": "Shell"}, "forward": {"Glass": 0.022, "Visor": 0.022}, "layout": [0.7, 1.42, 0]},
 }
 
 
@@ -166,7 +167,8 @@ def main():
     for name, sp in HELMETS.items():
         parts, own = helmet(os.path.join(ROOT, f"art/export/godot/helmets/helmet_{name}.glb"), sp["swap"])
         more = {**own, **more}
-        for mat, geo in parts:
+        for mat, (P, N, I) in parts:
+            geo = (P - [0, 0, sp.get("forward", {}).get(mat, 0)], N, I)
             geometry.setdefault((name, mat), []).append(geo)
     extra, more_tris = write_glb(HELMETS_GLB, geometry, {k: sp["layout"] for k, sp in HELMETS.items()}, {**more, **looks}, paints)
 
