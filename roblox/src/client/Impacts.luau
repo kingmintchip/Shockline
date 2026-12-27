@@ -1,7 +1,8 @@
 -- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
 --   shield   cyan sparks, and the body lights up cyan
 --   pop      the shield breaks: a big burst and a brighter, longer flash
---   body     red sparks and a short red flash
+--   body     orange sparks and a short red flash (never red sparks: Roblox counts those as blood)
+--   burst    a body bursts (Ragdolls.luau): a big orange shower, and no flash
 --   a wall   a few yellow sparks
 -- Your own hits show at once, without waiting for the server (Impacts.shot, Impacts.strike). Everyone else's, and the ones
 -- on you, come from the server (Impacts.hit).
@@ -25,12 +26,13 @@ local Impacts = {}
 
 Impacts.onMine = function(_char: Model) end -- your shot or strike landed on someone (Main sets this)
 
-type Look = { color: Color3, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
+type Look = { color: Color3, spark: Color3?, count: number, speed: number, size: number, fill: number?, time: number?, flinch: number? }
 local LOOKS: { [string]: Look } = {
 	wall = { color = Color3.fromRGB(255, 208, 144), count = 5, speed = 3, size = 0.07 },
 	shield = { color = Color3.fromRGB(143, 248, 255), count = 9, speed = 4, size = 0.12, fill = 0.35, time = 0.3, flinch = 0.4 },
 	pop = { color = Color3.fromRGB(143, 248, 255), count = 40, speed = 7, size = 0.16, fill = 0.05, time = 0.55, flinch = 1 },
-	body = { color = Color3.fromRGB(255, 70, 60), count = 10, speed = 4, size = 0.12, fill = 0.45, time = 0.2, flinch = 0.7 },
+	burst = { color = Color3.fromRGB(255, 160, 40), count = 40, speed = 7, size = 0.16 },
+	body = { color = Color3.fromRGB(255, 70, 60), spark = Color3.fromRGB(255, 160, 40), count = 10, speed = 4, size = 0.12, fill = 0.45, time = 0.2, flinch = 0.7 },
 }
 
 -- ---------------------------------------------------------------- sparks
@@ -43,7 +45,7 @@ local function makeEmitter(look: Look): ParticleEmitter
 	spot.Name = "ShocklineSparks"
 	local e = Instance.new("ParticleEmitter")
 	e.Rate = 0
-	e.Color = ColorSequence.new(Color3.new(1, 1, 1), look.color)
+	e.Color = ColorSequence.new(Color3.new(1, 1, 1), look.spark or look.color)
 	e.LightEmission = 1
 	e.LightInfluence = 0
 	e.Size = NumberSequence.new(look.size * S, 0)
@@ -163,6 +165,11 @@ function Impacts.shot(res: RaycastResult?, precise: boolean?)
 	elseif Hitbox.areFoes(player.Character, char) then
 		mine(char, kindFor(char), res.Position, nil, precise and res.Instance.Name == "Head")
 	end
+end
+
+-- A body bursts.
+function Impacts.burst(at: Vector3)
+	sparks("burst", at)
 end
 
 -- A disc has glanced off a wall.

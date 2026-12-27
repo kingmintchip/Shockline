@@ -15,7 +15,7 @@
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
---   Funhouse   wobbling heads, popped heads and confetti
+--   Funhouse   wobbling heads, popped helmets and confetti
 --   Menus      the menu buttons and the panel they open
 --   Settings   sensitivity, field of view, volume and button places, and saving them
 --   SettingsMenu  the menu to change them

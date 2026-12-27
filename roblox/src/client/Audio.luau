@@ -362,9 +362,8 @@ function Audio.died(char: Model?, special: string?)
 	Audio.from("death", char)
 	if special then
 		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
-	end
-	if Party.has("bighead") or Party.has("bobble") then
-		Audio.from("boing", char) -- their head springs off
+	elseif Party.has("bighead") or Party.has("bobble") then
+		Audio.from("boing", char) -- their helmet springs off (Ragdolls.luau: only where a body is left)
 	end
 end
 
