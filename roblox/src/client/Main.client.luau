@@ -20,6 +20,7 @@
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Progress   your level and challenges: a menu, and messages when you complete one
 --   Social     the friends menu: inviting, joining, and a private server's settings
+--   Locker     the menu for skins, helmets and trims
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Vote       choosing the next map and mode in the lobby
@@ -43,6 +44,7 @@ local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
+local Locker = require(script.Parent.Locker)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Onboarding = require(script.Parent.Onboarding)
@@ -78,6 +80,7 @@ Social.start()
 SettingsMenu.start()
 Progress.start()
 Device.start()
+Locker.start()
 Range.start()
 Onboarding.start()
 
