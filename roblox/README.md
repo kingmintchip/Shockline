@@ -22,7 +22,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Combat`
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
+  (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -121,8 +122,8 @@ In Studio, check:
 - Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 
 ## The first minutes
-Aim: shooting within 15 seconds of joining, and learning by playing. Nothing is saved between visits yet, so everyone counts
-as new each time (the `Newcomer` attribute on the player; `server/Newcomers.luau`).
+Aim: shooting within 15 seconds of joining, and learning by playing. A player is new until they have finished
+a match (the `Newcomer` attribute, from their saved data; `server/Newcomers.luau`). If their data can't be read, they count as new.
 - **First life**: a new player lands at the spawn nearest a fight, facing it.
 - **Easier bots**: for 90 seconds or 5 kills, bots react slower to them, aim worse, and throw no grenades. Players are never
   slowed down and damage is untouched.
@@ -164,6 +165,17 @@ next match.
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`. `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Saved data
+Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, with room
+for levels (`xp`), currency, owned items and what is equipped. `src/server/Profile.luau` explains the rules at the top.
+- Read or change it with `Profile.get(player)`. It is nil until the data has loaded, so don't sell or grant anything then.
+  To confirm a purchase, change the data and wait for `Profile.save(player)` to return true.
+- To add a field, give it a starting value in `START`. Older saves get it when they load.
+- Players get the attributes `NewPlayer` (never finished a match before this visit) and `MatchesPlayed` once loaded.
+- To save while testing in Studio, publish the place and turn on Studio's access to API services in its security settings.
+  Studio uses its own store, `PlayersStudio`, so tests can't touch real players. Without access you play with a blank record.
+- `lune run tools/roblox/test_profile.luau` tests it against a pretend data store: quick rejoins, crashes, outages, shutdowns.
 
 ## Controls
 Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on

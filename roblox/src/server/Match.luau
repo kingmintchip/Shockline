@@ -20,6 +20,9 @@ Match.nextMode = nil :: string? -- what the players voted for; nil plays the sam
 -- Called as the lobby opens and as a new match begins. Main sets them (those modules need Match, so Match can't require them).
 Match.onLobby = function() end
 Match.onNewMatch = function() end
+-- Called as a match ends, with the winning unit, the winning team's number, or nil for a draw (server Career.luau).
+Match.onSkip = function() end -- a match was cut short, with no winner (server Career.luau)
+Match.onFinish = function(_winner) end
 
 local teamScore = { 0, 0 }
 local phaseEnds = 0
@@ -42,12 +45,13 @@ end
 showTeamScore()
 setPhase("Playing", T.timeLimit)
 
--- Ends the match. `winner` is the winning unit in free-for-all.
+-- Ends the match. `winner` is the winning unit in free-for-all, or the winning team's number.
 local function finish(text: string, winner)
 	workspace:SetAttribute("Result", text)
-	workspace:SetAttribute("WinnerId", if winner then winner.UserId else nil)
+	workspace:SetAttribute("WinnerId", if type(winner) ~= "number" and winner then winner.UserId else nil)
 	Units.syncBoard()
 	setPhase("Results", Config.resultsTime)
+	Match.onFinish(winner)
 end
 
 local function startMatch()
@@ -70,7 +74,8 @@ end
 local function timeUp()
 	if Modes.now.team then
 		local ember, tide = math.floor(teamScore[1]), math.floor(teamScore[2])
-		finish(if ember == tide then "Draw" elseif ember > tide then "Ember wins" else "Tide wins")
+		finish(if ember == tide then "Draw" elseif ember > tide then "Ember wins" else "Tide wins",
+			if ember == tide then nil elseif ember > tide then 1 else 2)
 		return
 	end
 	local top = Units.standings()
@@ -101,7 +106,7 @@ function Match.addHillTime(team: number, seconds: number)
 	teamScore[team] += seconds
 	showTeamScore()
 	if teamScore[team] >= Modes.now.limit then
-		finish(T.Teams[team].name .. " wins")
+		finish(T.Teams[team].name .. " wins", team)
 	end
 end
 
@@ -113,7 +118,7 @@ function Match.checkWin(killer)
 	local limit = Modes.now.limit
 	local ti = Units.teamIndex(killer)
 	if ti and teamScore[ti] >= limit then
-		finish(T.Teams[ti].name .. " wins")
+		finish(T.Teams[ti].name .. " wins", ti)
 	elseif not ti and Units.state[killer].kills >= limit then
 		finish(killer.DisplayName .. " wins", killer)
 	end
@@ -128,6 +133,7 @@ function Match.skip()
 	workspace:SetAttribute("WinnerId", nil)
 	Units.syncBoard()
 	setPhase("Lobby", Config.lobbyTime)
+	Match.onSkip()
 	Match.onLobby()
 end
 

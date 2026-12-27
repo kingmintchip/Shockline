@@ -9,6 +9,7 @@ local Lobby = require(script.Parent.Lobby)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Newcomers = require(script.Parent.Newcomers)
+local Profile = require(script.Parent.Profile)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
 
@@ -208,13 +209,21 @@ local function join(p: Player)
 		return
 	end
 	joining[p] = true
+	Profile.open(p) -- loads while we ask about friends
 	Friends.meet(p) -- can take a moment
 	joining[p] = nil
 	if not p.Parent then
 		Friends.left(p)
 		return
 	end
-	Newcomers.join(p, true)
+	Newcomers.join(p, p:GetAttribute("NewPlayer") ~= false)
+	if p:GetAttribute("NewPlayer") == nil then -- their data is late: they count as new until it says otherwise
+		p:GetAttributeChangedSignal("NewPlayer"):Once(function()
+			if p:GetAttribute("NewPlayer") == false then
+				Newcomers.join(p, false)
+			end
+		end)
+	end
 	if Modes.now.team then
 		Units.setTeam(p, teamFor(p))
 	end
@@ -242,6 +251,7 @@ local function join(p: Player)
 end
 
 local function leave(p: Player)
+	Profile.close(p) -- first, while the score is still there
 	local i = table.find(humans, p)
 	if i then
 		table.remove(humans, i)

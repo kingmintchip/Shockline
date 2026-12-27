@@ -13,6 +13,8 @@
 --   Spawns    where and how a unit comes in
 --   Lobby     the room players wait in between matches
 --   Roster    joining and leaving, bots in the empty slots, even teams
+--   Profile   each player's saved data
+--   Career    what a match adds to it
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
@@ -39,6 +41,8 @@ local Host = require(script.Parent.Host)
 local Lobby = require(script.Parent.Lobby)
 local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
+local Profile = require(script.Parent.Profile)
+local Career = require(script.Parent.Career)
 local Vote = require(script.Parent.Vote)
 
 Match.onLobby = function()
@@ -53,6 +57,8 @@ Match.onNewMatch = function()
 	Roster.newMatch()
 	Spawns.all()
 end
+Profile.start()
+Career.start()
 Weapons.start()
 Cleaver.start()
 Bots.init({
