@@ -21,7 +21,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
-  `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
+  `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
   (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
@@ -32,7 +32,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Hud`, `Scoreboard` and
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Social` (friends panel),
+  `Onboarding` (tips), `Range` (practice targets), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
@@ -137,13 +138,45 @@ In Studio, with 2 or more players (Test > Clients and Servers), check that nobod
 blown up, lunging, standing on someone's head or walking Gunmetal's lanes, also with network lag simulated
 (Studio Settings > Network > Incoming Replication Lag). Then raise your own `WalkSpeed` on a client and expect to be sent back.
 
+## The first minutes
+Aim: shooting within 15 seconds of joining, and learning by playing. A player is new until they have finished
+a match (the `Newcomer` attribute, from their saved data; `server/Newcomers.luau`). If their data can't be read, they count as new.
+- **First life**: a new player lands at the spawn nearest a fight, facing it.
+- **Easier bots**: for 90 seconds or 5 kills, bots react slower to them, aim worse, and throw no grenades. Players are never
+  slowed down and damage is untouched.
+- **Joining between matches**: targets to shoot in the lobby room instead of waiting (`client/Range.luau`). Only that player
+  sees them, and the server hears nothing of it.
+- **Tips** (`client/Onboarding.luau`): shooting, shields, melee, health, power weapons and grenades, one at a time, each when it
+  is useful. A tip is ticked off when you do it, and never shows if you did it first. An arrow marks the pad it is about.
+
+In Studio, check:
+- Time from pressing Play to the first shot, on a phone too.
+- Tips don't cover the ammo, the swap prompt or the touch buttons, and the arrow sits over the right pad.
+- The practice targets (join during the lobby) can be hit, and the gun shows in first person.
+
+## Friends and private servers
+- **Friends panel** (`client/Social.luau`): P, down on the D-pad, or the Friends button. It opens by itself in the lobby for mouse
+  players. Invite friends (Roblox's own prompt), or join one who is playing in another server.
+- **One team**: party members, people who invited or followed each other, and Roblox friends land on the same side while it has
+  room (4). Friends who end up apart are brought together at the next match, and sides are evened out by moving whole groups,
+  so four friends can face four bots. `server/Friends.luau` knows who belongs together; `Roster.luau` picks the sides.
+- **Private servers** (`server/Host.luau`): the owner gets map and mode buttons in the same panel, and can start the next match at
+  once. The pick holds until they change it, clear it or leave; without one, everyone votes. Guests see whose pick it is.
+- To try the owner's settings in Studio, set the `Private` attribute (true) on `ServerScriptService.Shockline.Main`.
+- Nothing here sells or prices anything. Private servers have to be switched on in the Creator Hub, after the game is public.
+
+In Studio, check (inviting and joining other servers only work in the published game):
+- The mouse comes free when the panel opens in a fight, and shooting stops until it closes.
+- A controller can reach every button, and B closes the panel.
+- With Test > Party Simulator, a party lands on one team.
+
 ## Match flow
 A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
 **Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person, with a vote), then the
 next match.
 - Joining mid-match drops you straight in. Joining between matches puts you in the lobby.
 - Bots fill a team match up to 4v4 and a free-for-all up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
-- In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart.
+- In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart or friends are split.
 - The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
 - Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Vote`
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
@@ -175,6 +208,7 @@ Roblox's Input Action System.
 | Melee | F | B | MELEE |
 | Throw, change grenade | G, H | LT, LB | THROW, TYPE |
 | Crouch | Hold C or Shift | Click left stick | CROUCH |
+| Friends panel | P | D-pad down | Friends button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
 - The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.

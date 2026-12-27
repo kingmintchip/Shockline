@@ -98,7 +98,7 @@ for i = 1, CARDS do
 end
 
 function Vote.draw()
-	gui.Enabled = state ~= nil and player:GetAttribute("InLobby") == true
+	gui.Enabled = state ~= nil and player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
 	if not state then
 		return
 	end
@@ -106,10 +106,14 @@ function Vote.draw()
 	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` else "Vote for the next match"
 	for i, card in cards do
 		local c = state.choices[i]
+		card.button.Visible = c ~= nil
+		if not c then
+			continue -- the owner of a private server has picked: one card
+		end
 		card.mode.Text = c.mode
 		card.map.Text = c.title
 		local n = state.counts[i]
-		card.votes.Text = `[{i}]   {n} {if n == 1 then "vote" else "votes"}`
+		card.votes.Text = if state.host then `{state.host}'s pick` else `[{i}]   {n} {if n == 1 then "vote" else "votes"}`
 		for k, s in card.stripes do
 			local rgb = c.colors[k]
 			s.BackgroundColor3 = Color3.fromRGB(rgb // 65536, rgb // 256 % 256, rgb % 256)
@@ -130,7 +134,7 @@ local function onVote()
 		return HttpService:JSONDecode(json)
 	end)
 	new = if json and ok then new else nil
-	if new == nil or state == nil then
+	if new == nil or state == nil or new.picked then
 		mine = nil -- a new vote
 	end
 	state = new
@@ -140,6 +144,7 @@ end
 function Vote.start()
 	workspace:GetAttributeChangedSignal("Vote"):Connect(onVote)
 	player:GetAttributeChangedSignal("InLobby"):Connect(Vote.draw)
+	player:GetAttributeChangedSignal("Practice"):Connect(Vote.draw)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		local i = KEYS[input.KeyCode]
 		if i and gui.Enabled and not processed then

@@ -14,6 +14,9 @@
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
+--   Social     the friends panel: inviting, joining, and a private server's settings
+--   Range      targets to shoot if you first join between two matches
+--   Onboarding tips for a new player's first minutes
 --   Vote       choosing the next map and mode in the lobby
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
@@ -34,12 +37,15 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
 local Movement = require(script.Parent.Movement)
+local Onboarding = require(script.Parent.Onboarding)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
+local Range = require(script.Parent.Range)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Social = require(script.Parent.Social)
 local TeamMarks = require(script.Parent.TeamMarks)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
@@ -55,6 +61,9 @@ Scoreboard.start()
 Round.start()
 TeamMarks.start()
 Vote.start()
+Social.start()
+Range.start()
+Onboarding.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
@@ -63,6 +72,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local alive = hum ~= nil and hum.Health > 0
+	local armed = alive and Round.isArmed()
 	if alive then
 		Weapons.step(now)
 		if hrp then
@@ -76,11 +86,13 @@ RunService.RenderStepped:Connect(function(dt)
 	Tracers.step(now)
 	Frost.step(dt)
 	Ragdolls.step(now)
-	ViewModel.step(dt, now, hum, alive and not Round.inLobby(), Weapons.isZoomed())
+	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
-	Hud.onTarget(alive and not Round.inLobby() and Aim.onTarget())
-	Input.step(Round.inLobby())
+	Hud.onTarget(armed and Aim.onTarget())
+	Range.step(now)
+	Onboarding.step(now, if armed then char else nil, Range.isOpen())
+	Input.step(not Round.isArmed() or Social.isOpen())
 end)
 
 RunService.PreSimulation:Connect(function(dt)
@@ -110,6 +122,9 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Weapons.setGrenades(a)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
+		if a == "Health restored" then
+			Onboarding.healed()
+		end
 	elseif kind == "hit" then
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
@@ -142,7 +157,16 @@ Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
-Remotes.HitFx.OnClientEvent:Connect(Impacts.hit)
+Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+	Impacts.hit(victim, attacker, kind, at, heavy)
+	if kind == "pop" and attacker and attacker == player.Character and victim ~= attacker then
+		Onboarding.broke()
+	end
+end)
+Impacts.onMine = function(char: Model)
+	Range.struck(char)
+	Onboarding.landed()
+end
 Remotes.Death.OnClientEvent:Connect(Ragdolls.fall)
 workspace.ChildRemoved:Connect(function(d)
 	if d.Name == "ShocklineMap" then

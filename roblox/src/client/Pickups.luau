@@ -205,6 +205,20 @@ function Pickups.start()
 	end)
 end
 
+-- The nearest pad with something ready on it: "health", "grenade" or "weapon". Guns you have, and dropped ones, don't count.
+function Pickups.nearest(kind: string, to: Vector3): BasePart?
+	local best, bestD = nil, math.huge
+	for _, s in shown do
+		if s.kind == kind and s.ready and s.ring and not (kind == "weapon" and Weapons.has(s.item :: string)) then
+			local d = (s.part.Position - to).Magnitude
+			if d < bestD then
+				best, bestD = s.part, d
+			end
+		end
+	end
+	return best
+end
+
 function Pickups.offered(): boolean
 	return offer ~= nil
 end

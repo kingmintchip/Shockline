@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Newcomers = require(script.Parent.Newcomers)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
 local S = T.S
@@ -19,6 +20,7 @@ local ROWS = 8 -- places shown on the wall
 
 local root = Instance.new("Folder")
 root.Name = "ShocklineLobby"
+root:SetAttribute("Center", CENTER) -- for the practice targets (client Range.luau)
 
 local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?): Part
 	local p = Instance.new("Part")
@@ -89,6 +91,7 @@ function Lobby.send(p: Player)
 		return
 	end
 	st.alive = false -- nothing can hurt, heal or score you here
+	p:SetAttribute("Practice", Newcomers.isFirstLife(p)) -- shoot targets while you wait
 	p:SetAttribute("InLobby", true)
 	if p.Character then
 		Units.byChar[p.Character] = nil
