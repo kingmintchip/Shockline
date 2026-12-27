@@ -21,6 +21,7 @@
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Progress   your level and challenges: a menu, and messages when you complete one
+--   Boards     the leaderboards on the lobby's walls
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
 --   Range      targets to shoot if you first join between two matches
@@ -40,6 +41,7 @@ local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Audio = require(script.Parent.Audio)
+local Boards = require(script.Parent.Boards)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
@@ -86,6 +88,7 @@ Menus.start()
 Social.start()
 SettingsMenu.start()
 Progress.start()
+Boards.start()
 Device.start()
 Locker.start()
 Range.start()

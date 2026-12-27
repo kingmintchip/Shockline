@@ -15,6 +15,7 @@ local Units = require(script.Parent.Units)
 local Match = {}
 
 Match.phase = "Playing"
+Match.began = 0 -- when this match started, by os.clock
 Match.over = false -- true whenever the phase isn't Playing: no shooting, damage, scoring or respawns
 Match.nextMode = nil :: string? -- what the players voted for; nil plays the same mode again
 -- Called as the lobby opens and as a new match begins. Main sets them (those modules need Match, so Match can't require them).
@@ -37,6 +38,9 @@ local function setPhase(phase: string, seconds: number)
 	Match.phase = phase
 	Match.over = phase ~= "Playing"
 	phaseEnds = os.clock() + seconds
+	if phase == "Playing" then
+		Match.began = os.clock()
+	end
 	lastClock = seconds
 	workspace:SetAttribute("TimeLeft", seconds)
 	workspace:SetAttribute("Phase", phase)
@@ -108,6 +112,21 @@ function Match.addHillTime(team: number, seconds: number)
 	if teamScore[team] >= Modes.now.limit then
 		finish(T.Teams[team].name .. " wins", team)
 	end
+end
+
+-- Is this unit losing: their team is behind, or in free-for-all someone has more kills?
+function Match.trails(u): boolean
+	local ti = Units.teamIndex(u)
+	if ti then
+		return teamScore[ti] < teamScore[3 - ti]
+	end
+	local st = Units.state[u]
+	for _, other in Units.state do
+		if st and other.kills > st.kills then
+			return true
+		end
+	end
+	return false
 end
 
 -- Ends the match if `killer` or their team has reached the score limit.

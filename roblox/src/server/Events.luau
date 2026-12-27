@@ -1,4 +1,5 @@
--- What happens in a match, for modules that only want to know: Progress (levels, challenges) and Analytics.
+-- What happens in a match, for modules that only want to know: Progress (levels, challenges), Boards
+-- (leaderboards) and Analytics.
 -- The modules that run the match call Events.tell and never wait for, or break on, whoever is listening.
 --   landed    (unit)                      they are on the map, at the start of a life
 --   shot      (unit, gun id)              one shot of a burst counts as one
@@ -7,11 +8,12 @@
 --   hill      (unit, seconds)             they scored for that long, on the hill or with the Live Wire
 --   finished  (winner)                    the match is over; a unit, a team's number or nil, as in Match.onFinish
 --   skipped   ()                          it was cut short
+--   left      (player, shutdown)          they are leaving in the middle of it, or the whole server is closing
 --   level     (player, level)             they reached it
 --   challenge (player, challenge id)      they completed it
 local Events = {}
 
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "level" | "challenge"
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge"
 
 local listeners: { [string]: { (...any) -> () } } = {}
 

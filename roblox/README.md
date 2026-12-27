@@ -24,8 +24,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Career`
-  (what a match adds to it), `Progress` (levels and challenges), `Analytics` (counts for the Creator Dashboard), `Events` (how
-  modules tell those two what happened), `Combat`
+  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  modules tell those three what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -34,7 +34,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -224,6 +224,24 @@ Playing earns XP, and levels unlock two helmets and four trims in the locker. No
 In Studio, check:
 - The Level menu opens, counts move during a match, and messages don't cover anything important, on a phone too.
 - Reaching level 3 puts the Gold trim in the locker. XP and challenges survive leaving and rejoining.
+
+## Leaderboards and win streaks
+The lobby's side walls show most wins and most kills: this week (from Monday, midnight UTC) and of all time. Your own number is
+under each. The scoreboard shows every player's win streak and wins of all time next to this match's kills and deaths.
+- **What counts**: public matches you took part in, bots included. Private servers don't count, and neither does a match in which
+  someone's cheat score reached `Tuning.FairPlay.kickAt`.
+- **Win streak**: a win adds one, a draw changes nothing, a loss ends it. Leaving while behind is a loss. Losing a match you
+  joined more than a minute in is not, and neither is a server shutting down.
+- `server/Boards.luau` keeps the numbers in the saved data (`stats.boardWins`, `stats.boardKills`, `week`, `streak`) and copies them to
+  ordered data stores: `Board_allWins`, `Board_allKills`, and `Board_weekWins_<week>` and `Board_weekKills_<week>`, new each week.
+  The key is the user id. In Studio their names end in `Studio`, so tests stay off the real boards.
+- To take someone off a board, or to erase a player's data on request, change or delete their `player_<user id>` record while
+  they are offline, and delete their key in those stores. Otherwise the next match writes it again.
+- `lune run tools/roblox/test_boards.luau` tests it on pretend servers.
+
+In Studio, check (needs access to API services):
+- Both walls can be read from the middle of the lobby, on a phone too, and the names fit.
+- After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
 
 ## Analytics
 `server/Analytics.luau` sends counts to Roblox's own Creator Dashboard. No names or ids, and nothing to a third party.

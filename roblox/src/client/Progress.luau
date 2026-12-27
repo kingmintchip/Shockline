@@ -59,6 +59,7 @@ place()
 local queue: { string } = {}
 local talking = false
 
+-- Shows a short message, after those that are already waiting.
 local function say(text: string)
 	table.insert(queue, text)
 	if talking then
@@ -82,6 +83,8 @@ local function say(text: string)
 		talking = false
 	end)
 end
+
+Progress.say = say
 
 -- "Dome helmet", "Gold trim"
 local function rewardName(id: string): string

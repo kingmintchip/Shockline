@@ -19,8 +19,9 @@
 --   Settings  keeping each player's settings with it
 --   Career    what a match adds to it
 --   Cosmetics  the skins, helmets and trims they own and wear
---   Events    tells the next two what happens in a match
+--   Events    tells the next three what happens in a match
 --   Progress  levels, and the daily and weekly challenges
+--   Boards    leaderboards and win streaks
 --   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
@@ -61,6 +62,7 @@ local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Progress = require(script.Parent.Progress)
+local Boards = require(script.Parent.Boards)
 local Analytics = require(script.Parent.Analytics)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
@@ -82,6 +84,7 @@ Profile.start()
 Career.start()
 Cosmetics.start()
 Progress.start()
+Boards.start()
 Analytics.start()
 Settings.start()
 Weapons.start()
