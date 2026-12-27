@@ -20,6 +20,8 @@ LOOKS = {
                  "skyGrad": [0x1c1840, 0x7a3a78, 0xf2a65a]},
     "gunmetal": {"sky": 0xdfe6ee, "ground": 0x15181c, "sun": 0xf4f8ff, "fog": [0x0e1013, 30, 90],
                  "skyGrad": [0x050607, 0x0e1013, 0x2a3038]},
+    "halcyon": {"sky": 0xf4faff, "ground": 0xc8d4e4, "sun": 0xf4faff, "fog": [0xe4eefa, 70, 200],
+                "skyGrad": [0x4fb3e6, 0xb8a4ec, 0xffc28a]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -53,6 +55,16 @@ LIGHTING = {
             {"pos": [14, 8, 0], "color": [61, 139, 255], "brightness": 1.5, "range": 14},
         ],
     },
+    # Y2K launch pavilion: cool daylight, and a lilac haze that goes peach near the sun, for the browser's painted sky.
+    # Nearly everything is white, so it keeps Confetti's low exposure (the default). Lamps are the browser's three: team
+    # glow over each base, lilac under the dome. First values, not yet seen in Studio.
+    "halcyon": {
+        "lighting": {"ClockTime": 14.5, "Ambient": [70, 68, 84], "OutdoorAmbient": [142, 142, 162],
+                     "EnvironmentSpecularScale": 0.6},
+        "atmosphere": {"Density": 0.22, "Haze": 1, "Color": [206, 196, 240], "Decay": [255, 194, 138]},
+        "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},
+                   {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
+                   {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
 }
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
@@ -67,6 +79,9 @@ LANES = {
 HOPS = {
     "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
 }
+
+# Meshes that are a thin shell facing out but only ever seen from inside. Roblox may draw one side only, so turn them in.
+INWARD = {"halcyon": ["Dome"]}
 
 
 def read_glb(path):
@@ -126,6 +141,25 @@ def paint(mat):
     return out
 
 
+def turn_inward(j, binchunk, names):
+    """Flip which way the named meshes face: swap two corners of every triangle and negate the normals."""
+    b = bytearray(binchunk)
+    for prim in (p for m in j["meshes"] if m["name"] in names for p in m["primitives"]):
+        for a, flip in ((j["accessors"][prim["indices"]], False), (j["accessors"][prim["attributes"]["NORMAL"]], True)):
+            v = j["bufferViews"][a["bufferView"]]
+            assert v.get("byteStride", 12) == 12, "interleaved vertices"
+            at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            fmt = "<3f" if flip else {5121: "<3B", 5123: "<3H", 5125: "<3I"}[a["componentType"]]
+            size = struct.calcsize(fmt)
+            for i in range(at, at + size * (a["count"] if flip else a["count"] // 3), size):
+                x, y, z = struct.unpack_from(fmt, b, i)
+                struct.pack_into(fmt, b, i, *((-x, -y, -z) if flip else (x, z, y)))
+            for k in ("min", "max"):
+                if flip:
+                    a.pop(k, None)
+    return bytes(b)
+
+
 def bake_glow(j, binchunk):
     """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
     for mat in j["materials"]:
@@ -183,6 +217,7 @@ def main(name):
         n.pop("children", None)
     j["scenes"] = [{"name": f"{name}_visual", "nodes": list(range(len(keep)))}]
     j["scene"] = 0
+    binchunk = turn_inward(j, binchunk, INWARD.get(name, []))
     binchunk = bake_glow(j, binchunk)
     out_glb = os.path.join(ROOT, "roblox/assets", f"{name}_visual.glb")
     write_glb(out_glb, j, binchunk)

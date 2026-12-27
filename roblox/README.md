@@ -8,6 +8,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
 - `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
 - `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
+- `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -41,7 +42,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb` and `assets/starlite_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb` and `assets/halcyon_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -295,6 +296,18 @@ Import `assets/starlite_visual.glb` and set `Map` to `starlite`. In Studio, chec
 - The two middle pads land you on the rocket sign's platform, and the two outer pads on the canopies.
 - It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first
   values, not yet compared with the browser.
+
+## Halcyon Expo
+Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
+- The orange deck is on the west side (-X), under the Ember spawns, and the lime pod is in the north-east (+X, -Z). The
+  map looks almost the same after a half turn.
+- The frosted dome shows from inside. The exporter turns it to face in (`INWARD`), in case Studio draws one side only.
+- The frosted walls let you see shapes through them, but stop bodies and shots. Look through two at once for flicker.
+- Whites aren't blown out, and an enemy in white armor stands out against the walls. `LIGHTING` in
+  `tools/roblox/export_map.py` holds first values, not yet seen in Studio.
+- Both jump pads land you on the catwalks, and bots use them.
+- Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
+- It has no ambience yet: its loop has to be uploaded first.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
