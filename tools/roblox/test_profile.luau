@@ -249,6 +249,18 @@ test("an outage never wipes a save, and play during it still counts", function()
 	check(a.Profile.get(p).stats.kills == 9 and p:GetAttribute("NewPlayer") == true, "not recovered")
 end)
 
+test("leaving during a failed load that took the lock after all lets go of it", function()
+	local a = newServer()
+	failAfter = 1
+	local p = join(a, 1)
+	run(1.5)
+	leave(a, p) -- having earned nothing
+	run(1)
+	failAfter = 0
+	run(10)
+	check(not (inStore(1) and inStore(1).lock), "lock left behind")
+end)
+
 test("a server cut off for too long doesn't write over the one that took over", function()
 	local a, b = newServer(), newServer()
 	local p = join(a, 1)

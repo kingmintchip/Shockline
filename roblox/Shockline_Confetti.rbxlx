@@ -5842,9 +5842,10 @@ local function load(s: Session)
 	local errors, triesLeft = 0, CLOSE_TRIES
 	while true do
 		if s.closing then
-			-- left before their data came: worth going on only to add what they earned
+			-- left before their data came: worth going on only to add what they earned, or if a failed try may have
+			-- taken the lock after all, which would keep them waiting on their next server
 			triesLeft -= 1
-			if triesLeft < 0 or next(s.pending) == nil then
+			if triesLeft < 0 or (next(s.pending) == nil and errors == 0) then
 				finish(s)
 				return
 			end
