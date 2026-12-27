@@ -4,6 +4,7 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
@@ -32,16 +33,12 @@ gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 gui.DisplayOrder = 7
 gui.Parent = player:WaitForChild("PlayerGui")
 
--- Under the shield bars and the hill's line.
 local message = Instance.new("TextLabel")
 message.AnchorPoint = Vector2.new(0.5, 0)
-message.Position = UDim2.new(0.5, 0, 0, 72)
 message.AutomaticSize = Enum.AutomaticSize.X
-message.Size = UDim2.fromOffset(0, 32)
 message.BackgroundColor3 = Menus.NAVY
 message.BackgroundTransparency = 0.15
 message.Font = Enum.Font.GothamBold
-message.TextSize = 16
 message.TextColor3 = Menus.WHITE
 message.Visible = false
 message.Parent = gui
@@ -49,6 +46,15 @@ Menus.round(message)
 local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
 pad.Parent = message
+-- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
+local function place()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	message.Position = UDim2.new(0.5, 0, 0, if touch then 104 else 72)
+	message.Size = UDim2.fromOffset(0, if touch then 26 else 32)
+	message.TextSize = if touch then 12 else 16
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
+place()
 
 local queue: { string } = {}
 local talking = false
