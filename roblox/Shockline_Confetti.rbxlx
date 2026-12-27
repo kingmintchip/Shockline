@@ -1211,6 +1211,139 @@ return Lanes
       </Item>
       <Item class="ModuleScript" referent="12">
         <Properties>
+          <string name="Name">Levels</string>
+          <string name="Source"><![CDATA[-- Levels and challenges: what earns XP, how much each level takes, what levels give, and what there is to do each day and
+-- week. The server counts (server Progress.luau); clients only show it (client Progress.luau).
+-- Everything here is for show. Nothing earned may change a fight.
+local Levels = {}
+
+Levels.XP = {
+	kill = 5,
+	match = 100, -- finishing one you took part in
+	win = 50, -- on top of that
+	daily = 100, -- for each daily challenge
+	weekly = 400,
+}
+
+-- XP from level n to n + 1: 200 at first, 50 more each time, and never more than 600. A match gives about 150 to 200, so
+-- level 5 is one evening and level 20 about fifty matches, fewer with challenges.
+function Levels.needed(level: number): number
+	return math.min(600, 150 + 50 * level)
+end
+
+-- The level this much XP makes, how far into it you are, and what the next one takes.
+function Levels.of(xp: number): (number, number, number)
+	local level, left = 1, xp
+	while left >= Levels.needed(level) do
+		left -= Levels.needed(level)
+		level += 1
+	end
+	return level, left, Levels.needed(level)
+end
+
+-- [level] = what it gives, by its id in Cosmetics.luau
+Levels.REWARDS = {
+	[3] = "trim_gold",
+	[5] = "helmet_dome",
+	[8] = "trim_mint",
+	[12] = "trim_violet",
+	[15] = "helmet_porthole",
+	[20] = "trim_pearl",
+}
+
+-- The next level above this one that gives something, and what. nil after the last.
+function Levels.nextReward(level: number): (number?, string?)
+	local best: number? = nil
+	for at in Levels.REWARDS do
+		if at > level and (not best or at < best) then
+			best = at
+		end
+	end
+	return best, if best then Levels.REWARDS[best] else nil
+end
+
+-- `count` is what the server counts towards it (server Progress.luau). Ids are saved, so don't reuse one for something else.
+export type Challenge = { id: string, count: string, goal: number, text: string }
+
+-- Each day has one challenge from each of these lists, the same for everyone, and each week likewise. The lists have
+-- different lengths on purpose, so the same three rarely meet twice.
+local DAILY: { { Challenge } } = {
+	{
+		{ id = "d_match3", count = "match", goal = 3, text = "Finish 3 matches" },
+		{ id = "d_win1", count = "win", goal = 1, text = "Win a match" },
+		{ id = "d_kill25", count = "kill", goal = 25, text = "Get 25 kills" },
+	},
+	{
+		{ id = "d_carbine10", count = "carbine", goal = 10, text = "Get 10 Carbine kills" },
+		{ id = "d_melee5", count = "melee", goal = 5, text = "Get 5 melee kills" },
+		{ id = "d_power5", count = "power", goal = 5, text = "Get 5 power weapon kills" },
+		{ id = "d_pistol8", count = "pistol", goal = 8, text = "Get 8 Mag Pistol kills" },
+		{ id = "d_grenade3", count = "grenade", goal = 3, text = "Get 3 grenade kills" },
+	},
+	{
+		{ id = "d_shield20", count = "shield", goal = 20, text = "Break 20 shields" },
+		{ id = "d_head5", count = "head", goal = 5, text = "Get 5 headshot kills" },
+		{ id = "d_streak2", count = "streak", goal = 2, text = "3 kills in one life, twice" },
+		{ id = "d_field5", count = "field", goal = 5, text = "Get 5 field weapon kills" },
+	},
+}
+local WEEKLY: { { Challenge } } = {
+	{
+		{ id = "w_match12", count = "match", goal = 12, text = "Finish 12 matches" },
+		{ id = "w_win6", count = "win", goal = 6, text = "Win 6 matches" },
+	},
+	{
+		{ id = "w_kill120", count = "kill", goal = 120, text = "Get 120 kills" },
+		{ id = "w_shield100", count = "shield", goal = 100, text = "Break 100 shields" },
+		{ id = "w_head30", count = "head", goal = 30, text = "Get 30 headshot kills" },
+	},
+	{
+		{ id = "w_power25", count = "power", goal = 25, text = "Get 25 power weapon kills" },
+		{ id = "w_melee20", count = "melee", goal = 20, text = "Get 20 melee kills" },
+		{ id = "w_hill180", count = "hill", goal = 180, text = "Score 3 minutes in Hill Hop" },
+		{ id = "w_grenade12", count = "grenade", goal = 12, text = "Get 12 grenade kills" },
+		{ id = "w_streak10", count = "streak", goal = 10, text = "3 kills in one life, 10 times" },
+	},
+}
+
+local DAY = 86400
+
+-- Days and weeks change at midnight UTC, weeks on Mondays (day 0, in 1970, was a Thursday).
+function Levels.day(time: number): number
+	return time // DAY
+end
+
+function Levels.week(time: number): number
+	return (time // DAY + 3) // 7
+end
+
+-- Seconds until the next day, and until the next week.
+function Levels.resets(time: number): (number, number)
+	return DAY - time % DAY, 7 * DAY - (time + 3 * DAY) % (7 * DAY)
+end
+
+local function pick(lists: { { Challenge } }, turn: number): { Challenge }
+	local out = {}
+	for i, list in lists do
+		out[i] = list[turn % #list + 1]
+	end
+	return out
+end
+
+function Levels.daily(day: number): { Challenge }
+	return pick(DAILY, day)
+end
+
+function Levels.weekly(week: number): { Challenge }
+	return pick(WEEKLY, week)
+end
+
+return Levels
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="13">
+        <Properties>
           <string name="Name">MapBuilder</string>
           <string name="Source"><![CDATA[-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
 --   * Invisible collision parts from the level's slabs, the same boxes the browser game collides with.
@@ -1583,11 +1716,11 @@ return MapBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="13">
+      <Item class="Folder" referent="14">
         <Properties>
           <string name="Name">Maps</string>
         </Properties>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Confetti</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (confetti). Do not edit by hand.
@@ -1809,7 +1942,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Gunmetal</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (gunmetal). Do not edit by hand.
@@ -2050,7 +2183,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">StarliteMotorCourt</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (starlite). Do not edit by hand.
@@ -2271,7 +2404,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Pads</string>
           <string name="Source"><![CDATA[-- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
@@ -2407,7 +2540,7 @@ return Pads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">PickupPads</string>
           <string name="Source"><![CDATA[-- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
@@ -2517,7 +2650,7 @@ return PickupPads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
@@ -2635,7 +2768,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- The settings players can change and save, and what each may be. The client uses this for its sliders, the server to check
@@ -2651,6 +2784,7 @@ Settings.numbers = {
 	touch = { normal = 1, min = 0.2, max = 3, step = 0.05 },
 	zoomed = { normal = 1, min = 0.2, max = 3, step = 0.05 }, -- on top of those, while zoomed
 	fov = { normal = 78, min = 60, max = 105, step = 1 }, -- up and down, in degrees; `normal` is Tuning.fov
+	volume = { normal = 1, min = 0, max = 1, step = 0.05 }, -- 1 is as loud as the browser game
 } :: { [string]: Range }
 
 -- The on-screen buttons, and how far they can go: from the jump button's middle, and wide, both in jump button widths.
@@ -2704,7 +2838,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Spaceman</string>
           <string name="Source"><![CDATA[-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
@@ -2897,7 +3031,7 @@ return Spaceman
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Tuning</string>
           <string name="Source"><![CDATA[-- Shockline tuning for the Roblox test, copied from src/config.js in the browser game.
@@ -3183,11 +3317,11 @@ return T
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="23">
+      <Item class="Folder" referent="24">
         <Properties>
           <string name="Name">Weapons</string>
         </Properties>
-        <Item class="ModuleScript" referent="24">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">GunRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
@@ -3586,7 +3720,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">Guns</string>
             <string name="Source"><![CDATA[-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
@@ -3832,7 +3966,7 @@ return Guns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">Spin</string>
             <string name="Source"><![CDATA[-- Guns that fire faster the longer you hold the trigger (the Arc Repeater). Spin runs from 0 to 1. Your client and the
@@ -3856,7 +3990,7 @@ return Spin
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">Spread</string>
             <string name="Source"><![CDATA[-- Random spread, for players (client) and bots (server).
@@ -3876,15 +4010,299 @@ return Spread
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="28">
+  <Item class="ServerScriptService" referent="29">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="29">
+    <Item class="Folder" referent="30">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
+        <Properties>
+          <string name="Name">Analytics</string>
+          <string name="Source"><![CDATA[-- Player analytics: sends what players do to Roblox, to read in the Creator Hub under Analytics. README.md says which
+-- question each event answers. Roblox only takes events from the published game. Set the AnalyticsLog attribute on the
+-- Main script to print them to the server log instead, in Studio too.
+--
+-- Roblox allows 120 events a minute plus 20 for each player online, over all servers. So nothing is sent as it happens
+-- in a fight: guns are added up and sent once per player per match.
+-- Every event says what the player is on (phone, tablet, computer or console). Their client tells us (client Device.luau), so
+-- events wait for that, but never longer than WAIT.
+local AnalyticsService = game:GetService("AnalyticsService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Config = require(script.Parent.Config)
+local Events = require(script.Parent.Events)
+local Host = require(script.Parent.Host)
+local Modes = require(script.Parent.Modes)
+local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
+local World = require(script.Parent.World)
+
+local Analytics = {}
+
+local WAIT = 10 -- seconds
+local DEVICES = { phone = true, tablet = true, computer = true, console = true }
+-- How far someone got, in order. New players' first visits make the funnel "Onboarding" out of these; for everyone, the last
+-- one reached goes with the event for leaving.
+local STAGES = { "Joined", "Landed on a map", "Fired", "Hit someone", "Finished a match", "Started another match" }
+local SHOP = { "Opened", "Looked at an item", "Asked to buy", "Bought" }
+
+type Use = { shots: number, hits: number, kills: number }
+type Record = {
+	joined: number, -- os.clock
+	device: string?,
+	ready: boolean, -- events may go out
+	waiting: { () -> () },
+	stage: number,
+	match: string?, -- the id of the match they are in
+	guns: { [string]: Use }, -- in this match, by the weapon's name
+	shop: string?, -- the id of this visit to the shop
+}
+local records: { [Player]: Record } = {}
+local live = not RunService:IsStudio()
+local warned = false
+
+local function deliver(method: string, p: Player, ...)
+	if Config.analyticsLog then
+		local words = {}
+		for i = 1, select("#", ...) do
+			local v = select(i, ...)
+			table.insert(words, if type(v) == "table" then HttpService:JSONEncode(v) else tostring(v))
+		end
+		print(`[Analytics] {method} {p.Name}: {table.concat(words, ", ")}`)
+	elseif live then
+		local ok, err = pcall((AnalyticsService :: any)[method], AnalyticsService, p, ...)
+		if not ok and not warned then -- say it once, not at every event
+			warned = true
+			warn(`[Shockline] Roblox didn't take an analytics event: {err}`)
+		end
+	end
+end
+
+local function fields(a: string?, b: string?, c: string?): { [string]: string }
+	local K = Enum.AnalyticsCustomFieldKeys
+	return { [K.CustomField01.Name] = a, [K.CustomField02.Name] = b, [K.CustomField03.Name] = c } :: any
+end
+
+local function flush(r: Record)
+	r.ready = true
+	for _, fn in r.waiting do
+		fn()
+	end
+	r.waiting = {}
+end
+
+-- Runs `fn` with their device once we know it.
+local function whenReady(p: Player, fn: (device: string) -> ())
+	local r = records[p]
+	if not r then
+		return
+	end
+	local function go()
+		fn(r.device or "unknown")
+	end
+	if r.ready then
+		go()
+	else
+		table.insert(r.waiting, go)
+	end
+end
+
+-- Until their data says otherwise, as in the rest of the game.
+local function isNew(p: Player): boolean
+	return p:GetAttribute("NewPlayer") ~= false
+end
+
+local function reach(p: Player, stage: number)
+	local r = records[p]
+	if not r or stage <= r.stage then
+		return
+	end
+	r.stage = stage
+	whenReady(p, function(device)
+		if isNew(p) then
+			deliver("LogOnboardingFunnelStepEvent", p, stage, STAGES[stage], fields(device))
+		end
+	end)
+end
+
+local function custom(p: Player, name: string, value: number, b: string?, c: string?)
+	whenReady(p, function(device)
+		deliver("LogCustomEvent", p, name, value, fields(device, b, c))
+	end)
+end
+
+-- ---------------------------------------------------------------- guns
+local function useOf(p: Player, how: string): Use?
+	local r = records[p]
+	if not r then
+		return nil
+	end
+	local name = string.match(how, "^(.-) %(") or how -- without "(headshot)" and the like
+	local use = r.guns[name]
+	if not use then
+		use = { shots = 0, hits = 0, kills = 0 }
+		r.guns[name] = use
+	end
+	return use
+end
+
+local function sendGuns(p: Player, r: Record)
+	local mode = Modes.now.name
+	for name, use in r.guns do
+		for event, n in { WeaponShots = use.shots, WeaponHits = use.hits, WeaponKills = use.kills } do
+			if n > 0 then
+				custom(p, event, n, name, mode)
+			end
+		end
+	end
+	r.guns = {}
+end
+
+-- ---------------------------------------------------------------- matches
+-- "Match" has two steps, started and finished, so the drop between them is the players who left before the end. Matches in
+-- private servers are left out, since their owner can cut one short.
+local function step(p: Player, id: string, n: number, name: string)
+	local mode, map = Modes.now.name, World.map.title
+	if not Host.isPrivate() then
+		whenReady(p, function(device)
+			deliver("LogFunnelStepEvent", p, "Match", id, n, name, fields(device, mode, map))
+		end)
+	end
+end
+
+local function onLanded(u)
+	local r = records[u]
+	if r and not r.match then
+		local id = HttpService:GenerateGUID(false)
+		r.match = id
+		reach(u, if r.stage >= 5 then 6 else 2)
+		step(u, id, 1, "Started")
+	end
+end
+
+local function onOver(finished: boolean)
+	for p, r in records do
+		if r.match then
+			if finished then
+				step(p, r.match, 2, "Finished")
+				reach(p, 5)
+			end
+			sendGuns(p, r)
+			r.match = nil
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- the shop
+-- For the shop to call: 1 opened, 2 looked at an item, 3 asked to buy it, 4 bought it. Makes the funnel "Shop", and an
+-- event for each item.
+function Analytics.shop(p: Player, n: number, item: string?)
+	local r = records[p]
+	if not r then
+		return
+	end
+	if n == 1 or not r.shop then
+		r.shop = HttpService:GenerateGUID(false)
+	end
+	local id = r.shop
+	whenReady(p, function(device)
+		deliver("LogFunnelStepEvent", p, "Shop", id, n, SHOP[n], fields(device))
+	end)
+	if item then
+		custom(p, "ShopItem", 1, SHOP[n], item)
+	end
+end
+
+-- ---------------------------------------------------------------- coming and going
+local function join(p: Player)
+	if records[p] then
+		return
+	end
+	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil }
+	records[p] = r
+	reach(p, 1)
+	task.spawn(function()
+		local giveUp = os.clock() + WAIT
+		while not r.ready and os.clock() < giveUp and not (r.device and p:GetAttribute("NewPlayer") ~= nil) do
+			task.wait(0.25)
+		end
+		if not r.ready then
+			flush(r)
+		end
+	end)
+end
+
+local function leave(p: Player)
+	local r = records[p]
+	if not r then
+		return
+	end
+	flush(r) -- there is no more time to wait
+	sendGuns(p, r)
+	custom(p, "Left", math.floor(os.clock() - r.joined), if isNew(p) then "new" else "returning", STAGES[r.stage])
+	records[p] = nil
+end
+
+function Analytics.start()
+	Suspicion.listen(Remotes.Device, function(p: Player, device: any)
+		local r = records[p]
+		if r and not r.device and type(device) == "string" and DEVICES[device] then
+			r.device = device
+		end
+	end)
+	Events.on("landed", onLanded)
+	Events.on("shot", function(u, id: string)
+		local use = useOf(u, (T.Weapons[id] or T.Projectiles[id]).name)
+		if use then
+			use.shots += 1
+			reach(u, 3)
+		end
+	end)
+	Events.on("hurt", function(victim, attacker, how: string)
+		local use = if attacker ~= victim then useOf(attacker, how) else nil
+		if use then
+			use.hits += 1
+			reach(attacker, 4)
+		end
+	end)
+	Events.on("killed", function(victim, killer, how: string)
+		local use = if killer and killer ~= victim then useOf(killer, how) else nil
+		if use then
+			use.kills += 1
+		end
+	end)
+	Events.on("finished", function()
+		onOver(true)
+	end)
+	Events.on("skipped", function()
+		onOver(false)
+	end)
+	Events.on("level", function(p: Player, level: number)
+		custom(p, "LevelReached", level, tostring(level))
+	end)
+	Events.on("challenge", function(p: Player, id: string)
+		custom(p, "ChallengeDone", 1, id)
+	end)
+	Players.PlayerAdded:Connect(join)
+	Players.PlayerRemoving:Connect(leave)
+	for _, p in Players:GetPlayers() do
+		join(p)
+	end
+end
+
+return Analytics
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -4547,10 +4965,11 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Career</string>
           <string name="Source"><![CDATA[-- What a match adds to a player's saved stats: matches, wins, kills and deaths.
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Profile = require(script.Parent.Profile)
 local Units = require(script.Parent.Units)
@@ -4567,6 +4986,7 @@ end
 
 -- The match is over. `winner` is the winning player or bot, or the winning team's number, or nil for a draw.
 function Career.finished(winner)
+	Events.tell("finished", winner) -- first, so that the saves below include what it earns them
 	for u in Units.state do
 		if Units.isPlayer(u) then
 			addScore(u)
@@ -4581,6 +5001,7 @@ end
 
 -- The owner of a private server cut the match short: the kills and deaths so far count, but not the match.
 function Career.skipped()
+	Events.tell("skipped")
 	for u in Units.state do
 		if Units.isPlayer(u) then
 			addScore(u)
@@ -4603,7 +5024,7 @@ return Career
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Cleaver</string>
           <string name="Source"><![CDATA[-- The Ion Cleaver: a slash cocks the blade, then cuts. In reach, the cut lands then; at someone further off that you
@@ -4709,7 +5130,7 @@ local function land(u, target)
 	if away.Magnitude > 0.01 then
 		Projectiles.push(target, away.Unit * 6 * S + Vector3.new(0, 2.5 * S, 0))
 	end
-	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true, heavy = true })
+	Combat.damage(target, u, DEF.damage, false, nil, DEF.name, { kill = true, heavy = "blade" })
 end
 
 -- Every frame: cuts that are due, and bots in mid lunge.
@@ -4749,7 +5170,7 @@ return Cleaver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -4759,6 +5180,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Bots = require(script.Parent.Bots)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Pickups = require(script.Parent.Pickups)
@@ -4811,6 +5233,7 @@ function Combat.kill(victim, killer, how: string, from: Vector3?)
 		Match.addKill(killer)
 		Newcomers.scored(killer)
 	end
+	Events.tell("killed", victim, killer, how)
 	Units.syncStats(victim)
 	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how, killer and Units.teamIndex(killer), Units.teamIndex(victim))
 	if killer and state[killer] then
@@ -4829,7 +5252,7 @@ export type Hit = {
 	shieldOnly: boolean?, -- never touches health
 	at: Vector3?, -- where it landed, for the sparks; the chest if left out
 	from: Vector3?, -- where a blast went off, for the way the body falls
-	heavy: boolean?, -- a melee strike: a bigger show
+	heavy: string?, -- a "melee" strike, one from "behind" or a "blade": a bigger show, and each has its sound
 	shieldMult: number?, -- harder or softer on shields than on health
 	healthMult: number?,
 }
@@ -4863,6 +5286,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	local kind = if not wasShielded then "body" elseif st.shield > 0 then "shield" else "pop"
 	if wasShielded or not rules.shieldOnly then
 		Remotes.HitFx:FireAllClients(victim.Character, attacker and attacker.Character, kind, rules.at, rules.heavy)
+		Events.tell("hurt", victim, attacker, how, kind)
 	end
 	if attacker ~= victim then
 		Units.hud(attacker, "hit", st.health <= 0, head)
@@ -4917,7 +5341,7 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
@@ -4933,6 +5357,7 @@ return Combat
 --   CheatChecks: on (the default) sends players who move impossibly back and logs it; log only logs movement; off for
 --     neither. Shots that break the rules never count, whatever this says.
 --   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
+--   AnalyticsLog: true to print what would go to Roblox's analytics to the server log instead (default false)
 --   UnlockAll: true to own every skin, helmet and trim. Ignored outside Studio.
 local RunService = game:GetService("RunService")
 
@@ -4949,13 +5374,14 @@ return {
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,
 	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
+	analyticsLog = main:GetAttribute("AnalyticsLog") == true,
 	cheatKicks = main:GetAttribute("CheatKicks") == true,
 	unlockAll = main:GetAttribute("UnlockAll") == true and RunService:IsStudio(),
 }
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Cosmetics</string>
           <string name="Source"><![CDATA[-- What each player owns and wears. The catalogue, and the attributes that show it to clients, are in shared/Cosmetics.luau.
@@ -5065,7 +5491,42 @@ return Cosmetics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="38">
+        <Properties>
+          <string name="Name">Events</string>
+          <string name="Source"><![CDATA[-- What happens in a match, for modules that only want to know: Progress (levels, challenges) and Analytics.
+-- The modules that run the match call Events.tell and never wait for, or break on, whoever is listening.
+--   landed    (unit)                      they are on the map, at the start of a life
+--   shot      (unit, gun id)              one shot of a burst counts as one
+--   hurt      (victim, attacker, how, kind)   kind: "shield", "pop" (that broke the shield) or "body"
+--   killed    (victim, killer or nil, how)    how: as in the kill feed, such as "Mag Pistol (headshot)"
+--   hill      (unit, seconds)             they scored on the hill for that long
+--   finished  (winner)                    the match is over; a unit, a team's number or nil, as in Match.onFinish
+--   skipped   ()                          it was cut short
+--   level     (player, level)             they reached it
+--   challenge (player, challenge id)      they completed it
+local Events = {}
+
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "level" | "challenge"
+
+local listeners: { [string]: { (...any) -> () } } = {}
+
+function Events.on(name: Name, fn: (...any) -> ())
+	listeners[name] = listeners[name] or {}
+	table.insert(listeners[name], fn)
+end
+
+function Events.tell(name: Name, ...)
+	for _, fn in listeners[name] or {} do
+		task.spawn(fn, ...)
+	end
+end
+
+return Events
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -5181,7 +5642,7 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
@@ -5481,7 +5942,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
@@ -5493,6 +5954,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Units = require(script.Parent.Units)
@@ -5647,6 +6109,7 @@ function Hill.step(now: number, dt: number)
 	if owner == 1 or owner == 2 then
 		for _, u in inside do
 			Units.state[u].hill += dt
+			Events.tell("hill", u, dt)
 		end
 		if now >= syncAt then
 			syncAt = now + 1
@@ -5660,7 +6123,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -5786,7 +6249,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -5926,7 +6389,7 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="41">
+      <Item class="Script" referent="44">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5949,6 +6412,9 @@ return Lobby
 --   Settings  keeping each player's settings with it
 --   Career    what a match adds to it
 --   Cosmetics  the skins, helmets and trims they own and wear
+--   Events    tells the next two what happens in a match
+--   Progress  levels, and the daily and weekly challenges
+--   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
@@ -5984,6 +6450,8 @@ local Profile = require(script.Parent.Profile)
 local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Progress = require(script.Parent.Progress)
+local Analytics = require(script.Parent.Analytics)
 local Vote = require(script.Parent.Vote)
 
 Match.onLobby = function()
@@ -6001,6 +6469,8 @@ end
 Profile.start()
 Career.start()
 Cosmetics.start()
+Progress.start()
+Analytics.start()
 Settings.start()
 Weapons.start()
 Cleaver.start()
@@ -6051,7 +6521,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -6217,7 +6687,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes). It changes only as a new match starts.
@@ -6255,7 +6725,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -6311,7 +6781,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -6607,7 +7077,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -6632,9 +7102,9 @@ local Profile = {}
 local VERSION = 1
 local START = {
 	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
-	-- Not used yet: room for levels and the shop.
 	xp = 0,
-	currency = 0,
+	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
+	currency = 0, -- not used yet
 	-- Cosmetics.luau
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
@@ -6958,7 +7428,238 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="50">
+        <Properties>
+          <string name="Name">Progress</string>
+          <string name="Source"><![CDATA[-- Levels and challenges on the server: XP for playing, three challenges a day and three a week, and cosmetics at some levels.
+-- The numbers and texts are in shared/Levels.luau. Bots count as opponents, so an empty server still gets you somewhere.
+-- Saved as `xp` and `challenges` (server Profile.luau). Clients read two attributes on the player, nil until loaded:
+--   Level     anyone's
+--   Progress  JSON: { xp, day, week, daily = { [challenge id] = count }, weekly = the same }
+-- A match that is under way keeps its players' counts here, so what they earn before their data arrives is added then.
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Levels = require(Shared.Levels)
+local Cosmetics = require(script.Parent.Cosmetics)
+local Events = require(script.Parent.Events)
+local Profile = require(script.Parent.Profile)
+local Units = require(script.Parent.Units)
+
+local Progress = {}
+
+local SHOW_EVERY = 1 -- seconds between two updates to a player's screen
+local STREAK = 3 -- kills in one life
+
+-- What a kill counts towards, by how it was made (as the kill feed says it, without what is in brackets).
+local KINDS: { [string]: string } = { Melee = "melee" }
+for id, d in T.Weapons do
+	KINDS[d.name] = if d.power then "power" elseif table.find(T.Loadout, id) then id else "field"
+end
+for kind in T.Grenades.max do
+	KINDS[T.Projectiles[kind].name] = "grenade"
+end
+
+type Early = { xp: number, counts: { [string]: number } }
+local early: { [Player]: Early } = {} -- earned before the data came
+type Life = { kills: number, hill: number, fought: boolean }
+local lives: { [Player]: Life } = {} -- kills since they last died, part of a second on the hill, and whether they took part in this match
+local stale: { [Player]: boolean } = {} -- their screen is out of date
+
+local function lifeOf(p: Player): Life
+	local l = lives[p]
+	if not l then
+		l = { kills = 0, hill = 0, fought = false }
+		lives[p] = l
+	end
+	return l
+end
+
+-- Today's and this week's counts. Yesterday's are dropped.
+local function current(data)
+	local c, now = data.challenges, os.time()
+	local day, week = Levels.day(now), Levels.week(now)
+	if c.day ~= day then
+		c.day, c.daily = day, {}
+	end
+	if c.week ~= week then
+		c.week, c.weekly = week, {}
+	end
+	return c
+end
+
+local function show(p: Player, data)
+	local c = current(data)
+	p:SetAttribute("Level", (Levels.of(data.xp)))
+	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
+end
+
+-- Everything up to this level. Granting twice does no harm, so rewards added to a level later reach those already past it.
+local function reward(p: Player, level: number)
+	for at, item in Levels.REWARDS do
+		if at <= level then
+			Cosmetics.grant(p, item)
+		end
+	end
+end
+
+-- Adds XP and whatever it was counted for. `counts` are in the names that Levels.luau's challenges use.
+local function add(p: Player, xp: number, counts: { [string]: number })
+	local data = Profile.get(p)
+	if not data then
+		local e = early[p] or { xp = 0, counts = {} }
+		early[p] = e
+		e.xp += xp
+		for what, n in counts do
+			e.counts[what] = (e.counts[what] or 0) + n
+		end
+		return
+	end
+	local before = Levels.of(data.xp)
+	local c = current(data)
+	for _, term in {
+		{ list = Levels.daily(c.day), done = c.daily, xp = Levels.XP.daily },
+		{ list = Levels.weekly(c.week), done = c.weekly, xp = Levels.XP.weekly },
+	} do
+		for _, ch in term.list do
+			local had, n = term.done[ch.id] or 0, counts[ch.count]
+			if n and had < ch.goal then
+				term.done[ch.id] = math.min(ch.goal, had + n)
+				if had + n >= ch.goal then
+					xp += term.xp
+					Events.tell("challenge", p, ch.id)
+				end
+			end
+		end
+	end
+	data.xp += xp
+	local level = Levels.of(data.xp)
+	if level > before then
+		reward(p, level)
+		Events.tell("level", p, level)
+	end
+	stale[p] = true
+end
+
+local function onLoaded(p: Player)
+	local data = Profile.get(p)
+	reward(p, (Levels.of(data.xp)))
+	local e = early[p]
+	early[p] = nil
+	if e then
+		add(p, e.xp, e.counts)
+	end
+	show(p, data)
+end
+
+local function onKilled(victim, killer, how: string)
+	if Units.isPlayer(victim) then
+		lifeOf(victim).kills = 0
+	end
+	if not killer or killer == victim or not Units.isPlayer(killer) then
+		return
+	end
+	local counts = { kill = 1 }
+	local by, note = string.match(how, "^(.-) %((.+)%)$")
+	local kind = KINDS[by or how]
+	if kind then
+		counts[kind] = 1
+	end
+	if note == "headshot" then
+		counts.head = 1
+	end
+	local life = lifeOf(killer)
+	life.kills += 1
+	if life.kills == STREAK then
+		counts.streak = 1
+	end
+	add(killer, Levels.XP.kill, counts)
+end
+
+local function onHurt(victim, attacker, _how: string, kind: string)
+	if attacker and attacker ~= victim and Units.isPlayer(attacker) then
+		lifeOf(attacker).fought = true
+		if kind == "pop" then
+			add(attacker, 0, { shield = 1 })
+		end
+	end
+end
+
+local function onHill(u, seconds: number)
+	if not Units.isPlayer(u) then
+		return
+	end
+	local life = lifeOf(u)
+	life.fought = true
+	life.hill += seconds
+	if life.hill >= 1 then
+		local whole = math.floor(life.hill)
+		life.hill -= whole
+		add(u, 0, { hill = whole })
+	end
+end
+
+local function clear()
+	for _, l in lives do
+		l.kills, l.hill, l.fought = 0, 0, false
+	end
+end
+
+-- Only for those who did something in it, so standing idle earns nothing.
+local function onFinished(winner)
+	for u in Units.state do
+		if Units.isPlayer(u) and lifeOf(u).fought then
+			local won = winner ~= nil and (u == winner or Units.teamIndex(u) == winner)
+			add(u, Levels.XP.match + (if won then Levels.XP.win else 0), { match = 1, win = if won then 1 else nil })
+		end
+	end
+	clear()
+end
+
+function Progress.start()
+	Profile.onLoaded(onLoaded)
+	Events.on("killed", onKilled)
+	Events.on("hurt", onHurt)
+	Events.on("hill", onHill)
+	Events.on("finished", onFinished)
+	Events.on("skipped", clear)
+	Players.PlayerRemoving:Connect(function(p)
+		lives[p] = nil
+		stale[p] = nil
+		task.delay(300, function() -- their data may still be on its way
+			early[p] = nil
+		end)
+	end)
+	task.spawn(function()
+		local day = Levels.day(os.time())
+		while true do
+			task.wait(SHOW_EVERY)
+			local today = Levels.day(os.time())
+			if today ~= day then -- new challenges for everyone
+				day = today
+				for _, p in Players:GetPlayers() do
+					stale[p] = true
+				end
+			end
+			for p in stale do
+				local data = Profile.get(p)
+				if data then
+					show(p, data)
+				end
+			end
+			table.clear(stale)
+		end
+	end)
+end
+
+return Progress
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -7161,7 +7862,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -7191,6 +7892,7 @@ local Remotes = {
 	Vote = remote("Vote"), -- client -> server: which of the choices for the next match
 	JoinFriend = remote("JoinFriend"), -- client -> server: take me to this friend's match
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
+	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
 	Equip = remote("Equip"), -- client -> server: wear this in that slot
 	Settings = remote("Settings"), -- client -> server: this player's settings, to save
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
@@ -7209,7 +7911,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -7341,7 +8043,7 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -7652,7 +8354,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- Keeps each player's settings with their saved data. The client gets them once, as JSON in the player attribute Settings,
@@ -7700,7 +8402,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -7716,6 +8418,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Units = require(script.Parent.Units)
@@ -7892,6 +8595,7 @@ function Spawns.spawn(u)
 	Units.setVitals(u)
 	Units.sendCarry(u)
 	Units.sendGrenades(u)
+	Events.tell("landed", u)
 end
 
 -- Everyone at once, for the start of a match.
@@ -7905,7 +8609,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -8024,7 +8728,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -8337,7 +9041,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -8486,7 +9190,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -8501,6 +9205,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
+local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
@@ -8573,6 +9278,7 @@ function Weapons.takeShot(u)
 	w.nextShot = due + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
 	st.lastGun, st.lastShot = def.id, due
+	Events.tell("shot", u, def.id)
 	return def
 end
 
@@ -8686,7 +9392,7 @@ local function land(u, target, off: Vector3)
 	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
 	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
 	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
+		bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
 	})
 end
 
@@ -8788,6 +9494,7 @@ function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: numbe
 	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
 	st.grenades[kind] -= 1
 	Projectiles.launch(u, kind, eye, dir, token)
+	Events.tell("shot", u, kind)
 	Remotes.Act:FireAllClients(u.Character, "throw", 0.5)
 	Units.sendGrenades(u)
 	return true
@@ -8967,7 +9674,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -9054,15 +9761,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="58">
+  <Item class="StarterPlayer" referent="62">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="59">
+    <Item class="StarterCharacterScripts" referent="63">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="60">
+      <Item class="Script" referent="64">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -9072,15 +9779,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="61">
+    <Item class="StarterPlayerScripts" referent="65">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="62">
+      <Item class="Folder" referent="66">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -9227,7 +9934,554 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="68">
+          <Properties>
+            <string name="Name">Audio</string>
+            <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
+--   Audio.own    you did it, or it happened to you: no direction
+--   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
+-- The files were recorded from the browser game's own mixer (src/audio.js) with its echo and compressor in them, so nothing
+-- is added here: your own sounds, and what your camera hears, go through a limiter and
+-- the volume setting to your speakers.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Quality = require(script.Parent.Quality)
+local Recordings = require(script.Parent.Recordings)
+local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
+local Settings = require(script.Parent.Settings)
+local Sounds = require(script.Parent.Sounds)
+local S = T.S
+
+local player = Players.LocalPlayer
+
+local Audio = {}
+
+local GROUP = "Shockline" -- keeps our microphone to our own sounds, so it never doubles voice chat
+local MOST = 3 -- of one recording at once, near and far each
+local RANGE = 12 -- metres to half as loud, as in the browser game
+local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
+local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
+local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
+
+-- ---------------------------------------------------------------- the mixer
+local folder = Instance.new("Folder")
+folder.Name = "ShocklineAudio"
+folder.Parent = SoundService
+
+local function wire(from: Instance, to: Instance)
+	local w = Instance.new("Wire")
+	w.SourceInstance, w.TargetInstance = from, to
+	w.Parent = to
+end
+
+local function stage(class: string, name: string, to: Instance?): any
+	local i = Instance.new(class)
+	i.Name = name
+	i.Parent = folder
+	if to then
+		wire(i, to)
+	end
+	return i
+end
+
+local output = stage("AudioDeviceOutput", "Output")
+output.Player = player
+local loudness = stage("AudioFader", "Volume", output) -- the player's own setting
+local limiter = stage("AudioLimiter", "Limiter", loudness) -- big moments stay big without crackling
+local ears = Instance.new("AudioListener")
+ears.AudioInteractionGroup = GROUP
+ears.Parent = workspace.CurrentCamera
+wire(ears, limiter)
+
+local function setVolume()
+	loudness.Volume = Settings.get("volume")
+end
+Settings.onChange(setVolume)
+setVolume()
+
+-- ---------------------------------------------------------------- voices: a recording being played
+type Voice = { player: AudioPlayer, spot: Attachment?, filter: AudioFilter?, emitter: AudioEmitter?, started: number, turn: number }
+local near: { [string]: { Voice } } = {}
+local far: { [string]: { Voice } } = {}
+
+local function newVoice(file: string, world: boolean): Voice
+	local p = Instance.new("AudioPlayer")
+	p.Name = file
+	p.Asset = `rbxassetid://{SoundIds[file]}`
+	local v: Voice = { player = p, started = 0, turn = 0 }
+	if world then
+		local spot = Instance.new("Attachment")
+		spot.Name = "ShocklineSound"
+		local filter, emitter = Instance.new("AudioFilter"), Instance.new("AudioEmitter")
+		filter.FilterType = Enum.AudioFilterType.Lowpass12dB
+		emitter.AudioInteractionGroup = GROUP
+		wire(p, filter)
+		wire(filter, emitter)
+		p.Parent, filter.Parent, emitter.Parent = spot, spot, spot
+		spot.Parent = workspace.Terrain
+		v.spot, v.filter, v.emitter = spot, filter, emitter
+	else
+		wire(p, limiter)
+		p.Parent = folder
+	end
+	return v
+end
+
+-- A free voice for this recording, or the one that has played the longest.
+local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
+	local list = pool[file]
+	if not list then
+		list = {}
+		pool[file] = list
+	end
+	local oldest: Voice? = nil
+	for _, v in list do
+		if not v.player.IsPlaying and os.clock() - v.started > LATE then
+			return v
+		end
+		if not oldest or v.started < oldest.started then
+			oldest = v
+		end
+	end
+	if oldest and #list >= MOST then
+		return oldest
+	end
+	local v = newVoice(file, pool == far)
+	table.insert(list, v)
+	return v
+end
+
+local function play(v: Voice, volume: number, speed: number)
+	local p = v.player
+	v.started = os.clock()
+	v.turn += 1
+	p.Volume = math.min(volume, 3)
+	p.PlaybackSpeed = speed
+	if p.IsReady then
+		p:Stop()
+		p.TimePosition = 0
+		p:Play()
+		return
+	end
+	-- the file is still loading: play it if it comes in time, or it would be out of step with what you see
+	local turn = v.turn
+	task.spawn(function()
+		while not p.IsReady do
+			if os.clock() - v.started > LATE then
+				return
+			end
+			task.wait()
+		end
+		if v.turn == turn then
+			p:Play()
+		end
+	end)
+end
+
+-- How loud something this many studs away is next to your own, as in the browser game but gone altogether at 130 m.
+local REACH = 130 * S
+local function left(name: string, studs: number): number
+	if studs >= REACH then
+		return 0
+	end
+	local r = Recordings[name]
+	local volume = (Sounds.others[name] or 1) / r.own * (1 - (studs / REACH) ^ 4) / (1 + studs / (RANGE * S))
+	return r.carry * volume / (1 + (r.carry ^ 3 - 1) * volume ^ 3) ^ (1 / 3) -- held down up close, as by the compressor
+end
+
+-- The same as a curve that starts at 1, for the emitters.
+local curves: { [string]: { [number]: number } } = {}
+local function curveFor(name: string): { [number]: number }
+	local curve = curves[name]
+	if not curve then
+		curve = {}
+		for _, k in { 0, 0.01, 0.02, 0.04, 0.07, 0.11, 0.17, 0.25, 0.36, 0.5, 0.7, 0.85, 1 } do
+			curve[k * REACH] = left(name, k * REACH) / left(name, 0)
+		end
+		curves[name] = curve
+	end
+	return curve
+end
+
+local lastTake: { [string]: number } = {}
+local function pick(name: string, takes: number): string?
+	local take = math.random(takes)
+	if takes > 1 and take == lastTake[name] then
+		take = take % takes + 1 -- never the same recording twice running
+	end
+	lastTake[name] = take
+	local file = `{name}_{take}`
+	return if SoundIds[file] then file else nil
+end
+
+local function speedOf(name: string, speed: number?): number
+	return (speed or 1) * (if Recordings[name].sampled then 0.97 + math.random() * 0.06 else 1)
+end
+
+-- ---------------------------------------------------------------- playing them
+local lastOwn: { [string]: number } = {}
+
+-- Your own. `volume` is on top of the recording's own; `speed` 0.8 is lower and slower.
+function Audio.own(name: string, volume: number?, speed: number?)
+	local now = os.clock()
+	if now - (lastOwn[name] or 0) < 0.03 then
+		return -- pellets that land together are one hit
+	end
+	lastOwn[name] = now
+	local r = Recordings[name]
+	local file = pick(name, r.takes)
+	if file then
+		play(voiceFor(near, file), r.level * (volume or 1), speedOf(name, speed))
+	end
+end
+
+-- At a place in the world.
+function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
+	local r = Recordings[name]
+	local loud = volume or 1
+	local now = left(name, (at - workspace.CurrentCamera.CFrame.Position).Magnitude) * loud
+	if now < FAINT / Quality.level() then
+		return
+	end
+	local distant = if now < FAR then r.far else nil
+	local file = if distant then pick(name .. "_far", distant.takes) else pick(name, r.takes)
+	if not file then
+		return
+	end
+	local v = voiceFor(far, file)
+	;(v.spot :: Attachment).WorldPosition = at
+	-- distance dulls the sampled sounds; the recordings from far off already are, up to a point
+	local dull = r.sampled and (not distant or now < 0.2)
+	;(v.filter :: AudioFilter).Frequency = if dull then 1200 + 18800 * math.min(now, 1) ^ 1.6 else 20000
+	;(v.emitter :: AudioEmitter):SetDistanceAttenuation(curveFor(name))
+	play(v, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
+end
+
+-- From a character: your own if it is you.
+function Audio.from(name: string, char: Model?)
+	if char and char == player.Character then
+		Audio.own(name)
+	elseif char and char:IsDescendantOf(workspace) then
+		Audio.at(name, char:GetPivot().Position)
+	end
+end
+
+-- ---------------------------------------------------------------- guns
+local shots: { [any]: { last: number, count: number } } = {} -- the Carbine bursts being fired
+local lastArc = 0
+
+-- A shot. `barrel` is where, or nil for your own. `spin`: how far your Arc Repeater has spun up, which raises its pitch.
+function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
+	local function sound(name: string, speed: number?)
+		if barrel then
+			Audio.at(name, barrel, 1, speed)
+		else
+			Audio.own(name, 1, speed)
+		end
+	end
+	if not Recordings[id] then
+		return
+	end
+	local now = os.clock()
+	if id == "chill" then
+		sound(id, 0.9 + math.random() * 0.2) -- its shimmer is never quite the same note
+	elseif id == "arc" then
+		sound(id, 1 + (spin or 0) * 0.22)
+	else
+		sound(id)
+	end
+	if id == "carbine" and char then
+		local burst = shots[char]
+		if not burst or now - burst.last > 0.2 then
+			burst = { last = now, count = 0 }
+			shots[char] = burst
+		end
+		burst.last = now
+		burst.count += 1
+		if burst.count == T.Weapons.carbine.burst then
+			shots[char] = nil
+			sound("carbineTail") -- the room rings on after the last round
+		end
+	elseif id == "arc" and not barrel then
+		lastArc = now
+		task.delay(0.1, function()
+			if lastArc == now then
+				Audio.own("arcEnd") -- you let go, and it sizzles out
+			end
+		end)
+	end
+end
+
+-- ---------------------------------------------------------------- what others do, and what happens to everyone
+-- From Remotes.Act: someone threw or slashed. Your own played when you pressed. As in the browser game, you don't hear
+-- anyone else reload or swing.
+function Audio.act(char: Model?, what: string)
+	if not char or char == player.Character then
+		return
+	end
+	if what == "throw" then
+		Audio.from("throw", char)
+	elseif what == "slash" then
+		Audio.from("bladeWind", char)
+		task.delay(T.Weapons.blade.cock, Audio.from, "bladeStrike", char)
+	end
+end
+
+-- Your slash or strike, and the lunge if it has further to go. The cut itself comes when the lunge ends (Audio.cut).
+function Audio.swing(blade: boolean, far_: boolean)
+	Audio.own(if blade then "bladeWind" else "whoosh")
+	if far_ then
+		Audio.own("lunge")
+		if blade then
+			Audio.own("bladeCharge")
+		end
+	elseif blade then
+		task.delay(T.Weapons.blade.cock, Audio.cut)
+	end
+end
+
+function Audio.cut()
+	Audio.own("bladeStrike")
+end
+
+-- Your shot or strike has landed, as far as your own screen knows. `head`: on the head, with a gun that rewards it.
+function Audio.landed(kind: string, head: boolean?, strike: string?)
+	if strike then
+		Audio.own(if strike == "behind" then "meleeKill" else "melee")
+	end
+	Audio.own(if head and kind == "body" then "head" else "hit") -- a shield takes the head's extra
+end
+
+-- From the server: someone was hurt. `known`: you heard it already (Audio.landed). `heavy` is "melee", "behind" or "blade".
+function Audio.hurt(victim: Model, byMe: boolean, known: boolean, kind: string, heavy: string?)
+	if not known then
+		if heavy == "behind" or heavy == "melee" then
+			local name = if heavy == "behind" then "meleeKill" else "melee"
+			if byMe then
+				Audio.own(name)
+			else
+				Audio.from(name, victim)
+			end
+		end
+		if byMe then
+			Audio.own("hit")
+		end
+	end
+	if kind == "pop" then
+		Audio.from("shieldPop", victim)
+	end
+end
+
+-- From the server: someone died. `special` is "explode", "melt" or nil.
+function Audio.died(char: Model?, special: string?)
+	Audio.from("death", char)
+	if special then
+		Audio.from(if special == "explode" then "gib" else "melt", char)
+	end
+end
+
+function Audio.boom(kind: string, at: Vector3)
+	for name, volume in Sounds.boom[kind] or {} do
+		Audio.at(name, at, volume)
+	end
+end
+
+-- Something in the air has touched a wall or the floor. `change`: how much its velocity turned, in studs a second.
+function Audio.bounce(kind: string, at: Vector3, change: number)
+	local name = Sounds.bounce[kind]
+	if name and change > 3.5 * S then -- or it is only rolling
+		Audio.at(name, at)
+	end
+end
+
+-- ---------------------------------------------------------------- the map
+local ambience: AudioPlayer? = nil
+
+local function enter(map: Instance)
+	local name = map:GetAttribute("MapName") or "confetti"
+	if ambience then
+		ambience:Destroy()
+		ambience = nil
+	end
+	local loop = `amb_{name}`
+	local id = SoundIds[loop]
+	if id then
+		local a = Instance.new("AudioPlayer")
+		a.Name = loop
+		a.Asset = `rbxassetid://{id}`
+		a.Looping = true
+		a.Volume = Recordings[loop].level
+		wire(a, limiter)
+		a.Parent = folder
+		ambience = a
+		task.spawn(function()
+			while a.Parent and not a.IsReady do
+				task.wait(0.1)
+			end
+			if a.Parent then
+				a:Play()
+			end
+		end)
+	end
+	-- Gunmetal's speed lanes switch on and off
+	local lanes = map:WaitForChild("Lanes", 5)
+	if lanes then
+		lanes:GetAttributeChangedSignal("On"):Connect(function()
+			Audio.own(if lanes:GetAttribute("On") then "lanesOn" else "lanesOff")
+		end)
+	end
+end
+
+-- Roblox plays its own sounds for landing and dying. Ours replace them; its footsteps stay.
+local mute = Instance.new("SoundGroup")
+mute.Name = "ShocklineMuted"
+mute.Volume = 0
+mute.Parent = SoundService
+local function quieten(char: Instance)
+	local function check(d: Instance)
+		if d:IsA("Sound") and (d.Name == "Died" or d.Name == "Landing") then
+			d.SoundGroup = mute
+		end
+	end
+	char.DescendantAdded:Connect(check)
+	for _, d in char:GetDescendants() do
+		check(d)
+	end
+end
+
+function Audio.start()
+	workspace.ChildAdded:Connect(function(c: Instance)
+		if c.Name == "ShocklineMap" then
+			enter(c)
+		end
+	end)
+	local map = workspace:FindFirstChild("ShocklineMap")
+	if map then
+		task.spawn(enter, map)
+	end
+	CollectionService:GetInstanceAddedSignal("ShocklineUnit"):Connect(quieten)
+	for _, char in CollectionService:GetTagged("ShocklineUnit") do
+		quieten(char)
+	end
+	-- fetch every file now, a few at a time, so the first shot isn't silent
+	task.spawn(function()
+		local function ready(pool: { [string]: { Voice } }, file: string, count: number)
+			local list = pool[file] or {}
+			pool[file] = list
+			while #list < count do
+				table.insert(list, newVoice(file, pool == far))
+			end
+		end
+		for name, r in Recordings do
+			local count = if r.sampled then 2 else 1 -- a gun comes round to the same recording while it still rings
+			for i = 1, r.takes do
+				local file = `{name}_{i}`
+				if SoundIds[file] then
+					ready(near, file, count)
+					ready(far, file, count)
+					task.wait()
+				end
+			end
+			for i = 1, if r.far then r.far.takes else 0 do
+				local file = `{name}_far_{i}`
+				if SoundIds[file] then
+					ready(far, file, count)
+					task.wait()
+				end
+			end
+		end
+	end)
+end
+
+-- ---------------------------------------------------------------- your own body
+local shield = T.maxShield
+local charging, nextBeep = false, 0
+local fall = 0 -- how fast you were last falling
+
+function Audio.reset()
+	shield, charging, fall = T.maxShield, false, 0
+end
+
+-- Every frame. `char` is your character while you are alive and fighting.
+function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
+	if ears.Parent ~= workspace.CurrentCamera then
+		ears.Parent = workspace.CurrentCamera
+	end
+	if not char then
+		return
+	end
+	local new = char:GetAttribute("Shield") or T.maxShield
+	if new > shield and new < T.maxShield then
+		if not charging then
+			charging = true
+			Audio.own("shieldCharge")
+		end
+	elseif new ~= shield then
+		charging = false
+	end
+	shield = new
+	if shield <= 0 and now >= nextBeep then
+		nextBeep = now + 0.5
+		Audio.own("beep")
+	end
+	if hum and root then
+		if hum.FloorMaterial == Enum.Material.Air then
+			fall = -root.AssemblyLinearVelocity.Y
+		else
+			if fall > 6 * S then
+				Audio.own("land")
+			end
+			fall = 0
+		end
+	end
+end
+
+return Audio
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="69">
+          <Properties>
+            <string name="Name">Device</string>
+            <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
+local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
+
+local Device = {}
+
+local TABLET = 600 -- the short side of the screen, in Roblox's pixels; phones are well below it
+
+local function kind(): string
+	if GuiService:IsTenFootInterface() then
+		return "console"
+	elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+		local view = workspace.CurrentCamera.ViewportSize
+		return if math.min(view.X, view.Y) < TABLET then "phone" else "tablet"
+	end
+	return "computer"
+end
+
+function Device.start()
+	task.spawn(function()
+		while workspace.CurrentCamera.ViewportSize.X < 2 do -- not known in the first moments
+			task.wait(0.1)
+		end
+		Remotes.Device:FireServer(kind())
+	end)
+end
+
+return Device
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -9324,7 +10578,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -9422,7 +10676,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="72">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -9793,7 +11047,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="73">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -10021,7 +11275,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="74">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -10148,7 +11402,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="69">
+        <Item class="ModuleScript" referent="75">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -10488,7 +11742,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="70">
+        <Item class="ModuleScript" referent="76">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -10504,6 +11758,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
@@ -10620,7 +11875,7 @@ local function chestOf(char: Model): Vector3
 	return char:GetPivot().Position + Vector3.new(0, 0.2 * S, 0)
 end
 
--- `heavy`: a melee strike.
+-- `heavy`: a melee strike or a slash.
 local function show(char: Model, kind: string, at: Vector3?, heavy: boolean?)
 	local look = LOOKS[kind]
 	if char == player.Character then
@@ -10635,15 +11890,17 @@ local function kindFor(char: Model): string
 	return if (char:GetAttribute("Shield") or 0) > 0 then "shield" else "body"
 end
 
-local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?)
+-- `strike`: "melee", or "behind" for one from behind.
+local function mine(char: Model, kind: string, at: Vector3?, strike: string?, head: boolean?)
 	predicted[char] = os.clock()
-	show(char, kind, at, heavy)
+	Audio.landed(kind, head, strike)
+	show(char, kind, at, strike ~= nil)
 	Hud.hit(kind)
 	Impacts.onMine(char)
 end
 
--- Your own shot has just landed on `res`.
-function Impacts.shot(res: RaycastResult?)
+-- Your own shot has just landed on `res`. `precise`: the gun rewards a hit on the head.
+function Impacts.shot(res: RaycastResult?, precise: boolean?)
 	if not res then
 		return
 	end
@@ -10651,7 +11908,7 @@ function Impacts.shot(res: RaycastResult?)
 	if not char then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	elseif Hitbox.areFoes(player.Character, char) then
-		mine(char, kindFor(char), res.Position)
+		mine(char, kindFor(char), res.Position, nil, precise and res.Instance.Name == "Head")
 	end
 end
 
@@ -10667,7 +11924,9 @@ end
 
 -- Your melee strike has just connected.
 function Impacts.strike(char: Model)
-	mine(char, kindFor(char), nil, true)
+	local me = player.Character
+	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
+	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
 end
 
@@ -10687,17 +11946,19 @@ function Impacts.landed(from: Vector3, to: Vector3)
 	end
 end
 
--- From the server: someone was hurt.
-function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+-- From the server: someone was hurt. `heavy`: by a "melee" strike, one from "behind" or a "blade".
+function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	if not victim or not victim.Parent then
 		return -- out of this client's sight
 	end
 	local me = player.Character
 	local byMe = attacker ~= nil and attacker == me and victim ~= me
-	if byMe and kind ~= "pop" and os.clock() - (predicted[victim] or -1) < 0.4 then
+	local known = byMe and os.clock() - (predicted[victim] or -1) < 0.4
+	Audio.hurt(victim, byMe, known, kind, heavy)
+	if known and kind ~= "pop" then
 		return -- already shown
 	end
-	show(victim, kind, at, heavy)
+	show(victim, kind, at, heavy ~= nil)
 	if byMe then
 		Hud.hit(kind)
 	end
@@ -10722,7 +11983,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="71">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -10873,7 +12134,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="72">
+        <Item class="ModuleScript" referent="78">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your Carbine and Pistol skins, helmet and trim, and see them on the gun or on yourself. A choice is worn
@@ -11079,7 +12340,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="73">
+        <Item class="LocalScript" referent="79">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -11099,14 +12360,17 @@ return Locker
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Menus      the menu buttons and the panel they open
---   Settings   sensitivity, field of view and button places, and saving them
+--   Settings   sensitivity, field of view, volume and button places, and saving them
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
+--   Progress   your level and challenges: a menu, and messages when you complete one
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
+--   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
+--   Device     tells the server what you play on
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -11118,6 +12382,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
+local Audio = require(script.Parent.Audio)
+local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
@@ -11131,6 +12397,7 @@ local Movement = require(script.Parent.Movement)
 local Onboarding = require(script.Parent.Onboarding)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
+local Progress = require(script.Parent.Progress)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
@@ -11148,6 +12415,7 @@ local Weapons = require(script.Parent.Weapons)
 local player = Players.LocalPlayer
 
 Settings.start()
+Audio.start()
 Input.start()
 Aim.start()
 Pickups.start()
@@ -11158,6 +12426,8 @@ Vote.start()
 Menus.start()
 Social.start()
 SettingsMenu.start()
+Progress.start()
+Device.start()
 Locker.start()
 Range.start()
 Onboarding.start()
@@ -11184,6 +12454,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Frost.step(dt)
 	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
+	Audio.step(now, if armed then char else nil, hum, hrp)
 	Hill.step(now, char)
 	Hud.step(dt, now, char)
 	Hud.onTarget(armed and Aim.onTarget())
@@ -11219,12 +12490,14 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Weapons.setGrenades(a)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
+		Audio.own("pickup")
 		if a == "Health restored" then
 			Onboarding.healed()
 		end
 	elseif kind == "hit" then
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
+			Audio.own("kill")
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
@@ -11239,6 +12512,7 @@ end)
 Remotes.ShotFx.OnClientEvent:Connect(function(shooter: Model?, from: Vector3, to: any, id: string)
 	if shooter == nil or shooter ~= player.Character then
 		local barrel = HeldGuns.fire(shooter) or from
+		Audio.shot(id, shooter, barrel)
 		for _, at in if typeof(to) == "table" then to else { to } do
 			Tracers.shot(T.Weapons[id], barrel, at)
 			Impacts.landed(barrel, at)
@@ -11253,8 +12527,11 @@ end)
 Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
-Remotes.Act.OnClientEvent:Connect(HeldGuns.act)
-Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
+	HeldGuns.act(char, what, seconds)
+	Audio.act(char, what)
+end)
+Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	Impacts.hit(victim, attacker, kind, at, heavy)
 	if kind == "pop" and attacker and attacker == player.Character and victim ~= attacker then
 		Onboarding.broke()
@@ -11264,7 +12541,10 @@ Impacts.onMine = function(char: Model)
 	Range.struck(char)
 	Onboarding.landed()
 end
-Remotes.Death.OnClientEvent:Connect(Ragdolls.fall)
+Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?)
+	Audio.died(char, special)
+	Ragdolls.fall(char, from, kick, special)
+end)
 workspace.ChildRemoved:Connect(function(d)
 	if d.Name == "ShocklineMap" then
 		Ragdolls.clear() -- the floor they lay on has gone
@@ -11274,6 +12554,7 @@ end)
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
 	Weapons.reset()
+	Audio.reset()
 	char:WaitForChild("Humanoid")
 	Movement.setCrouch(false)
 	Weapons.equip()
@@ -11286,7 +12567,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="74">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -11620,7 +12901,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="75">
+        <Item class="ModuleScript" referent="81">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -11631,6 +12912,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Pads = require(Shared.Pads)
+
+local Audio = require(script.Parent.Audio)
 
 local player = Players.LocalPlayer
 
@@ -11738,7 +13021,11 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 		end
 	end
 	if rider then
+		local before = hrp.AssemblyLinearVelocity.Y
 		rider.step(hum, hrp)
+		if hrp.AssemblyLinearVelocity.Y - before > T.jumpVel then
+			Audio.own("land", 0.83) -- thrown up by one
+		end
 	end
 end
 
@@ -11756,7 +13043,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="76">
+        <Item class="ModuleScript" referent="82">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -12078,7 +13365,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="77">
+        <Item class="ModuleScript" referent="83">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -12382,7 +13669,236 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="78">
+        <Item class="ModuleScript" referent="84">
+          <Properties>
+            <string name="Name">Progress</string>
+            <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), and short messages when you complete one or reach a level.
+-- The server keeps the counts and sends them in the player's Progress attribute (server Progress.luau); the numbers and
+-- texts are in shared/Levels.luau.
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local Cosmetics = require(Shared.Cosmetics)
+local Levels = require(Shared.Levels)
+local Menus = require(script.Parent.Menus)
+
+local player = Players.LocalPlayer
+
+local Progress = {}
+
+local WIDTH = 540
+local COLUMN_GAP = 14 -- between today and the week, on top of the menu's own gap
+local GREEN = Color3.fromRGB(120, 255, 160)
+local MESSAGE_TIME = 3 -- seconds each message stays
+local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
+
+type State = { xp: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
+local state: State? = nil -- nil until your data has loaded
+local startXp: number? = nil -- what you had as this match began
+
+-- ---------------------------------------------------------------- messages
+local gui = Instance.new("ScreenGui")
+gui.Name = "ShocklineProgress"
+gui.ResetOnSpawn = false
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+gui.DisplayOrder = 7
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Under the shield bars and the hill's line.
+local message = Instance.new("TextLabel")
+message.AnchorPoint = Vector2.new(0.5, 0)
+message.Position = UDim2.new(0.5, 0, 0, 72)
+message.AutomaticSize = Enum.AutomaticSize.X
+message.Size = UDim2.fromOffset(0, 32)
+message.BackgroundColor3 = Menus.NAVY
+message.BackgroundTransparency = 0.15
+message.Font = Enum.Font.GothamBold
+message.TextSize = 16
+message.TextColor3 = Menus.WHITE
+message.Visible = false
+message.Parent = gui
+Menus.round(message)
+local pad = Instance.new("UIPadding")
+pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
+pad.Parent = message
+
+local queue: { string } = {}
+local talking = false
+
+local function say(text: string)
+	table.insert(queue, text)
+	if talking then
+		return
+	end
+	talking = true
+	task.spawn(function()
+		while #queue > 0 do
+			message.Text = table.remove(queue, 1) :: string
+			-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
+			local left = MESSAGE_TIME
+			while left > 0 do
+				message.Visible = not Menus.isOpen()
+				task.wait(0.1)
+				if message.Visible then
+					left -= 0.1
+				end
+			end
+		end
+		message.Visible = false
+		talking = false
+	end)
+end
+
+-- "Dome helmet", "Gold trim"
+local function rewardName(id: string): string
+	local item = Cosmetics.items[id]
+	return if item then `{item.name} {item.slot}` else "a reward"
+end
+
+-- ---------------------------------------------------------------- the menu
+local function text(parent: Instance, words: string, size: number, color: Color3, right: boolean?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.new(1, 0, 0, size + 6)
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = size
+	l.TextColor3 = color
+	l.TextXAlignment = if right then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+	l.Text = words
+	l.Parent = parent
+	return l
+end
+
+local function bar(parent: Instance, height: number, full: number, color: Color3)
+	local back = Instance.new("Frame")
+	back.AnchorPoint = Vector2.new(0, 1)
+	back.Position = UDim2.fromScale(0, 1)
+	back.Size = UDim2.new(1, 0, 0, height)
+	back.BackgroundColor3 = Menus.BUTTON
+	back.BorderSizePixel = 0
+	back.Parent = parent
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(math.clamp(full, 0, 1), 1)
+	fill.BackgroundColor3 = color
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+end
+
+local function inTime(seconds: number): string
+	local hours = seconds / 3600
+	return if hours >= 48 then `{math.floor(hours / 24)} days` elseif hours >= 1 then `{math.floor(hours)} h` else `{math.max(1, math.floor(seconds / 60))} min`
+end
+
+local function drawList(title: string, list: { Levels.Challenge }, done: { [string]: number }, xp: number, left: number, column: number)
+	Menus.heading(`{title}: +{xp} XP, {inTime(left)} left`, column)
+	for _, c in list do
+		local n = math.min(done[c.id] or 0, c.goal)
+		local finished = n >= c.goal
+		local row = Menus.row(30, column)
+		if column == 1 then
+			row.Size -= UDim2.fromOffset(COLUMN_GAP, 0)
+		end
+		text(row, if finished then "✓  " .. c.text else c.text, 14, if finished then GREEN else Menus.WHITE)
+		if not finished then
+			text(row, `{n} / {c.goal}`, 14, Menus.GREY, true)
+		end
+		bar(row, 4, n / c.goal, if finished then GREEN else Menus.CYAN)
+	end
+end
+
+local function draw(page: Menus.Page)
+	page.width = WIDTH
+	local s = state
+	if not s then
+		Menus.heading("Loading your level...")
+		return
+	end
+	local level, into, needed = Levels.of(s.xp)
+	local at, item = Levels.nextReward(level)
+	local top = Menus.row(36)
+	text(top, `Level {level}`, 22, Menus.WHITE)
+	text(top, `{into} / {needed} XP`, 15, Menus.GREY, true)
+	bar(top, 6, into / needed, Menus.CYAN)
+	Menus.heading(if at and item then `Level {at} unlocks: {rewardName(item)}` else "You have every level reward")
+	-- today on the left, the week on the right
+	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
+	local from = page.y
+	drawList("Today", Levels.daily(s.day), s.daily, Levels.XP.daily, day, 1)
+	page.y = from
+	drawList("This week", Levels.weekly(s.week), s.weekly, Levels.XP.weekly, week, 2)
+end
+
+-- ---------------------------------------------------------------- news from the server
+local function announce(old: State, new: State)
+	for _, term in {
+		{ list = Levels.daily(new.day), before = if old.day == new.day then old.daily else {}, now = new.daily, xp = Levels.XP.daily },
+		{ list = Levels.weekly(new.week), before = if old.week == new.week then old.weekly else {}, now = new.weekly, xp = Levels.XP.weekly },
+	} do
+		for _, c in term.list do
+			if (term.now[c.id] or 0) >= c.goal and (term.before[c.id] or 0) < c.goal then
+				say(`Challenge done: {c.text}   +{term.xp} XP`)
+			end
+		end
+	end
+	local was, is = Levels.of(old.xp), Levels.of(new.xp)
+	for level = was + 1, is do
+		local item = Levels.REWARDS[level]
+		say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
+	end
+end
+
+local function onProgress()
+	local json = player:GetAttribute("Progress")
+	if not json then
+		return
+	end
+	local old, new = state, HttpService:JSONDecode(json :: string) :: State
+	state = new
+	if old and new.xp >= old.xp then
+		announce(old, new)
+	else -- just loaded, or loaded again from another server's copy
+		startXp = new.xp
+	end
+	Menus.draw() -- the button shows your level too
+end
+
+local function onPhase()
+	local phase = workspace:GetAttribute("Phase")
+	if phase == "Playing" then
+		startXp = if state then state.xp else nil
+	elseif phase == "Results" then
+		task.delay(RECAP_AFTER, function()
+			local earned = if state and startXp then state.xp - startXp else 0
+			if earned > 0 then
+				say(`+{earned} XP this match`)
+			end
+		end)
+	end
+end
+
+Menus.add("challenges", {
+	title = "Challenges",
+	key = Enum.KeyCode.J,
+	order = 4,
+	draw = draw,
+	shown = function(): string
+		return if state then `Level {(Levels.of(state.xp))}` else "Challenges"
+	end,
+})
+
+function Progress.start()
+	player:GetAttributeChangedSignal("Progress"):Connect(onProgress)
+	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
+	onProgress()
+end
+
+return Progress
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="85">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -12393,6 +13909,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
+local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
 local Impacts = require(script.Parent.Impacts)
 
@@ -12535,6 +14052,7 @@ function Projectiles.burst(id: number, kind: string?, at: Vector3)
 	drop("id" .. id)
 	if kind then
 		Effects.boom(kind, at)
+		Audio.boom(kind, at)
 	end
 end
 
@@ -12548,12 +14066,16 @@ function Projectiles.step(dt: number)
 			end
 			continue
 		end
+		local before = s.flight.vel
 		if Flight.advance(s.flight, dt, mapParams()) then
 			s.done = 0
 			s.model:PivotTo(CFrame.new(0, -500, 0))
 			continue
 		end
 		s.since += dt
+		if s.flight.bounced then
+			Audio.bounce(s.flight.kind, s.flight.pos, (s.flight.vel - before).Magnitude)
+		end
 		if T.Projectiles[s.flight.kind].direct then
 			s.spin *= CFrame.Angles(0, 25 * dt, 0)
 			if s.flight.bounced then
@@ -12570,7 +14092,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="79">
+        <Item class="ModuleScript" referent="86">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -12600,7 +14122,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="80">
+        <Item class="ModuleScript" referent="87">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -12947,7 +14469,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="81">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -13078,7 +14600,68 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="82">
+        <Item class="ModuleScript" referent="89">
+          <Properties>
+            <string name="Name">Recordings</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
+--   takes    recordings to pick from: name_1, name_2 and so on
+--   level    how loud to play them, for your own
+--   own      the volume the browser game plays your own at, next to which everyone else's is measured
+--   carry    how much further than its volume says it carries, since loud sounds are held down up close
+--   sampled  a real recording, not a synthesized one: its pitch wanders a little, and distance dulls it
+--   far      the same from far off (name_far_1), duller and with more of the room in it
+export type Recording = { takes: number, level: number, own: number, carry: number, sampled: boolean?, far: { takes: number, level: number }? }
+return {
+	carbine = { takes = 4, level = 0.6826, own = 0.9, carry = 1.21, sampled = true, far = { takes = 2, level = 0.7663 } },
+	pistol = { takes = 4, level = 0.7203, own = 0.9, carry = 1.38, sampled = true, far = { takes = 2, level = 0.8311 } },
+	scatter = { takes = 3, level = 0.7808, own = 0.9, carry = 1.29, sampled = true, far = { takes = 2, level = 0.8578 } },
+	rail = { takes = 3, level = 0.7743, own = 0.9, carry = 1.32, sampled = true, far = { takes = 2, level = 0.9080 } },
+	orb = { takes = 2, level = 0.6467, own = 0.9, carry = 1.23, sampled = true, far = { takes = 2, level = 0.6801 } },
+	rocket = { takes = 1, level = 0.7813, own = 0.9, carry = 2.18 },
+	arc = { takes = 4, level = 0.5971, own = 0.9, carry = 1.05, sampled = true, far = { takes = 2, level = 0.6586 } },
+	marksman = { takes = 3, level = 0.7182, own = 0.9, carry = 1.25, sampled = true, far = { takes = 2, level = 0.8804 } },
+	saucer = { takes = 1, level = 0.6680, own = 0.9, carry = 1.41 },
+	chill = { takes = 1, level = 0.1904, own = 0.9, carry = 1.28 },
+	carbineTail = { takes = 2, level = 0.3730, own = 0.8, carry = 1.07, sampled = true, far = { takes = 2, level = 0.2389 } },
+	arcEnd = { takes = 1, level = 0.2153, own = 0.8, carry = 1.00, sampled = true },
+	reload = { takes = 1, level = 0.0488, own = 0.7, carry = 1.27 },
+	swap = { takes = 1, level = 0.0435, own = 0.8, carry = 1.31 },
+	empty = { takes = 1, level = 0.0579, own = 0.6, carry = 1.27 },
+	throw = { takes = 1, level = 0.0798, own = 0.8, carry = 1.27 },
+	whoosh = { takes = 1, level = 0.0570, own = 0.7, carry = 1.23 },
+	lunge = { takes = 1, level = 0.0871, own = 0.8, carry = 1.22 },
+	melee = { takes = 3, level = 0.7795, own = 1, carry = 1.39, sampled = true, far = { takes = 2, level = 0.8518 } },
+	meleeKill = { takes = 2, level = 0.7617, own = 1, carry = 1.32, sampled = true, far = { takes = 2, level = 0.8494 } },
+	bladeWind = { takes = 1, level = 0.3813, own = 0.9, carry = 1.24 },
+	bladeCharge = { takes = 1, level = 0.3801, own = 0.8, carry = 1.23 },
+	bladeStrike = { takes = 1, level = 0.6466, own = 0.9, carry = 1.40 },
+	bladeKill = { takes = 1, level = 0.7420, own = 1, carry = 2.32 },
+	explosion = { takes = 3, level = 0.7278, own = 1.2, carry = 1.72, sampled = true, far = { takes = 2, level = 0.9751 } },
+	bounce = { takes = 1, level = 0.0939, own = 0.7, carry = 1.26 },
+	orbBounce = { takes = 1, level = 0.2693, own = 1, carry = 1.26 },
+	ricochet = { takes = 1, level = 0.4572, own = 1, carry = 1.28 },
+	discHit = { takes = 1, level = 0.6109, own = 1, carry = 1.52 },
+	hit = { takes = 1, level = 0.1000, own = 0.7, carry = 1.26 },
+	head = { takes = 1, level = 0.1901, own = 0.7, carry = 1.24 },
+	shieldPop = { takes = 1, level = 0.6822, own = 1, carry = 1.54 },
+	shieldCharge = { takes = 1, level = 0.1255, own = 0.8, carry = 1.29 },
+	beep = { takes = 1, level = 0.0722, own = 1, carry = 1.34 },
+	kill = { takes = 1, level = 0.1425, own = 0.8, carry = 1.26 },
+	death = { takes = 1, level = 0.1812, own = 0.8, carry = 1.25 },
+	gib = { takes = 1, level = 0.8454, own = 1, carry = 2.36 },
+	melt = { takes = 1, level = 0.4088, own = 1, carry = 1.39 },
+	pickup = { takes = 1, level = 0.2129, own = 1, carry = 1.27 },
+	land = { takes = 1, level = 0.0152, own = 0.6, carry = 1.41 },
+	lanesOn = { takes = 1, level = 0.0966, own = 1, carry = 1.32 },
+	lanesOff = { takes = 1, level = 0.0728, own = 1, carry = 1.34 },
+	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
+	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
+	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
+} :: { [string]: Recording }
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="90">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -13193,7 +14776,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="83">
+        <Item class="ModuleScript" referent="91">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -13353,7 +14936,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="84">
+        <Item class="ModuleScript" referent="92">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -13458,10 +15041,10 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="85">
+        <Item class="ModuleScript" referent="93">
           <Properties>
             <string name="Name">SettingsMenu</string>
-            <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed and field of view, and on touch, moving the buttons.
+            <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
 -- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -13485,6 +15068,7 @@ local SLIDERS = {
 	touch = { text = "Look speed", show = speed },
 	zoomed = { text = "Speed when zoomed", show = speed },
 	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
+	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
 }
 
 local paints: { () -> () } = {} -- one for each slider on screen
@@ -13578,6 +15162,7 @@ local function draw(page: Menus.Page)
 	slider(mine)
 	slider("zoomed")
 	slider("fov")
+	slider("volume")
 	if touch then
 		Menus.button("buttons", "Move buttons", false, function()
 			Menus.setHidden(true)
@@ -13588,7 +15173,7 @@ local function draw(page: Menus.Page)
 		page.y -= 44 -- beside it
 	end
 	Menus.button("normal", "Back to normal", false, function()
-		for _, name in { mine, "zoomed", "fov" } do
+		for _, name in { mine, "zoomed", "fov", "volume" } do
 			Settings.set(name, nil)
 		end
 	end, if touch then 2 else nil)
@@ -13619,7 +15204,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="86">
+        <Item class="ModuleScript" referent="94">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -13800,7 +15385,40 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="95">
+          <Properties>
+            <string name="Name">SoundIds</string>
+            <string name="Source"><![CDATA[-- The uploaded files (art/audio, packed by tools/audio/build_roblox_sfx.py), by file name. A sound without a number here
+-- stays silent.
+return {
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="96">
+          <Properties>
+            <string name="Name">Sounds</string>
+            <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
+-- the uploaded files. The sounds, and when and how loud they play, are the browser game's (src/audio.js, src/game.js).
+local Sounds = {}
+
+-- How loud everyone else's are right beside you, where that isn't 1.
+Sounds.others = { explosion = 1.2, carbineTail = 0.6, shieldPop = 0.8, death = 0.6, bounce = 0.7 } :: { [string]: number }
+
+-- What a burst sounds like, by kind (T.Projectiles, or "cut" for the Ion Cleaver), and how loud.
+Sounds.boom = {
+	comet = { explosion = 1 }, frag = { explosion = 1 }, disc = { discHit = 1 }, cut = { meleeKill = 1, bladeKill = 1 },
+	orb = { explosion = 0.83, shieldPop = 1 },
+	pulse = { explosion = 0.46, shieldPop = 1 }, -- not in the browser game: its small blast, and a shield breaking
+} :: { [string]: { [string]: number } }
+
+Sounds.bounce = { frag = "bounce", pulse = "bounce", orb = "orbBounce", disc = "ricochet" } :: { [string]: string }
+
+return Sounds
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="97">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -13901,7 +15519,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="88">
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -14137,7 +15755,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="89">
+        <Item class="ModuleScript" referent="99">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -14279,7 +15897,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="90">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -14385,7 +16003,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="91">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -14651,7 +16269,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -14814,7 +16432,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="93">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -14833,6 +16451,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
+local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
@@ -14928,7 +16547,7 @@ local function shoot()
 			local hitPos = if res then res.Position else eye + dir * d.range
 			pellets[i] = { hitPos, res and res.Instance }
 			Tracers.shot(d, muzzle, hitPos)
-			Impacts.shot(res)
+			Impacts.shot(res, not d.pellets and (d.headMult ~= nil or d.headInstakill == true))
 			if not d.pellets then
 				send("Fire", eye, dir, res and res.Instance, hitPos)
 			end
@@ -14938,6 +16557,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
 end
@@ -14956,6 +16576,7 @@ function Weapons.reload()
 	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
+	Audio.own("reload")
 	refreshAmmo()
 	task.delay(d.reload, function()
 		if practising then
@@ -14979,6 +16600,7 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	send("Swap", slot)
+	Audio.own("swap")
 	Weapons.setZoom(false)
 	equip()
 end
@@ -14988,7 +16610,10 @@ local function slash()
 	local d = weapon()
 	local a = ammo[d.id]
 	local now = os.clock()
-	if a.mag <= 0 or now < nextShot then
+	if a.mag <= 0 then
+		Audio.own("empty")
+		return
+	elseif now < nextShot then
 		return
 	end
 	a.mag -= 1
@@ -14996,8 +16621,12 @@ local function slash()
 	send("Slash", target)
 	local far = false
 	if target then
-		far = Movement.lunge(target, d, ViewModel.cut)
+		far = Movement.lunge(target, d, function()
+			ViewModel.cut()
+			Audio.cut()
+		end)
 	end
+	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
 	refreshAmmo()
 end
@@ -15040,6 +16669,7 @@ function Weapons.throw()
 	send("Throw", Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
 	Weapons.setZoom(false)
 	ViewModel.throw()
+	Audio.own("throw")
 	refreshGrenades()
 end
 
@@ -15088,6 +16718,7 @@ function Weapons.melee()
 			Impacts.strike(who)
 		end
 	end)
+	Audio.swing(false, far)
 	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
@@ -15206,8 +16837,12 @@ function Weapons.step(now: number)
 			burstLeft = 0
 		end
 	elseif firing and burstLeft == 0 and now >= nextShot and (d.mode ~= "semi" or triggerFresh) then
+		local fresh = triggerFresh
 		triggerFresh = false
 		if ammo[d.id].mag <= 0 then
+			if fresh and ammo[d.id].reserve <= 0 then
+				Audio.own("empty")
+			end
 			Weapons.reload()
 		elseif shoot() then
 			burstLeft = d.burst - 1

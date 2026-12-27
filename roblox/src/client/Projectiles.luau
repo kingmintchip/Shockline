@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
+local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
 local Impacts = require(script.Parent.Impacts)
 
@@ -148,6 +149,7 @@ function Projectiles.burst(id: number, kind: string?, at: Vector3)
 	drop("id" .. id)
 	if kind then
 		Effects.boom(kind, at)
+		Audio.boom(kind, at)
 	end
 end
 
@@ -161,12 +163,16 @@ function Projectiles.step(dt: number)
 			end
 			continue
 		end
+		local before = s.flight.vel
 		if Flight.advance(s.flight, dt, mapParams()) then
 			s.done = 0
 			s.model:PivotTo(CFrame.new(0, -500, 0))
 			continue
 		end
 		s.since += dt
+		if s.flight.bounced then
+			Audio.bounce(s.flight.kind, s.flight.pos, (s.flight.vel - before).Magnitude)
+		end
 		if T.Projectiles[s.flight.kind].direct then
 			s.spin *= CFrame.Angles(0, 25 * dt, 0)
 			if s.flight.bounced then

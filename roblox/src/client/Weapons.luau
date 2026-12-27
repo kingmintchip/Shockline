@@ -14,6 +14,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
+local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
@@ -109,7 +110,7 @@ local function shoot()
 			local hitPos = if res then res.Position else eye + dir * d.range
 			pellets[i] = { hitPos, res and res.Instance }
 			Tracers.shot(d, muzzle, hitPos)
-			Impacts.shot(res)
+			Impacts.shot(res, not d.pellets and (d.headMult ~= nil or d.headInstakill == true))
 			if not d.pellets then
 				send("Fire", eye, dir, res and res.Instance, hitPos)
 			end
@@ -119,6 +120,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
 end
@@ -137,6 +139,7 @@ function Weapons.reload()
 	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
+	Audio.own("reload")
 	refreshAmmo()
 	task.delay(d.reload, function()
 		if practising then
@@ -160,6 +163,7 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	send("Swap", slot)
+	Audio.own("swap")
 	Weapons.setZoom(false)
 	equip()
 end
@@ -169,7 +173,10 @@ local function slash()
 	local d = weapon()
 	local a = ammo[d.id]
 	local now = os.clock()
-	if a.mag <= 0 or now < nextShot then
+	if a.mag <= 0 then
+		Audio.own("empty")
+		return
+	elseif now < nextShot then
 		return
 	end
 	a.mag -= 1
@@ -177,8 +184,12 @@ local function slash()
 	send("Slash", target)
 	local far = false
 	if target then
-		far = Movement.lunge(target, d, ViewModel.cut)
+		far = Movement.lunge(target, d, function()
+			ViewModel.cut()
+			Audio.cut()
+		end)
 	end
+	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
 	refreshAmmo()
 end
@@ -221,6 +232,7 @@ function Weapons.throw()
 	send("Throw", Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
 	Weapons.setZoom(false)
 	ViewModel.throw()
+	Audio.own("throw")
 	refreshGrenades()
 end
 
@@ -269,6 +281,7 @@ function Weapons.melee()
 			Impacts.strike(who)
 		end
 	end)
+	Audio.swing(false, far)
 	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
@@ -387,8 +400,12 @@ function Weapons.step(now: number)
 			burstLeft = 0
 		end
 	elseif firing and burstLeft == 0 and now >= nextShot and (d.mode ~= "semi" or triggerFresh) then
+		local fresh = triggerFresh
 		triggerFresh = false
 		if ammo[d.id].mag <= 0 then
+			if fresh and ammo[d.id].reserve <= 0 then
+				Audio.own("empty")
+			end
 			Weapons.reload()
 		elseif shoot() then
 			burstLeft = d.burst - 1

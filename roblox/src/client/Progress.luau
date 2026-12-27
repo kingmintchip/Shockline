@@ -15,6 +15,7 @@ local player = Players.LocalPlayer
 local Progress = {}
 
 local WIDTH = 540
+local COLUMN_GAP = 14 -- between today and the week, on top of the menu's own gap
 local GREEN = Color3.fromRGB(120, 255, 160)
 local MESSAGE_TIME = 3 -- seconds each message stays
 local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
@@ -61,8 +62,15 @@ local function say(text: string)
 	task.spawn(function()
 		while #queue > 0 do
 			message.Text = table.remove(queue, 1) :: string
-			message.Visible = true
-			task.wait(MESSAGE_TIME)
+			-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
+			local left = MESSAGE_TIME
+			while left > 0 do
+				message.Visible = not Menus.isOpen()
+				task.wait(0.1)
+				if message.Visible then
+					left -= 0.1
+				end
+			end
 		end
 		message.Visible = false
 		talking = false
@@ -115,6 +123,9 @@ local function drawList(title: string, list: { Levels.Challenge }, done: { [stri
 		local n = math.min(done[c.id] or 0, c.goal)
 		local finished = n >= c.goal
 		local row = Menus.row(30, column)
+		if column == 1 then
+			row.Size -= UDim2.fromOffset(COLUMN_GAP, 0)
+		end
 		text(row, if finished then "✓  " .. c.text else c.text, 14, if finished then GREEN else Menus.WHITE)
 		if not finished then
 			text(row, `{n} / {c.goal}`, 14, Menus.GREY, true)

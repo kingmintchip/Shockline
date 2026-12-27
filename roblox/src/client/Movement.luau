@@ -7,6 +7,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Pads = require(Shared.Pads)
 
+local Audio = require(script.Parent.Audio)
+
 local player = Players.LocalPlayer
 
 local Movement = {}
@@ -113,7 +115,11 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 		end
 	end
 	if rider then
+		local before = hrp.AssemblyLinearVelocity.Y
 		rider.step(hum, hrp)
+		if hrp.AssemblyLinearVelocity.Y - before > T.jumpVel then
+			Audio.own("land", 0.83) -- thrown up by one
+		end
 	end
 end
 

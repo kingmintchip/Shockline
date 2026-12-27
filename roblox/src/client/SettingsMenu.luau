@@ -1,4 +1,4 @@
--- The settings menu: a slider each for look speed, zoomed look speed and field of view, and on touch, moving the buttons.
+-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
 -- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -22,6 +22,7 @@ local SLIDERS = {
 	touch = { text = "Look speed", show = speed },
 	zoomed = { text = "Speed when zoomed", show = speed },
 	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
+	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
 }
 
 local paints: { () -> () } = {} -- one for each slider on screen
@@ -115,6 +116,7 @@ local function draw(page: Menus.Page)
 	slider(mine)
 	slider("zoomed")
 	slider("fov")
+	slider("volume")
 	if touch then
 		Menus.button("buttons", "Move buttons", false, function()
 			Menus.setHidden(true)
@@ -125,7 +127,7 @@ local function draw(page: Menus.Page)
 		page.y -= 44 -- beside it
 	end
 	Menus.button("normal", "Back to normal", false, function()
-		for _, name in { mine, "zoomed", "fov" } do
+		for _, name in { mine, "zoomed", "fov", "volume" } do
 			Settings.set(name, nil)
 		end
 	end, if touch then 2 else nil)

@@ -77,7 +77,7 @@ export type Hit = {
 	shieldOnly: boolean?, -- never touches health
 	at: Vector3?, -- where it landed, for the sparks; the chest if left out
 	from: Vector3?, -- where a blast went off, for the way the body falls
-	heavy: boolean?, -- a melee strike: a bigger show
+	heavy: string?, -- a "melee" strike, one from "behind" or a "blade": a bigger show, and each has its sound
 	shieldMult: number?, -- harder or softer on shields than on health
 	healthMult: number?,
 }
