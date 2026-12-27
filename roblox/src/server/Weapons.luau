@@ -10,6 +10,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
+local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
@@ -82,6 +83,7 @@ function Weapons.takeShot(u)
 	w.nextShot = due + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
 	st.lastGun, st.lastShot = def.id, due
+	Events.tell("shot", u, def.id)
 	return def
 end
 
@@ -297,6 +299,7 @@ function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: numbe
 	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
 	st.grenades[kind] -= 1
 	Projectiles.launch(u, kind, eye, dir, token)
+	Events.tell("shot", u, kind)
 	Remotes.Act:FireAllClients(u.Character, "throw", 0.5)
 	Units.sendGrenades(u)
 	return true

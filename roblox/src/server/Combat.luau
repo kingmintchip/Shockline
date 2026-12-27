@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Bots = require(script.Parent.Bots)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Pickups = require(script.Parent.Pickups)
@@ -57,6 +58,7 @@ function Combat.kill(victim, killer, how: string, from: Vector3?)
 		Match.addKill(killer)
 		Newcomers.scored(killer)
 	end
+	Events.tell("killed", victim, killer, how)
 	Units.syncStats(victim)
 	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how, killer and Units.teamIndex(killer), Units.teamIndex(victim))
 	if killer and state[killer] then
@@ -109,6 +111,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	local kind = if not wasShielded then "body" elseif st.shield > 0 then "shield" else "pop"
 	if wasShielded or not rules.shieldOnly then
 		Remotes.HitFx:FireAllClients(victim.Character, attacker and attacker.Character, kind, rules.at, rules.heavy)
+		Events.tell("hurt", victim, attacker, how, kind)
 	end
 	if attacker ~= victim then
 		Units.hud(attacker, "hit", st.health <= 0, head)

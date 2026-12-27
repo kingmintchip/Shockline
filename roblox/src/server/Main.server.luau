@@ -15,6 +15,9 @@
 --   Roster    joining and leaving, bots in the empty slots, even teams
 --   Profile   each player's saved data
 --   Career    what a match adds to it
+--   Events    tells the next two what happens in a match
+--   Progress  levels, and the daily and weekly challenges
+--   Analytics statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
@@ -48,6 +51,8 @@ local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
 local Profile = require(script.Parent.Profile)
 local Career = require(script.Parent.Career)
+local Progress = require(script.Parent.Progress)
+local Analytics = require(script.Parent.Analytics)
 local Vote = require(script.Parent.Vote)
 
 Match.onLobby = function()
@@ -64,6 +69,8 @@ Match.onNewMatch = function()
 end
 Profile.start()
 Career.start()
+Progress.start()
+Analytics.start()
 Weapons.start()
 Cleaver.start()
 Bots.init({

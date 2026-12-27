@@ -10,6 +10,7 @@ local Armor = require(Shared.Characters.Armor)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Units = require(script.Parent.Units)
@@ -183,6 +184,7 @@ function Spawns.spawn(u)
 	Units.setVitals(u)
 	Units.sendCarry(u)
 	Units.sendGrenades(u)
+	Events.tell("landed", u)
 end
 
 -- Everyone at once, for the start of a match.

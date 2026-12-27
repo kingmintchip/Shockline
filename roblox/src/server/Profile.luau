@@ -20,8 +20,9 @@ local Profile = {}
 local VERSION = 1
 local START = {
 	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
-	-- Not used yet: room for levels, the shop and the locker.
 	xp = 0,
+	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
+	-- Not used yet: room for the shop and the locker.
 	currency = 0,
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
