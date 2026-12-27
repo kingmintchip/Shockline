@@ -118,7 +118,7 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 		local before = hrp.AssemblyLinearVelocity.Y
 		rider.step(hum, hrp)
 		if hrp.AssemblyLinearVelocity.Y - before > T.jumpVel then
-			Audio.own("pad") -- thrown up by one
+			Audio.own("land", 0.83) -- thrown up by one
 		end
 	end
 end

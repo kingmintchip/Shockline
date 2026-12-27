@@ -119,7 +119,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
-	Audio.shot(d.id, char)
+	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
 end
@@ -138,7 +138,7 @@ function Weapons.reload()
 	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
-	Audio.reload(player.Character, d.id, d.reload)
+	Audio.own("reload")
 	refreshAmmo()
 	task.delay(d.reload, function()
 		if practising then
@@ -162,7 +162,6 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	send("Swap", slot)
-	Audio.stopReload()
 	Audio.own("swap")
 	Weapons.setZoom(false)
 	equip()
@@ -354,7 +353,6 @@ function Weapons.setCarry(guns: { string }, up: number, counts)
 	carry, slot, ammo = guns, up, counts
 	if carry[slot] ~= was then
 		burstLeft, reloadingUntil = 0, 0
-		Audio.stopReload()
 		nextShot = os.clock() + 0.3
 		firing = false
 		Weapons.setZoom(false)

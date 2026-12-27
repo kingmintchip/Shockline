@@ -33,8 +33,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Social` (friends panel),
-  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` is its data and `SoundIds` the
-  uploaded files), `Hud`, `Scoreboard` and
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
+  data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
@@ -112,12 +112,15 @@ In Studio, check:
 - Nobody trips over a body, and you get first person back when you respawn.
 
 ## Sound
-- `Sounds.luau` says what each sound is (files, volume, range, which clacks a reload makes and when). `Audio.luau` plays
-  them: `Audio.own` for you, `Audio.at` for a place in the world, fading and dulling with distance. Each map has its own
-  echo and ambience loop. A new gun only needs an entry in `Sounds.list` under its weapon id, and one in `Sounds.reload`.
-- Roblox plays only uploaded files. `python3 tools/audio/build_roblox_sfx.py <folder>` (needs `pip install numpy scipy soundfile` and ffmpeg)
-  renders the ones the browser game synthesises and packs the whole set, 80 files. Import them with Studio's Asset Manager
-  while signed in as the game's owner, then put each asset id in `SoundIds.luau`. A file without an id is silent.
+- It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
+  (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
+  echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
+  is) and the set to upload, 89 files. Run it again when the browser game's sounds change, and upload what changed.
+- `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
+  but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
+  bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
+- Roblox plays only uploaded files. Import them with Studio's Asset Manager while signed in as the game's owner, then put
+  each asset id in `SoundIds.luau`. A file without an id is silent. A new gun needs its volume in `OWN` in the recorder.
 - They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
 - Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 

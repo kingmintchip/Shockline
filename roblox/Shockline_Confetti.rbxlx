@@ -8787,13 +8787,11 @@ return Aim
         <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">Audio</string>
-            <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what each sound is; the other modules say when.
+            <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
 --   Audio.own    you did it, or it happened to you: no direction
 --   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
--- Built on Roblox's audio objects, wired like the mixer in src/audio.js:
---   sounds in the world -> what your camera hears -\
---   your own sounds ------------------------------> the map's echo -> limiter -> your speakers
---   cues and the map's ambience ---------------------------------------^
+-- The files were recorded from the browser game's own mixer (src/audio.js) with its echo and compressor in them, so nothing
+-- is added here: your own sounds, and what your camera hears, go through a limiter to your speakers.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8801,6 +8799,7 @@ local SoundService = game:GetService("SoundService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Quality = require(script.Parent.Quality)
+local Recordings = require(script.Parent.Recordings)
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
 local Sounds = require(script.Parent.Sounds)
 local S = T.S
@@ -8811,8 +8810,9 @@ local Audio = {}
 
 local GROUP = "Shockline" -- keeps our microphone to our own sounds, so it never doubles voice chat
 local MOST = 3 -- of one recording at once, near and far each
-local RANGE = 12 -- metres to half as loud
-local FAINT = 0.03 -- quieter than this isn't worth playing
+local RANGE = 12 -- metres to half as loud, as in the browser game
+local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
+local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
 local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
 
 -- ---------------------------------------------------------------- the mixer
@@ -8839,21 +8839,17 @@ end
 local output = stage("AudioDeviceOutput", "Output")
 output.Player = player
 local limiter = stage("AudioLimiter", "Limiter", output) -- big moments stay big without crackling
-local dry = stage("AudioFader", "Dry", limiter)
-local echo = stage("AudioReverb", "Echo", limiter)
-echo.DryLevel = 0
-local wet = stage("AudioFader", "Wet", echo)
 local ears = Instance.new("AudioListener")
 ears.AudioInteractionGroup = GROUP
 ears.Parent = workspace.CurrentCamera
-wire(ears, wet)
+wire(ears, limiter)
 
 -- ---------------------------------------------------------------- voices: a recording being played
-type Voice = { player: AudioPlayer, spot: Attachment?, filter: AudioFilter?, emitter: AudioEmitter?, range: number?, started: number, turn: number }
+type Voice = { player: AudioPlayer, spot: Attachment?, filter: AudioFilter?, emitter: AudioEmitter?, started: number, turn: number }
 local near: { [string]: { Voice } } = {}
 local far: { [string]: { Voice } } = {}
 
-local function newVoice(file: string, world: boolean, bus: Instance): Voice
+local function newVoice(file: string, world: boolean): Voice
 	local p = Instance.new("AudioPlayer")
 	p.Name = file
 	p.Asset = `rbxassetid://{SoundIds[file]}`
@@ -8870,14 +8866,14 @@ local function newVoice(file: string, world: boolean, bus: Instance): Voice
 		spot.Parent = workspace.Terrain
 		v.spot, v.filter, v.emitter = spot, filter, emitter
 	else
-		wire(p, bus)
+		wire(p, limiter)
 		p.Parent = folder
 	end
 	return v
 end
 
 -- A free voice for this recording, or the one that has played the longest.
-local function voiceFor(pool: { [string]: { Voice } }, file: string, bus: Instance): Voice
+local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
 	local list = pool[file]
 	if not list then
 		list = {}
@@ -8895,7 +8891,7 @@ local function voiceFor(pool: { [string]: { Voice } }, file: string, bus: Instan
 	if oldest and #list >= MOST then
 		return oldest
 	end
-	local v = newVoice(file, pool == far, bus)
+	local v = newVoice(file, pool == far)
 	table.insert(list, v)
 	return v
 end
@@ -8927,154 +8923,148 @@ local function play(v: Voice, volume: number, speed: number)
 	end)
 end
 
--- How loud a sound still is this many studs away, 0 to 1. Gone altogether at 130 m.
+-- How loud something this many studs away is next to your own, as in the browser game but gone altogether at 130 m.
 local REACH = 130 * S
-local function fade(studs: number, range: number): number
-	return if studs >= REACH then 0 else (1 - (studs / REACH) ^ 4) / (1 + studs / (range * S))
+local function left(name: string, studs: number): number
+	if studs >= REACH then
+		return 0
+	end
+	local r = Recordings[name]
+	local volume = (Sounds.others[name] or 1) / r.own * (1 - (studs / REACH) ^ 4) / (1 + studs / (RANGE * S))
+	return r.carry * volume / (1 + (r.carry ^ 3 - 1) * volume ^ 3) ^ (1 / 3) -- held down up close, as by the compressor
 end
 
-local curves: { [number]: { [number]: number } } = {}
-local function curveFor(range: number): { [number]: number }
-	local curve = curves[range]
+-- The same as a curve that starts at 1, for the emitters.
+local curves: { [string]: { [number]: number } } = {}
+local function curveFor(name: string): { [number]: number }
+	local curve = curves[name]
 	if not curve then
 		curve = {}
 		for _, k in { 0, 0.01, 0.02, 0.04, 0.07, 0.11, 0.17, 0.25, 0.36, 0.5, 0.7, 0.85, 1 } do
-			curve[k * REACH] = fade(k * REACH, range)
+			curve[k * REACH] = left(name, k * REACH) / left(name, 0)
 		end
-		curves[range] = curve
+		curves[name] = curve
 	end
 	return curve
 end
 
-local lastFile: { [string]: string } = {}
-local function pick(name: string): (string?, Sounds.Sound)
-	local sound = Sounds.list[name]
-	assert(sound, `no sound called {name}`)
-	local files = sound.files or { name }
-	local at = math.random(#files)
-	if #files > 1 and files[at] == lastFile[name] then
-		at = at % #files + 1 -- never the same recording twice running
+local lastTake: { [string]: number } = {}
+local function pick(name: string, takes: number): string?
+	local take = math.random(takes)
+	if takes > 1 and take == lastTake[name] then
+		take = take % takes + 1 -- never the same recording twice running
 	end
-	lastFile[name] = files[at]
-	return if SoundIds[files[at]] then files[at] else nil, sound
+	lastTake[name] = take
+	local file = `{name}_{take}`
+	return if SoundIds[file] then file else nil
 end
 
-local function speedOf(sound: Sounds.Sound, speed: number?): number
-	return (speed or 1) * (1 + (math.random() * 2 - 1) * (sound.vary or 0.03))
+local function speedOf(name: string, speed: number?): number
+	return (speed or 1) * (if Recordings[name].sampled then 0.97 + math.random() * 0.06 else 1)
 end
 
 -- ---------------------------------------------------------------- playing them
 local lastOwn: { [string]: number } = {}
 
--- Your own. `volume` is on top of the sound's own; `speed` 0.8 is lower and slower.
+-- Your own. `volume` is on top of the recording's own; `speed` 0.8 is lower and slower.
 function Audio.own(name: string, volume: number?, speed: number?)
 	local now = os.clock()
 	if now - (lastOwn[name] or 0) < 0.03 then
 		return -- pellets that land together are one hit
 	end
 	lastOwn[name] = now
-	local file, sound = pick(name)
+	local r = Recordings[name]
+	local file = pick(name, r.takes)
 	if file then
-		play(voiceFor(near, file, if sound.dry then dry else wet), sound.volume * (volume or 1), speedOf(sound, speed))
+		play(voiceFor(near, file), r.level * (volume or 1), speedOf(name, speed))
 	end
 end
 
 -- At a place in the world.
 function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
-	local file, sound = pick(name)
-	local range = sound.range or RANGE
-	local loud = sound.volume * (volume or 1)
-	local left = fade((at - workspace.CurrentCamera.CFrame.Position).Magnitude, range)
-	if not file or loud * left < FAINT / Quality.level() then
+	local r = Recordings[name]
+	local loud = volume or 1
+	local now = left(name, (at - workspace.CurrentCamera.CFrame.Position).Magnitude) * loud
+	if now < FAINT / Quality.level() then
 		return
 	end
-	local v = voiceFor(far, file, wet)
-	;(v.spot :: Attachment).WorldPosition = at
-	;(v.filter :: AudioFilter).Frequency = 1200 + 18800 * left ^ 1.6 -- distance dulls it
-	if v.range ~= range then
-		v.range = range
-		;(v.emitter :: AudioEmitter):SetDistanceAttenuation(curveFor(range))
+	local distant = if now < FAR then r.far else nil
+	local file = if distant then pick(name .. "_far", distant.takes) else pick(name, r.takes)
+	if not file then
+		return
 	end
-	play(v, loud, speedOf(sound, speed))
+	local v = voiceFor(far, file)
+	;(v.spot :: Attachment).WorldPosition = at
+	-- distance dulls the sampled sounds; the recordings from far off already are, up to a point
+	local dull = r.sampled and (not distant or now < 0.2)
+	;(v.filter :: AudioFilter).Frequency = if dull then 1200 + 18800 * math.min(now, 1) ^ 1.6 else 20000
+	;(v.emitter :: AudioEmitter):SetDistanceAttenuation(curveFor(name))
+	play(v, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
 end
 
 -- From a character: your own if it is you.
-function Audio.from(name: string, char: Model?, volume: number?, speed: number?)
+function Audio.from(name: string, char: Model?)
 	if char and char == player.Character then
-		Audio.own(name, volume, speed)
+		Audio.own(name)
 	elseif char and char:IsDescendantOf(workspace) then
-		Audio.at(name, char:GetPivot().Position, volume, speed)
+		Audio.at(name, char:GetPivot().Position)
 	end
 end
 
 -- ---------------------------------------------------------------- guns
-local shotAt: { [any]: number } = {} -- when each character last fired, for what follows
+local shots: { [any]: { last: number, count: number } } = {} -- the Carbine bursts being fired
+local lastArc = 0
 
--- A shot. `barrel` is where, or nil for your own.
-function Audio.shot(id: string, char: Model?, barrel: Vector3?)
-	local function sound(name: string)
+-- A shot. `barrel` is where, or nil for your own. `spin`: how far your Arc Repeater has spun up, which raises its pitch.
+function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
+	local function sound(name: string, speed: number?)
 		if barrel then
-			Audio.at(name, barrel)
+			Audio.at(name, barrel, 1, speed)
 		else
-			Audio.own(name)
+			Audio.own(name, 1, speed)
 		end
 	end
-	if not Sounds.list[id] then
+	if not Recordings[id] then
 		return
 	end
-	sound(id)
-	local after = Sounds.after[id]
-	if after and char then
-		local now = os.clock()
-		shotAt[char] = now
-		task.delay(after.wait, function()
-			if shotAt[char] == now then
-				shotAt[char] = nil
-				sound(after.sound)
+	local now = os.clock()
+	if id == "chill" then
+		sound(id, 0.9 + math.random() * 0.2) -- its shimmer is never quite the same note
+	elseif id == "arc" then
+		sound(id, 1 + (spin or 0) * 0.22)
+	else
+		sound(id)
+	end
+	if id == "carbine" and char then
+		local burst = shots[char]
+		if not burst or now - burst.last > 0.2 then
+			burst = { last = now, count = 0 }
+			shots[char] = burst
+		end
+		burst.last = now
+		burst.count += 1
+		if burst.count == T.Weapons.carbine.burst then
+			shots[char] = nil
+			sound("carbineTail") -- the room rings on after the last round
+		end
+	elseif id == "arc" and not barrel then
+		lastArc = now
+		task.delay(0.1, function()
+			if lastArc == now then
+				Audio.own("arcEnd") -- you let go, and it sizzles out
 			end
 		end)
-	end
-end
-
-local reloads: { [Model]: number } = {}
-
--- Someone's reload, in step with their hands. It stops if they change guns, die, or Audio.stopReload is called.
-function Audio.reload(char: Model?, id: string, seconds: number)
-	if not char then
-		return
-	end
-	local turn = (reloads[char] or 0) + 1
-	reloads[char] = turn
-	for _, part in Sounds.reload[id] or Sounds.reload.carbine do
-		task.delay(part[1] * seconds, function()
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local theirs = char ~= player.Character
-			if reloads[char] == turn and hum and hum.Health > 0 and not (theirs and char:GetAttribute("Gun") ~= id) then
-				Audio.from(part[2], char)
-			end
-		end)
-	end
-end
-
--- You put the gun away in the middle of it.
-function Audio.stopReload()
-	local char = player.Character
-	if char and reloads[char] then
-		reloads[char] += 1
 	end
 end
 
 -- ---------------------------------------------------------------- what others do, and what happens to everyone
--- From Remotes.Act: someone started a reload, a melee strike, a slash or a throw. Your own played when you pressed.
-function Audio.act(char: Model?, what: string, seconds: number?)
+-- From Remotes.Act: someone threw or slashed. Your own played when you pressed. As in the browser game, you don't hear
+-- anyone else reload or swing.
+function Audio.act(char: Model?, what: string)
 	if not char or char == player.Character then
 		return
 	end
-	if what == "reload" then
-		Audio.reload(char, char:GetAttribute("Gun") or "carbine", seconds or 2)
-	elseif what == "melee" then
-		Audio.from("whoosh", char)
-	elseif what == "throw" then
+	if what == "throw" then
 		Audio.from("throw", char)
 	elseif what == "slash" then
 		Audio.from("bladeWind", char)
@@ -9099,33 +9089,27 @@ function Audio.cut()
 	Audio.own("bladeStrike")
 end
 
-local function hitName(kind: string): string
-	return if kind == "body" then "hitBody" else "hitShield"
-end
-
 -- Your shot or strike has landed, as far as your own screen knows. `head`: on the head, with a gun that rewards it.
-function Audio.landed(kind: string, head: boolean?, strike: boolean?)
+function Audio.landed(kind: string, head: boolean?, strike: string?)
 	if strike then
-		Audio.own("melee")
-	else
-		Audio.own(if head then "head" else hitName(kind))
+		Audio.own(if strike == "behind" then "meleeKill" else "melee")
 	end
+	Audio.own(if head and kind == "body" then "head" else "hit") -- a shield takes the head's extra
 end
 
 -- From the server: someone was hurt. `known`: you heard it already (Audio.landed). `heavy` is "melee", "behind" or "blade".
 function Audio.hurt(victim: Model, byMe: boolean, known: boolean, kind: string, heavy: string?)
-	local me = victim == player.Character
-	if heavy == "behind" then
-		Audio.from("meleeKill", victim)
-	elseif heavy == "melee" and not known then
-		Audio.from("melee", victim)
-	elseif me then
-		Audio.own(if kind == "body" then "hurt" else "hitShield", 1, 0.8)
-	elseif not heavy and not known then
+	if not known then
+		if heavy == "behind" or heavy == "melee" then
+			local name = if heavy == "behind" then "meleeKill" else "melee"
+			if byMe then
+				Audio.own(name)
+			else
+				Audio.from(name, victim)
+			end
+		end
 		if byMe then
-			Audio.own(hitName(kind))
-		else
-			Audio.from(hitName(kind), victim, 0.7)
+			Audio.own("hit")
 		end
 	end
 	if kind == "pop" then
@@ -9135,20 +9119,23 @@ end
 
 -- From the server: someone died. `special` is "explode", "melt" or nil.
 function Audio.died(char: Model?, special: string?)
-	Audio.from(if special == "explode" then "gib" elseif special == "melt" then "melt" else "death", char)
+	Audio.from("death", char)
+	if special then
+		Audio.from(if special == "explode" then "gib" else "melt", char)
+	end
 end
 
 function Audio.boom(kind: string, at: Vector3)
-	for _, name in Sounds.boom[kind] or {} do
-		Audio.at(name, at)
+	for name, volume in Sounds.boom[kind] or {} do
+		Audio.at(name, at, volume)
 	end
 end
 
 -- Something in the air has touched a wall or the floor. `change`: how much its velocity turned, in studs a second.
 function Audio.bounce(kind: string, at: Vector3, change: number)
 	local name = Sounds.bounce[kind]
-	if name and change > 3 * S then
-		Audio.at(name, at, math.clamp(change / (12 * S), 0.3, 1))
+	if name and change > 3.5 * S then -- or it is only rolling
+		Audio.at(name, at)
 	end
 end
 
@@ -9157,20 +9144,19 @@ local ambience: AudioPlayer? = nil
 
 local function enter(map: Instance)
 	local name = map:GetAttribute("MapName") or "confetti"
-	local space = Sounds.spaces[name] or Sounds.spaces.confetti
-	echo.DecayTime, echo.WetLevel, echo.HighCutFrequency = space.decay, space.wet, space.high
 	if ambience then
 		ambience:Destroy()
 		ambience = nil
 	end
-	local id = SoundIds[`amb_{name}`]
+	local loop = `amb_{name}`
+	local id = SoundIds[loop]
 	if id then
 		local a = Instance.new("AudioPlayer")
-		a.Name = `amb_{name}`
+		a.Name = loop
 		a.Asset = `rbxassetid://{id}`
 		a.Looping = true
-		a.Volume = Sounds.ambience
-		wire(a, dry)
+		a.Volume = Recordings[loop].level
+		wire(a, limiter)
 		a.Parent = folder
 		ambience = a
 		task.spawn(function()
@@ -9224,13 +9210,27 @@ function Audio.start()
 	end
 	-- fetch every file now, a few at a time, so the first shot isn't silent
 	task.spawn(function()
-		for name, sound in Sounds.list do
-			for _, file in sound.files or { name } do
+		local function ready(pool: { [string]: { Voice } }, file: string, count: number)
+			local list = pool[file] or {}
+			pool[file] = list
+			while #list < count do
+				table.insert(list, newVoice(file, pool == far))
+			end
+		end
+		for name, r in Recordings do
+			local count = if r.sampled then 2 else 1 -- a gun comes round to the same recording while it still rings
+			for i = 1, r.takes do
+				local file = `{name}_{i}`
 				if SoundIds[file] then
-					near[file] = near[file] or { newVoice(file, false, if sound.dry then dry else wet) }
-					if not sound.dry then
-						far[file] = far[file] or { newVoice(file, true, wet) }
-					end
+					ready(near, file, count)
+					ready(far, file, count)
+					task.wait()
+				end
+			end
+			for i = 1, if r.far then r.far.takes else 0 do
+				local file = `{name}_far_{i}`
+				if SoundIds[file] then
+					ready(far, file, count)
 					task.wait()
 				end
 			end
@@ -9240,7 +9240,7 @@ end
 
 -- ---------------------------------------------------------------- your own body
 local shield = T.maxShield
-local charging, nextAlarm = false, 0
+local charging, nextBeep = false, 0
 local fall = 0 -- how fast you were last falling
 
 function Audio.reset()
@@ -9249,7 +9249,6 @@ end
 
 -- Every frame. `char` is your character while you are alive and fighting.
 function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
-	echo.Bypass = Quality.level() < 0.5 -- weak phones do without the echo
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
@@ -9266,16 +9265,16 @@ function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
 		charging = false
 	end
 	shield = new
-	if shield <= 0 and now >= nextAlarm then
-		nextAlarm = now + 0.5
-		Audio.own("alarm")
+	if shield <= 0 and now >= nextBeep then
+		nextBeep = now + 0.5
+		Audio.own("beep")
 	end
 	if hum and root then
 		if hum.FloorMaterial == Enum.Material.Air then
 			fall = -root.AssemblyLinearVelocity.Y
 		else
 			if fall > 6 * S then
-				Audio.own("land", math.clamp(fall / (10 * S), 0.6, 1.3))
+				Audio.own("land")
 			end
 			fall = 0
 		end
@@ -10684,10 +10683,11 @@ local function kindFor(char: Model): string
 	return if (char:GetAttribute("Shield") or 0) > 0 then "shield" else "body"
 end
 
-local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?, head: boolean?)
+-- `strike`: "melee", or "behind" for one from behind.
+local function mine(char: Model, kind: string, at: Vector3?, strike: string?, head: boolean?)
 	predicted[char] = os.clock()
-	Audio.landed(kind, head, heavy)
-	show(char, kind, at, heavy)
+	Audio.landed(kind, head, strike)
+	show(char, kind, at, strike ~= nil)
 	Hud.hit(kind)
 	Impacts.onMine(char)
 end
@@ -10701,7 +10701,7 @@ function Impacts.shot(res: RaycastResult?, precise: boolean?)
 	if not char then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	elseif Hitbox.areFoes(player.Character, char) then
-		mine(char, kindFor(char), res.Position, false, precise and res.Instance.Name == "Head")
+		mine(char, kindFor(char), res.Position, nil, precise and res.Instance.Name == "Head")
 	end
 end
 
@@ -10717,7 +10717,9 @@ end
 
 -- Your melee strike has just connected.
 function Impacts.strike(char: Model)
-	mine(char, kindFor(char), nil, true)
+	local me = player.Character
+	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
+	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
 end
 
@@ -10939,7 +10941,7 @@ return Input
 --   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
---   Audio      everything you hear; Sounds says what each sound is, and SoundIds has the uploaded files
+--   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
@@ -11048,7 +11050,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Weapons.setGrenades(a)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
-		Audio.own(if a == "Health restored" then "health" else "pickup")
+		Audio.own("pickup")
 		if a == "Health restored" then
 			Onboarding.healed()
 		end
@@ -11087,7 +11089,7 @@ Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
 	HeldGuns.act(char, what, seconds)
-	Audio.act(char, what, seconds)
+	Audio.act(char, what)
 end)
 Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	Impacts.hit(victim, attacker, kind, at, heavy)
@@ -11248,7 +11250,7 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 		local before = hrp.AssemblyLinearVelocity.Y
 		rider.step(hum, hrp)
 		if hrp.AssemblyLinearVelocity.Y - before > T.jumpVel then
-			Audio.own("pad") -- thrown up by one
+			Audio.own("land", 0.83) -- thrown up by one
 		end
 	end
 end
@@ -12597,6 +12599,67 @@ return Range
         </Item>
         <Item class="ModuleScript" referent="77">
           <Properties>
+            <string name="Name">Recordings</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
+--   takes    recordings to pick from: name_1, name_2 and so on
+--   level    how loud to play them, for your own
+--   own      the volume the browser game plays your own at, next to which everyone else's is measured
+--   carry    how much further than its volume says it carries, since loud sounds are held down up close
+--   sampled  a real recording, not a synthesized one: its pitch wanders a little, and distance dulls it
+--   far      the same from far off (name_far_1), duller and with more of the room in it
+export type Recording = { takes: number, level: number, own: number, carry: number, sampled: boolean?, far: { takes: number, level: number }? }
+return {
+	carbine = { takes = 4, level = 0.6826, own = 0.9, carry = 1.21, sampled = true, far = { takes = 2, level = 0.7663 } },
+	pistol = { takes = 4, level = 0.7203, own = 0.9, carry = 1.38, sampled = true, far = { takes = 2, level = 0.8311 } },
+	scatter = { takes = 3, level = 0.7808, own = 0.9, carry = 1.29, sampled = true, far = { takes = 2, level = 0.8578 } },
+	rail = { takes = 3, level = 0.7743, own = 0.9, carry = 1.32, sampled = true, far = { takes = 2, level = 0.9080 } },
+	orb = { takes = 2, level = 0.6467, own = 0.9, carry = 1.23, sampled = true, far = { takes = 2, level = 0.6801 } },
+	rocket = { takes = 1, level = 0.7813, own = 0.9, carry = 2.18 },
+	arc = { takes = 4, level = 0.5971, own = 0.9, carry = 1.05, sampled = true, far = { takes = 2, level = 0.6586 } },
+	marksman = { takes = 3, level = 0.7182, own = 0.9, carry = 1.25, sampled = true, far = { takes = 2, level = 0.8804 } },
+	saucer = { takes = 1, level = 0.6680, own = 0.9, carry = 1.41 },
+	chill = { takes = 1, level = 0.1904, own = 0.9, carry = 1.28 },
+	carbineTail = { takes = 2, level = 0.3730, own = 0.8, carry = 1.07, sampled = true, far = { takes = 2, level = 0.2389 } },
+	arcEnd = { takes = 1, level = 0.2153, own = 0.8, carry = 1.00, sampled = true },
+	reload = { takes = 1, level = 0.0488, own = 0.7, carry = 1.27 },
+	swap = { takes = 1, level = 0.0435, own = 0.8, carry = 1.31 },
+	empty = { takes = 1, level = 0.0579, own = 0.6, carry = 1.27 },
+	throw = { takes = 1, level = 0.0798, own = 0.8, carry = 1.27 },
+	whoosh = { takes = 1, level = 0.0570, own = 0.7, carry = 1.23 },
+	lunge = { takes = 1, level = 0.0871, own = 0.8, carry = 1.22 },
+	melee = { takes = 3, level = 0.7795, own = 1, carry = 1.39, sampled = true, far = { takes = 2, level = 0.8518 } },
+	meleeKill = { takes = 2, level = 0.7617, own = 1, carry = 1.32, sampled = true, far = { takes = 2, level = 0.8494 } },
+	bladeWind = { takes = 1, level = 0.3813, own = 0.9, carry = 1.24 },
+	bladeCharge = { takes = 1, level = 0.3801, own = 0.8, carry = 1.23 },
+	bladeStrike = { takes = 1, level = 0.6466, own = 0.9, carry = 1.40 },
+	bladeKill = { takes = 1, level = 0.7420, own = 1, carry = 2.32 },
+	explosion = { takes = 3, level = 0.7278, own = 1.2, carry = 1.72, sampled = true, far = { takes = 2, level = 0.9751 } },
+	bounce = { takes = 1, level = 0.0939, own = 0.7, carry = 1.26 },
+	orbBounce = { takes = 1, level = 0.2693, own = 1, carry = 1.26 },
+	ricochet = { takes = 1, level = 0.4572, own = 1, carry = 1.28 },
+	discHit = { takes = 1, level = 0.6109, own = 1, carry = 1.52 },
+	hit = { takes = 1, level = 0.1000, own = 0.7, carry = 1.26 },
+	head = { takes = 1, level = 0.1901, own = 0.7, carry = 1.24 },
+	shieldPop = { takes = 1, level = 0.6822, own = 1, carry = 1.54 },
+	shieldCharge = { takes = 1, level = 0.1255, own = 0.8, carry = 1.29 },
+	beep = { takes = 1, level = 0.0722, own = 1, carry = 1.34 },
+	kill = { takes = 1, level = 0.1425, own = 0.8, carry = 1.26 },
+	death = { takes = 1, level = 0.1812, own = 0.8, carry = 1.25 },
+	gib = { takes = 1, level = 0.8454, own = 1, carry = 2.36 },
+	melt = { takes = 1, level = 0.4088, own = 1, carry = 1.39 },
+	pickup = { takes = 1, level = 0.2129, own = 1, carry = 1.27 },
+	land = { takes = 1, level = 0.0152, own = 0.6, carry = 1.41 },
+	lanesOn = { takes = 1, level = 0.0966, own = 1, carry = 1.32 },
+	lanesOff = { takes = 1, level = 0.0728, own = 1, carry = 1.34 },
+	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
+	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
+	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
+} :: { [string]: Recording }
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="78">
+          <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
 local Players = game:GetService("Players")
@@ -12710,7 +12773,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="78">
+        <Item class="ModuleScript" referent="79">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -12870,7 +12933,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="79">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -13196,7 +13259,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="80">
+        <Item class="ModuleScript" referent="81">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio, packed by tools/audio/build_roblox_sfx.py), by file name. A sound without a number here
@@ -13206,135 +13269,30 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="81">
+        <Item class="ModuleScript" referent="82">
           <Properties>
             <string name="Name">Sounds</string>
-            <string name="Source"><![CDATA[-- What each sound is: only data. Audio.luau plays them, and SoundIds.luau has the uploaded files.
---   files   the recordings to pick from; the name itself if left out
---   volume  1 is a gun in your own hands (volumes follow src/game.js)
---   range   metres at which it is half as loud, from someone else; 12 if left out
---   vary    how much the pitch wanders each time, 0.03 if left out
---   dry     a cue in your helmet: no echo from the map
-export type Sound = { files: { string }?, volume: number, range: number?, vary: number?, dry: boolean? }
-
+            <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
+-- the uploaded files. The sounds, and when and how loud they play, are the browser game's (src/audio.js, src/game.js).
 local Sounds = {}
 
-local function takes(name: string, count: number): { string }
-	local list = {}
-	for i = 1, count do
-		list[i] = `{name}_{i}`
-	end
-	return list
-end
+-- How loud everyone else's are right beside you, where that isn't 1.
+Sounds.others = { explosion = 1.2, carbineTail = 0.6, shieldPop = 0.8, death = 0.6, bounce = 0.7 } :: { [string]: number }
 
-Sounds.list = {
-	-- shots, by weapon id
-	carbine = { files = takes("carbine", 4), volume = 0.9 },
-	pistol = { files = takes("pistol", 4), volume = 0.9 },
-	scatter = { files = takes("scatter", 3), volume = 1, range = 15 },
-	rail = { files = takes("rail", 3), volume = 1, range = 20 },
-	orb = { files = takes("orb", 2), volume = 0.9 },
-	rocket = { files = takes("rocket", 2), volume = 1, range = 15 },
-	arc = { files = takes("arc", 4), volume = 0.65 },
-	marksman = { files = takes("marksman", 3), volume = 0.9, range = 16 },
-	saucer = { volume = 0.8 },
-	chill = { volume = 0.35, vary = 0.12, range = 8 },
-	carbineTail = { files = takes("carbineTail", 2), volume = 0.75 },
-	arcEnd = { files = takes("arcEnd", 1), volume = 0.7 },
-
-	-- handling
-	magOut = { volume = 0.5, range = 4 },
-	magIn = { volume = 0.6, range = 4 },
-	slide = { volume = 0.6, range = 4 },
-	shell = { volume = 0.55, range = 4 },
-	pump = { volume = 0.65, range = 5 },
-	cell = { volume = 0.6, range = 4 },
-	round = { volume = 0.65, range = 5 },
-	core = { volume = 0.6, range = 4 },
-	swap = { volume = 0.45, range = 3 },
-	empty = { volume = 0.5 },
-	throw = { volume = 0.55, range = 5 },
-
-	-- melee and the Ion Cleaver
-	whoosh = { volume = 0.6, range = 5 },
-	lunge = { volume = 0.6, range = 6 },
-	melee = { files = takes("melee", 3), volume = 1 },
-	meleeKill = { files = takes("meleeKill", 2), volume = 1 },
-	bladeWind = { volume = 0.6, range = 7 },
-	bladeCharge = { volume = 0.6, range = 8 },
-	bladeStrike = { volume = 0.85, range = 8 },
-	bladeKill = { volume = 1 },
-
-	-- in the air, and bursting
-	bounce = { volume = 0.6, range = 7, vary = 0.08 },
-	orbBounce = { volume = 0.7, range = 9 },
-	ricochet = { volume = 0.6, range = 9, vary = 0.08 },
-	discHit = { volume = 0.7 },
-	explosion = { files = takes("explosion", 3), volume = 1.2, range = 20 },
-	pulse = { volume = 1, range = 16 },
-
-	-- hits, shields and deaths
-	hitShield = { volume = 0.5, range = 6, vary = 0.05 },
-	hitBody = { volume = 0.55, range = 6, vary = 0.05 },
-	head = { volume = 0.6, dry = true },
-	hurt = { volume = 0.7, vary = 0.06 },
-	shieldPop = { volume = 0.9 },
-	shieldCharge = { volume = 0.5, vary = 0, dry = true },
-	alarm = { volume = 0.28, vary = 0, dry = true },
-	kill = { volume = 0.65, vary = 0, dry = true },
-	death = { volume = 0.7 },
-	gib = { volume = 1 },
-	melt = { volume = 0.9 },
-
-	-- moving about, and cues
-	pickup = { volume = 0.6 },
-	health = { volume = 0.6 },
-	land = { volume = 0.5 },
-	pad = { volume = 0.6, range = 7 },
-	lanesOn = { volume = 0.45 },
-	lanesOff = { volume = 0.45 },
-} :: { [string]: Sound }
-
--- What follows once a gun has been quiet for this many seconds: the room ringing on, the coils winding down.
-Sounds.after = {
-	carbine = { sound = "carbineTail", wait = 0.12 },
-	arc = { sound = "arcEnd", wait = 0.15 },
-} :: { [string]: { sound: string, wait: number } }
-
--- Reloads: { how far in (0 to 1), sound }, to match the hands in GunAnim.luau. Unknown guns use the Carbine's.
-Sounds.reload = {
-	carbine = { { 0.23, "magOut" }, { 0.62, "magIn" } },
-	pistol = { { 0.21, "magOut" }, { 0.50, "magIn" }, { 0.69, "slide" } },
-	rail = { { 0.21, "magOut" }, { 0.66, "cell" } },
-	scatter = { { 0.25, "shell" }, { 0.45, "shell" }, { 0.65, "shell" }, { 0.81, "pump" } },
-	rocket = { { 0.60, "round" } },
-	orb = { { 0.61, "core" } },
-	arc = { { 0.19, "magOut" }, { 0.62, "cell" } },
-	marksman = { { 0.25, "magOut" }, { 0.65, "magIn" } },
-	saucer = { { 0.20, "magOut" }, { 0.64, "round" } },
-	chill = { { 0.19, "magOut" }, { 0.65, "cell" } },
-} :: { [string]: { { any } } }
-
--- What a burst sounds like, by kind (T.Projectiles, or "cut" for the Ion Cleaver).
+-- What a burst sounds like, by kind (T.Projectiles, or "cut" for the Ion Cleaver), and how loud.
 Sounds.boom = {
-	comet = { "explosion" }, frag = { "explosion" }, orb = { "explosion", "shieldPop" }, pulse = { "pulse" }, disc = { "discHit" }, cut = { "bladeKill" },
-} :: { [string]: { string } }
+	comet = { explosion = 1 }, frag = { explosion = 1 }, disc = { discHit = 1 }, cut = { meleeKill = 1, bladeKill = 1 },
+	orb = { explosion = 0.83, shieldPop = 1 },
+	pulse = { explosion = 0.46, shieldPop = 1 }, -- not in the browser game: its small blast, and a shield breaking
+} :: { [string]: { [string]: number } }
 
 Sounds.bounce = { frag = "bounce", pulse = "bounce", orb = "orbBounce", disc = "ricochet" } :: { [string]: string }
-
--- How each map rings, after SPACES in src/audio.js: seconds of echo, how loud it is (dB), and the highest pitch it keeps.
-Sounds.spaces = {
-	confetti = { decay = 1.8, wet = -14, high = 7000 }, -- tiled hall: bright and roomy
-	gunmetal = { decay = 0.9, wet = -13, high = 9000 }, -- tight chrome shaft: short and ringing
-	starlite = { decay = 0.8, wet = -19, high = 5000 }, -- open desert night: nearly dry
-} :: { [string]: { decay: number, wet: number, high: number } }
-Sounds.ambience = 0.3 -- volume of each map's own loop, amb_<map>
 
 return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="82">
+        <Item class="ModuleScript" referent="83">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -13435,7 +13393,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="83">
+        <Item class="ModuleScript" referent="84">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -13600,7 +13558,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="84">
+        <Item class="ModuleScript" referent="85">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -13706,7 +13664,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="85">
+        <Item class="ModuleScript" referent="86">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -13965,7 +13923,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="86">
+        <Item class="ModuleScript" referent="87">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -14128,7 +14086,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -14252,7 +14210,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
-	Audio.shot(d.id, char)
+	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
 end
@@ -14271,7 +14229,7 @@ function Weapons.reload()
 	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
-	Audio.reload(player.Character, d.id, d.reload)
+	Audio.own("reload")
 	refreshAmmo()
 	task.delay(d.reload, function()
 		if practising then
@@ -14295,7 +14253,6 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	send("Swap", slot)
-	Audio.stopReload()
 	Audio.own("swap")
 	Weapons.setZoom(false)
 	equip()
@@ -14487,7 +14444,6 @@ function Weapons.setCarry(guns: { string }, up: number, counts)
 	carry, slot, ammo = guns, up, counts
 	if carry[slot] ~= was then
 		burstLeft, reloadingUntil = 0, 0
-		Audio.stopReload()
 		nextShot = os.clock() + 0.3
 		firing = false
 		Weapons.setZoom(false)

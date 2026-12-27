@@ -143,10 +143,11 @@ local function kindFor(char: Model): string
 	return if (char:GetAttribute("Shield") or 0) > 0 then "shield" else "body"
 end
 
-local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?, head: boolean?)
+-- `strike`: "melee", or "behind" for one from behind.
+local function mine(char: Model, kind: string, at: Vector3?, strike: string?, head: boolean?)
 	predicted[char] = os.clock()
-	Audio.landed(kind, head, heavy)
-	show(char, kind, at, heavy)
+	Audio.landed(kind, head, strike)
+	show(char, kind, at, strike ~= nil)
 	Hud.hit(kind)
 	Impacts.onMine(char)
 end
@@ -160,7 +161,7 @@ function Impacts.shot(res: RaycastResult?, precise: boolean?)
 	if not char then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	elseif Hitbox.areFoes(player.Character, char) then
-		mine(char, kindFor(char), res.Position, false, precise and res.Instance.Name == "Head")
+		mine(char, kindFor(char), res.Position, nil, precise and res.Instance.Name == "Head")
 	end
 end
 
@@ -176,7 +177,9 @@ end
 
 -- Your melee strike has just connected.
 function Impacts.strike(char: Model)
-	mine(char, kindFor(char), nil, true)
+	local me = player.Character
+	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
+	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
 end
 

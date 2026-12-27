@@ -17,7 +17,7 @@
 --   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
---   Audio      everything you hear; Sounds says what each sound is, and SoundIds has the uploaded files
+--   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
@@ -126,7 +126,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Weapons.setGrenades(a)
 	elseif kind == "got" then
 		Hud.center(a, 1.5)
-		Audio.own(if a == "Health restored" then "health" else "pickup")
+		Audio.own("pickup")
 		if a == "Health restored" then
 			Onboarding.healed()
 		end
@@ -165,7 +165,7 @@ Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
 	HeldGuns.act(char, what, seconds)
-	Audio.act(char, what, seconds)
+	Audio.act(char, what)
 end)
 Remotes.HitFx.OnClientEvent:Connect(function(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	Impacts.hit(victim, attacker, kind, at, heavy)
