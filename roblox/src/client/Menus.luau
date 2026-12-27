@@ -20,7 +20,7 @@ Menus.NARROW, Menus.WIDE = 260, 400
 Menus.NAVY, Menus.CYAN, Menus.WHITE, Menus.GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
 Menus.BUTTON = Color3.fromRGB(48, 56, 92)
 -- What the buttons take up on touch, two to a line, from the top left. Touch.luau keeps the fire buttons out of it.
-Menus.TOUCH_AREA = Vector2.new(202, 78)
+Menus.TOUCH_AREA = Vector2.new(202, 102)
 
 local NAVY, CYAN, WHITE = Menus.NAVY, Menus.CYAN, Menus.WHITE
 local ROW, GAP = 38, 6
@@ -164,14 +164,15 @@ local function placeAll(height: number, lobby: boolean)
 	local touch = using == Enum.PreferredInput.Touch
 	local ids = sorted()
 	local w = if touch then 92 else 132
+	local h = if touch then 44 else 32 -- big enough for a thumb
 	local columns = if touch then 2 else 1
 	local lines = math.ceil(#ids / columns)
 	for i, id in ids do
 		local m, b = menus[id], openers[id]
 		local x, y = (i - 1) % columns, (i - 1) // columns
-		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (32 + GAP))
-		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (32 + GAP)) / 2 - 8)
-		b.Size = UDim2.fromOffset(w, 32)
+		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (h + GAP))
+		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (h + GAP)) / 2 - 8)
+		b.Size = UDim2.fromOffset(w, h)
 		b.TextSize = if touch then 13 else 14
 		b.Text = (if m.shown then m.shown() else m.title) .. (if using == Enum.PreferredInput.KeyboardAndMouse then `  [{m.key.Name}]` else "")
 		b.BackgroundColor3 = if id == current then CYAN else NAVY

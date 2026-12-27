@@ -78,6 +78,18 @@ local function placeAmmo()
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
 placeAmmo()
+-- On touch the THROW, SWAP and MELEE buttons reach up the right side, so the big text is smaller and starts under the bars.
+local function placeCenter()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	centerText.AnchorPoint = Vector2.new(0.5, if touch then 0 else 0.5)
+	centerText.Position = if touch then UDim2.new(0.5, 0, 0, 64) else UDim2.fromScale(0.5, 0.35)
+	centerText.Size = if touch then UDim2.fromOffset(250, 66) else UDim2.fromOffset(600, 80)
+	centerText.TextSize = if touch then 17 else 30
+	centerText.TextWrapped = touch
+	centerText.TextYAlignment = if touch then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeCenter)
+placeCenter()
 -- The swap prompt under the crosshair. It is a button, so it can be held down with a finger too.
 local prompt = Instance.new("TextButton")
 prompt.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -123,6 +135,15 @@ local list = Instance.new("UIListLayout")
 list.SortOrder = Enum.SortOrder.LayoutOrder
 list.HorizontalAlignment = Enum.HorizontalAlignment.Right
 list.Parent = feed
+-- On touch, only the last two lines, small, above the buttons.
+local function placeFeed()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	feed.Size = UDim2.fromOffset(420, if touch then 34 else 200)
+	feed.ClipsDescendants = touch
+	list.VerticalAlignment = if touch then Enum.VerticalAlignment.Bottom else Enum.VerticalAlignment.Top
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeFeed)
+placeFeed()
 
 -- Crosshair: a small ring with a dot, Shockline cyan.
 local cross = Instance.new("Frame")
@@ -238,7 +259,8 @@ local function inTeam(text: string, team: number?): string
 end
 
 function Hud.feed(killer: string, victim: string, how: string, killerTeam: number?, victimTeam: number?)
-	local l = label(feed, { Size = UDim2.fromOffset(420, 22), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true,
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local l = label(feed, { Size = UDim2.fromOffset(420, if touch then 17 else 22), TextSize = if touch then 13 else 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true,
 		Text = if killer ~= "" and killer ~= victim then `{inTeam(killer, killerTeam)}  [{how}]  {inTeam(victim, victimTeam)}` else `{inTeam(victim, victimTeam)} died` })
 	l.LayoutOrder = math.floor(os.clock() * 100)
 	Debris:AddItem(l, 6)

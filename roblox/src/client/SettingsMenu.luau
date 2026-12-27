@@ -10,7 +10,7 @@ local TouchEditor = require(script.Parent.TouchEditor)
 
 local SettingsMenu = {}
 
-local LABEL, STEP, VALUE = 150, 34, 50 -- widths in a slider's row: its name, the - and + buttons, the number
+local LABEL, VALUE = 150, 50 -- widths in a slider's row: its name, the number
 
 local function speed(v: number): string
 	return string.format("%.2f", v)
@@ -30,7 +30,9 @@ local drag: { input: InputObject, to: (x: number) -> () }? = nil
 
 local function slider(name: string)
 	local range, look = Rules.numbers[name], SLIDERS[name]
-	local row = Menus.row(34)
+	-- the - and + buttons are square, and big enough for a thumb on touch
+	local size = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then 44 else 34
+	local row = Menus.row(size)
 	local function text(x: UDim, width: number, align: Enum.TextXAlignment): TextLabel
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
@@ -50,8 +52,8 @@ local function slider(name: string)
 		local b = Menus.makeButton(`{name}_{if side < 0 then "less" else "more"}`, sign, false, function()
 			Settings.set(name, Settings.get(name) + side * (if name == "fov" then 5 else 0.1))
 		end)
-		b.Position = UDim2.new(if side < 0 then 0 else 1, if side < 0 then LABEL else -VALUE - STEP, 0, 0)
-		b.Size = UDim2.new(0, STEP, 1, 0)
+		b.Position = UDim2.new(if side < 0 then 0 else 1, if side < 0 then LABEL else -VALUE - size, 0, 0)
+		b.Size = UDim2.new(0, size, 1, 0)
 		b.Parent = row
 	end
 	-- the whole height of the row can be dragged, not just the thin bar
@@ -60,8 +62,8 @@ local function slider(name: string)
 	track.BackgroundTransparency = 1
 	track.Text = ""
 	track.Selectable = false
-	track.Position = UDim2.fromOffset(LABEL + STEP + 12, 0)
-	track.Size = UDim2.new(1, -LABEL - VALUE - 2 * STEP - 24, 1, 0)
+	track.Position = UDim2.fromOffset(LABEL + size + 12, 0)
+	track.Size = UDim2.new(1, -LABEL - VALUE - 2 * size - 24, 1, 0)
 	track.Parent = row
 	local bar = Instance.new("Frame")
 	bar.AnchorPoint = Vector2.new(0, 0.5)
@@ -107,10 +109,10 @@ local function slider(name: string)
 end
 
 local function draw(page: Menus.Page)
-	page.width = Menus.WIDE
 	table.clear(paints)
 	local using = UserInputService.PreferredInput
 	local touch = using == Enum.PreferredInput.Touch
+	page.width = if touch then 440 else Menus.WIDE
 	local mine = if touch then "touch" elseif using == Enum.PreferredInput.Gamepad then "stick" else "mouse"
 	Menus.heading("Settings")
 	slider(mine)

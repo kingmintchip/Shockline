@@ -21,6 +21,7 @@ function TouchEditor.open(done: () -> ())
 	screen.ResetOnSpawn = false
 	screen.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets -- the same area as the buttons themselves
 	screen.DisplayOrder = 7
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling -- or the card would cover its own buttons
 	screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = screen
 
@@ -43,7 +44,7 @@ function TouchEditor.open(done: () -> ())
 	local card = Instance.new("Frame")
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.36)
-	card.Size = UDim2.fromOffset(300, 124)
+	card.Size = UDim2.fromOffset(300, 148)
 	card.BackgroundColor3 = Menus.NAVY
 	card.BackgroundTransparency = 0.1
 	card.Active = true
@@ -95,8 +96,8 @@ function TouchEditor.open(done: () -> ())
 		{ "Done", close },
 	} :: { any } do
 		local button = Menus.makeButton(b[1], b[1], b[1] == "Done", b[2])
-		button.Position = UDim2.fromOffset(10 + (i - 1) % 2 * 143, 44 + (i - 1) // 2 * 38)
-		button.Size = UDim2.fromOffset(137, 32)
+		button.Position = UDim2.fromOffset(10 + (i - 1) % 2 * 143, 44 + (i - 1) // 2 * 50)
+		button.Size = UDim2.fromOffset(137, 44)
 		button.Parent = card
 	end
 

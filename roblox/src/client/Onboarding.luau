@@ -158,11 +158,11 @@ local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
 pad.Parent = card
 
--- Bottom middle; on touch the ammo is there, so the left edge, above the thumbstick.
+-- Bottom middle; on touch the ammo is there, so the left edge, under the menu buttons.
 local function place()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	card.AnchorPoint = if touch then Vector2.new(0, 0.5) else Vector2.new(0.5, 1)
-	card.Position = if touch then UDim2.new(0, 12, 0.36, 0) else UDim2.new(0.5, 0, 1, -64)
+	card.Position = if touch then UDim2.fromOffset(12, 150) else UDim2.new(0.5, 0, 1, -64)
 	card.Size = if touch then UDim2.fromOffset(210, 76) else UDim2.fromOffset(520, 48)
 	card.TextSize = if touch then 14 else 18
 end
