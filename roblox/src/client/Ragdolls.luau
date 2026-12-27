@@ -1,5 +1,7 @@
 -- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
--- in src/ragdoll.js. Power weapons sometimes blow it apart instead, and the Ion Cleaver melts it (T.Deaths).
+-- in src/ragdoll.js. Power weapons sometimes burst it instead, and the Ion Cleaver melts it (T.Deaths).
+-- Content rating: Roblox counts dismemberment as gore. So no limb or head ever comes off a body here, unlike in the browser
+-- game: a burst body vanishes into armor plates, sparks and confetti, and only helmets pop off. Keep it that way.
 -- It is only for show: every client drops its own copy of the body and hides the real one, so bodies cost the server
 -- nothing and never get in anyone's way (the "Ragdolls" collision group touches the map and nothing else).
 local CollectionService = game:GetService("CollectionService")
@@ -13,6 +15,7 @@ local GunPose = require(Shared.Characters.GunPose)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Party = require(Shared.Party)
 local Funhouse = require(script.Parent.Funhouse)
+local Impacts = require(script.Parent.Impacts)
 local Quality = require(script.Parent.Quality)
 local Round = require(script.Parent.Round)
 local S = T.S
@@ -23,6 +26,8 @@ local LIFE = 7 -- seconds a body stays
 local FADE = 0.6
 local MOST = 6 -- bodies at once, on a device that can take it
 local MELT_TIME = 1.4
+local PLATES = 12 -- thrown by a body that bursts
+local PLATE_COLOR = Color3.fromRGB(236, 228, 210) -- for a body without armor
 
 -- How each joint hangs once the body is limp: how far it swings and twists, in degrees. The torso, knees and ankles stay
 -- nearly stiff, as in the browser game, so bodies topple instead of folding up. No entry in `swing`: welded.
@@ -144,8 +149,8 @@ local function socket(part0: BasePart, part1: BasePart, at0: CFrame, at1: CFrame
 	b.Parent = part1
 end
 
--- Swaps the joints for loose ones, or for none at all if `apart`. Returns the colliders.
-local function loosen(body: Model, apart: boolean): { BasePart }
+-- Swaps the joints for loose ones. Returns the colliders.
+local function loosen(body: Model): { BasePart }
 	local colliders = {}
 	local lower = body:FindFirstChild("LowerTorso") :: BasePart?
 	if lower then
@@ -164,7 +169,7 @@ local function loosen(body: Model, apart: boolean): { BasePart }
 			continue
 		end
 		table.insert(colliders, addCollider(part))
-		if not j or not j.parent or apart then
+		if not j or not j.parent then
 			continue
 		end
 		if limb.swing then
@@ -192,16 +197,56 @@ end
 
 -- The velocity of each piece as the body starts to fall. A shot or a strike moves the upper body more than the feet, so it
 -- topples away from the killer. `push`: which way it is thrown, times how hard.
-local function throw(colliders: { BasePart }, vel: Vector3, push: Vector3, feet: number, apart: boolean, middle: Vector3)
+local function throw(colliders: { BasePart }, vel: Vector3, push: Vector3, feet: number)
 	for _, p in colliders do
-		local v = vel + push * (0.3 + math.clamp((p.CFrame.Position.Y - feet) / (1.6 * S), 0, 1))
-		if apart then
-			local out = p.CFrame.Position - middle
-			out = Vector3.new(out.X, math.max(out.Y, 0.1), out.Z).Unit
-			v += out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
-			p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
+		p.AssemblyLinearVelocity = vel + push * (0.3 + math.clamp((p.CFrame.Position.Y - feet) / (1.6 * S), 0, 1))
+	end
+end
+
+-- Leaves nothing of the body but its chest, unseen, for the camera to watch.
+local function vanish(body: Model)
+	for _, d in body:GetChildren() do
+		if d.Name == "UpperTorso" then
+			(d :: BasePart).Anchored = true
+			(d :: BasePart).Transparency = 1
+			d:ClearAllChildren()
+		else
+			d:Destroy()
 		end
-		p.AssemblyLinearVelocity = v
+	end
+end
+
+-- The colours of what the body wears, so its plates match the trim and any skin. Not the parts that glow.
+local function wornColors(body: Model): { Color3 }
+	local list = {}
+	for _, name in { "Armor", "Skin" } do
+		local folder = body:FindFirstChild(name)
+		for _, d in if folder then folder:GetChildren() else {} do
+			if d:IsA("BasePart") and d.Material ~= Enum.Material.Neon then
+				table.insert(list, d.Color)
+			end
+		end
+	end
+	return if #list > 0 then list else { PLATE_COLOR }
+end
+
+-- Plain flat plates, all alike, so that none looks like part of a body. They live and fade with `body`.
+local function throwPlates(body: Model, colors: { Color3 }, middle: Vector3, vel: Vector3, push: Vector3)
+	for _ = 1, math.max(4, math.floor(PLATES * Quality.level())) do
+		local out = Vector3.new(math.random() - 0.5, 0.1 + math.random() * 0.4, math.random() - 0.5).Unit
+		local p = Instance.new("Part")
+		p.Name = "Plate"
+		p.Size = Vector3.new(0.2 + 0.14 * math.random(), 0.05, 0.14 + 0.1 * math.random()) * S
+		p.CFrame = CFrame.new(middle + out * 0.3 * S) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+		p.Color = colors[math.random(#colors)]
+		p.Material = Enum.Material.SmoothPlastic
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CollisionGroup = "Ragdolls"
+		p.Parent = body
+		p.AssemblyLinearVelocity = vel + push * 0.6 + out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
+		p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
 	end
 end
 
@@ -265,31 +310,31 @@ function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: stri
 	body.PrimaryPart = body:FindFirstChild("LowerTorso") :: BasePart?
 	local away = if from then Vector3.new(middle.X - from.X, 0, middle.Z - from.Z) else Vector3.zero
 	away = if away.Magnitude > 0.01 then away.Unit else Vector3.zero
-	if Party.has("bighead") or Party.has("bobble") then
-		Funhouse.popHead(body, vel, away)
-	end
+	local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
 	local b: Body = { model = body, born = os.clock() }
 	if special == "confetti" then
 		Funhouse.burst(Vector3.new(middle.X, feet + 0.95 * S, middle.Z), vel, away)
-		for _, d in body:GetChildren() do
-			if d.Name == "UpperTorso" then -- all that is left, unseen, for the camera to watch
-				(d :: BasePart).Anchored = true
-				(d :: BasePart).Transparency = 1
-				d:ClearAllChildren()
-			else
-				d:Destroy()
-			end
-		end
+		vanish(body)
 		body.Parent = workspace
+	elseif special == "explode" then
+		local colors = wornColors(body)
+		local chest = Vector3.new(middle.X, feet + 0.95 * S, middle.Z)
+		vanish(body)
+		body.Parent = workspace
+		throwPlates(body, colors, chest, vel, push)
+		Funhouse.burst(chest, vel, away, T.Party.confetti.puff)
+		Impacts.burst(chest)
 	elseif special == "melt" then
 		b.melt = startMelt(body, feet, middle)
 		;(b.melt :: any).puddle.Parent = workspace
 		body.Parent = workspace
 	else
-		local colliders = loosen(body, special == "explode")
+		if Party.has("bighead") or Party.has("bobble") then -- only here, where a body is left to wear the head
+			Funhouse.popHelmet(body, vel, away)
+		end
+		local colliders = loosen(body)
 		body.Parent = workspace
-		local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
-		throw(colliders, vel, push, feet, special == "explode", middle)
+		throw(colliders, vel, push, feet)
 	end
 	table.insert(bodies, b)
 	while #bodies > math.max(1, MOST * Quality.level()) do
