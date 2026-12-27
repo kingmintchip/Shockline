@@ -2126,6 +2126,11 @@ function Pads.list(root: Instance): { Pad }
 	return pads
 end
 
+-- How fast a pad throws you up. One with a Rise throws 1.2 m higher than the platform it serves.
+function Pads.speed(pad: Pad): number
+	return if pad.rise then math.sqrt(2 * T.gravity * (pad.rise + 1.2 * S)) elseif pad.lift then T.padUp * 12.2 / 11.2 else T.padUp
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.
@@ -2150,11 +2155,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 				end
 			end
 			if here and here ~= last then
-				-- a pad with a Rise throws 1.2 m higher than the platform it serves
-				local up = if here.rise then math.sqrt(2 * T.gravity * (here.rise + 1.2 * S))
-					elseif here.lift then T.padUp * 12.2 / 11.2
-					else T.padUp
-				hrp.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift else nil
@@ -2242,8 +2243,7 @@ return Pads
           <string name="Name">PickupPads</string>
           <string name="Source"><![CDATA[-- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
 -- Each entry is {x, z, what}, in metres, and takes over the nearest pad. A list of guns takes turns, one per respawn.
--- Guns that aren't in Tuning.Weapons yet (Arc, Chill Ray, Marksman, Saucer, Swarm Pod) are left out, and a pad with
--- nothing left stays empty; add the gun to Tuning and it appears here.
+-- Guns that aren't in Tuning.Weapons yet (the Swarm Pod) are left out; add the gun to Tuning and it appears here.
 local T = require(script.Parent.Tuning)
 local S = T.S
 
@@ -2351,7 +2351,7 @@ return PickupPads
       <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Projectiles</string>
-          <string name="Source"><![CDATA[-- How Comets, Bounce Orbs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
+          <string name="Source"><![CDATA[-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
 -- decides what it hits; every client flies its own copy of the same path to draw it, so nothing is sent while it is in
 -- the air. Both take the same fixed steps, so both see the same bounces.
 local T = require(script.Parent.Tuning)
@@ -2724,6 +2724,9 @@ T.Assist = {
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
 --   bleed: damage left over when a shield breaks goes on to health
+--   shieldMult, healthMult: how much harder or softer it is on each
+--   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
+--   chill: how much of the way to frozen each hit takes someone (see T.Chill)
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
@@ -2773,11 +2776,51 @@ T.Weapons = {
 		tracer = Color3.fromRGB(255, 122, 42),
 		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
+
+	-- The field weapons: on side pads, back sooner than the big ones.
+	-- Close range. Spins up the longer you hold it and strips shields faster than anything, but is soft on health.
+	arc = {
+		id = "arc", name = "Arc Repeater", mode = "auto", burst = 1, burstGap = 0,
+		cooldown = 0.085, spinCooldown = 0.06, spinUp = 1.5, spinDown = 2,
+		damage = 4.2, shieldMult = 1.6, healthMult = 0.9, spread = 0.035, mag = 50, reserve = 150,
+		reload = 1.8, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(127, 246, 255),
+		kick = 0.25, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
+	},
+	-- Long range. One careful shot at a time, for people who hit heads.
+	marksman = {
+		id = "marksman", name = "Coil Marksman", mode = "semi", burst = 1, burstGap = 0,
+		cooldown = 0.42, damage = 16, headMult = 3.3, spread = 0.002, mag = 10, reserve = 30,
+		reload = 2.0, zoom = 3, range = 200 * S, tracer = Color3.fromRGB(255, 168, 96),
+		kick = 3.2, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
+	},
+	-- Round corners. Discs fly flat, bounce off two walls and can come back at you; two hits kill.
+	saucer = {
+		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
+		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
+		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
+		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, respawn = 40,
+	},
+	-- Close range. A beam that slows whoever it is on, so they can't get away.
+	chill = {
+		id = "chill", name = "Chill Ray", mode = "auto", burst = 1, burstGap = 0, chill = 0.14,
+		cooldown = 0.1, damage = 4, spread = 0.012, mag = 60, reserve = 120,
+		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
+		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
+	},
 }
 T.Loadout = { "carbine", "pistol" }
 
+-- The Chill Ray's frost, 0 to 1 (chillHit and moveStep in game.js).
+T.Chill = {
+	slow = 0.55, -- how much of your speed is gone at 1
+	hold = 0.35, -- seconds after the last hit before it thaws
+	thaw = 0.9, -- a second
+}
+
 -- Everything that flies (shared/Projectiles.luau). bounce: speed kept off a wall; grip: speed kept along a floor it lands
 -- on; bounces: how many before it bursts (nil: any number). near: bursts this close to a foe, once `arm` seconds old.
+-- direct: no blast; it hurts the first body it touches by `damage`, and its owner too once it has bounced. reach is how
+-- far from its middle it touches a body.
 -- Blasts fall off with distance: damage * (floor + (1 - floor) * closeness). push and up are m/s in studs.
 T.Projectiles = {
 	comet = {
@@ -2790,6 +2833,11 @@ T.Projectiles = {
 		near = 2.6 * S, arm = 0.25, inherit = 0.3,
 		radius = 4 * S, damage = 150, floor = 0.35, push = 8 * S, up = 3 * S, selfMult = 1,
 		color = Color3.fromRGB(63, 246, 255), start = 0.7 * S,
+	},
+	disc = {
+		name = "Saucer Launcher", speed = 34 * S, gravity = 0, life = 2, size = 0.15 * S, bounce = 1, grip = 1, bounces = 2, inherit = 0,
+		direct = true, reach = 0.3 * S, damage = 58, push = 2.5 * S, selfMult = 0.5, -- your own disc coming back hurts half as much
+		color = Color3.fromRGB(255, 160, 64), start = 0.6 * S,
 	},
 	frag = {
 		name = "Frag", speed = 17 * S, lift = 3 * S, gravity = 15 * S, life = 2.2, size = 0.11 * S, bounce = 0.42, grip = 0.7,
@@ -2819,11 +2867,51 @@ T.Grenades = {
 T.Deaths = {
 	kick = {
 		["Ion Cleaver"] = 5 * S, ["Comet Launcher"] = 6 * S, ["Scatter Cannon"] = 5 * S, ["Longshot Rail"] = 4.5 * S,
+		["Saucer Launcher"] = 2.5 * S, ["Coil Marksman"] = 2.5 * S,
 		["Bounce Orb"] = 5 * S, ["Frag"] = 5 * S, ["Melee"] = 4 * S, ["Melee (from behind)"] = 4 * S,
 	},
 	otherKick = 1.6 * S,
 	explode = { ["Comet Launcher"] = 0.75, ["Bounce Orb"] = 0.5, ["Scatter Cannon"] = 0.4, ["Longshot Rail"] = 0.35 },
 	melt = { ["Ion Cleaver"] = 1 },
+}
+
+-- Cheat checks (server Guard, Rewind and Suspicion). Too tight and players on bad connections get sent back or lose hits;
+-- too loose and cheats get through. Lengths in studs, times in seconds.
+T.FairPlay = {
+	-- movement
+	speedSlack = 1.15, -- how much faster than walking is still fine
+	speedRoom = 2 * S, -- how far ahead of that anyone may get
+	stallTime = 0.75, -- after a stalled connection, this much walking may arrive at once
+	hangTime = 1.5, -- someone who hangs in the air without moving is taken for a stalled connection for this long
+	heightRoom = 1.4 * S,
+	wallStall = 0.2, -- after a stall this long, a step through a corner is not held against them
+	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
+	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
+	padSlack = 1 * S,
+	footRadius = 0.9, footSlack = 1.5,
+	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
+	-- shots
+	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.
+	fireAhead = 1.6, -- shots that come faster than the gun fires are a strike once they add up to this much time
+	swapTime = 0.25, -- between shots from two guns (client Weapons.swap)
+	rewind = 1, -- a hit counts on anywhere the victim was in this time
+	sampleEvery = 1 / 30,
+	bodySlack = 2.5, -- how far off the hitbox a hit may be
+	headSlack = 1, -- further off than this, a headshot counts as a body shot
+	lineSlack = 0.5, -- how far a hit may be from the line of the shot
+	eyeSlack = 6, eyeLead = 0.1, -- how far the shot may start from the head, plus this many seconds of movement
+	facing = 0.87, -- 30 degrees: how far the body may point away from a shot that hit
+	aimShots = 60, aimHits = 0.95, aimHeads = 0.75, aimRange = 8 * S, -- out of this many shots, more than this is not human
+	-- strikes
+	weights = {
+		speed = 3, height = 3, wall = 3, blink = 0.5, -- movement
+		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, aim = 5, -- shots
+		flood = 2,
+	},
+	strikeGap = 0.25, -- strikes of one kind closer together than this count once
+	fade = 0.1, -- how much score goes away each second
+	reportAt = 10, kickAt = 30, scoreMax = 40,
+	messageRate = 60, messageBurst = 150, -- messages a player may send, each second and at once
 }
 
 T.Teams = {
@@ -2867,7 +2955,7 @@ return T
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
 -- Metres in each gun's own space: grip at the origin, -Z out of the barrel, +X right, +Y up.
 -- layout: how far to the side the gun sits in shockline_guns.glb. view: the grip's place from the eye in first person.
--- turn: how it is held in first person, degrees of pitch, yaw and roll. frag, pulse and comet are thrown or fired.
+-- turn: how it is held in first person, degrees of pitch, yaw and roll. frag, pulse, comet and disc are thrown or fired.
 -- pieces: centre of each imported mesh. points: Muzzle, Sight, SupportHand, MagWell, EjectPort.
 return {
 	guns = {
@@ -2892,7 +2980,7 @@ return {
 				{ name = "carbine__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.0564, -0.3989} },
 				{ name = "carbine__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0546, -0.1125, -0.3083} },
 				{ name = "carbine__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.0674, 0.097} },
-				{ name = "carbine__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.2019, 0.3488} },
+				{ name = "carbine__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.106, -0.2749, 0.5053} },
 				{ name = "carbine__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0602, 0.0118} },
 				{ name = "carbine__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.0874, 0.14} },
 				{ name = "carbine__Mag__GunDark", piece = "Mag", mat = "GunDark", center = {0.0, -0.1094, -0.176} },
@@ -2920,7 +3008,7 @@ return {
 				{ name = "pistol__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0053, -0.0665, 0.0223} },
 				{ name = "pistol__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0838, -0.0911, 0.1429} },
 				{ name = "pistol__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.038, 0.0846} },
-				{ name = "pistol__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.1804, 0.3397} },
+				{ name = "pistol__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.106, -0.2535, 0.4962} },
 				{ name = "pistol__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0467, 0.006} },
 				{ name = "pistol__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.058, 0.1275} },
 				{ name = "pistol__RingMag__GunDark", piece = "RingMag", mat = "GunDark", center = {0.0, -0.03, -0.12} },
@@ -2954,7 +3042,7 @@ return {
 				{ name = "rail__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.003, 0.0348, -0.3604} },
 				{ name = "rail__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0736, -0.0722, -0.265} },
 				{ name = "rail__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.0674, 0.147} },
-				{ name = "rail__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0781, -0.2048, 0.3995} },
+				{ name = "rail__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.106, -0.2779, 0.5561} },
 				{ name = "rail__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.066, 0.0632} },
 				{ name = "rail__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.0874, 0.19} },
 			},
@@ -2979,7 +3067,7 @@ return {
 				{ name = "scatter__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.003, -0.0553, -0.2904} },
 				{ name = "scatter__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0936, -0.1472, -0.195} },
 				{ name = "scatter__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0242, -0.0574, 0.147} },
-				{ name = "scatter__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0806, -0.1987, 0.4005} },
+				{ name = "scatter__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.1085, -0.2717, 0.5571} },
 				{ name = "scatter__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0637, 0.0652} },
 				{ name = "scatter__HandR__Team", piece = "HandR", mat = "Team", center = {0.0318, -0.0774, 0.19} },
 				{ name = "scatter__Pump__GunCeramicShade", piece = "Pump", mat = "GunCeramicShade", center = {0.0, -0.05, -0.28} },
@@ -3008,7 +3096,7 @@ return {
 				{ name = "rocket__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.0314, -0.3589} },
 				{ name = "rocket__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0606, -0.0886, -0.2609} },
 				{ name = "rocket__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0242, -0.0274, 0.077} },
-				{ name = "rocket__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0806, -0.1687, 0.3305} },
+				{ name = "rocket__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.1085, -0.2417, 0.4871} },
 				{ name = "rocket__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0337, -0.0048} },
 				{ name = "rocket__HandR__Team", piece = "HandR", mat = "Team", center = {0.0318, -0.0474, 0.12} },
 				{ name = "rocket__Round__GunCeramic", piece = "Round", mat = "GunCeramic", center = {0.0, 0.12, -0.65} },
@@ -3037,7 +3125,7 @@ return {
 				{ name = "orb__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.1014, -0.2689} },
 				{ name = "orb__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0606, -0.1586, -0.1709} },
 				{ name = "orb__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0242, -0.0974, 0.077} },
-				{ name = "orb__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.0806, -0.2362, 0.3299} },
+				{ name = "orb__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.1085, -0.3093, 0.4865} },
 				{ name = "orb__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0989, -0.006} },
 				{ name = "orb__HandR__Team", piece = "HandR", mat = "Team", center = {0.0318, -0.1174, 0.12} },
 			},
@@ -3063,6 +3151,124 @@ return {
 				{ name = "blade__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.036, -0.3229, 0.4277} },
 				{ name = "blade__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, 0.003, 0.0166} },
 				{ name = "blade__HandR__Team", piece = "HandR", mat = "Team", center = {0.036, -0.0384, 0.1375} },
+			},
+		},
+		arc = {
+			layout = 6.0,
+			view = {0.22, -0.22, -0.48},
+			points = {
+				MagWell = {0.0, -0.08, -0.12},
+				Muzzle = {0.0, 0.04, -0.46},
+				Sight = {0.0, 0.14, -0.05},
+				SupportHand = {0.0, -0.06, 0.05},
+			},
+			pieces = {
+				{ name = "arc__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.04, -0.05} },
+				{ name = "arc__Body__GunCeramicShade", piece = "Body", mat = "GunCeramicShade", center = {0.0, 0.03, 0.17} },
+				{ name = "arc__Body__GunChrome", piece = "Body", mat = "GunChrome", center = {0.0, 0.04, -0.433} },
+				{ name = "arc__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, 0.0074, -0.1836} },
+				{ name = "arc__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.075, -0.02} },
+				{ name = "arc__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.04, -0.456} },
+				{ name = "arc__Cell__GunDark", piece = "Cell", mat = "GunDark", center = {0.0, -0.08, -0.12} },
+				{ name = "arc__Cell__GunScreen", piece = "Cell", mat = "GunScreen", center = {0.0, -0.06, -0.147} },
+				{ name = "arc__Coils__GunScreen", piece = "Coils", mat = "GunScreen", center = {0.0, 0.04, -0.326} },
+				{ name = "arc__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0719, -0.0474, -0.1518} },
+				{ name = "arc__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.2628, -0.3715, 0.1419} },
+				{ name = "arc__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.003, 0.0348, -0.2154} },
+				{ name = "arc__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0921, -0.0772, -0.12} },
+				{ name = "arc__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.058, 0.1246} },
+				{ name = "arc__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.106, -0.2696, 0.5352} },
+				{ name = "arc__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0589, 0.044} },
+				{ name = "arc__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.078, 0.1675} },
+			},
+		},
+		marksman = {
+			layout = 6.7,
+			view = {0.22, -0.24, -0.5},
+			points = {
+				MagWell = {0.0, -0.06, -0.12},
+				Muzzle = {0.0, 0.05, -0.77},
+				Scope = {0.0, 0.14, -0.06},
+				Sight = {0.0, 0.14, 0.02},
+				SupportHand = {0.0, -0.01, -0.25},
+			},
+			pieces = {
+				{ name = "marksman__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.04, -0.06} },
+				{ name = "marksman__Body__GunChrome", piece = "Body", mat = "GunChrome", center = {0.0, 0.05, -0.48} },
+				{ name = "marksman__Body__GunCopper", piece = "Body", mat = "GunCopper", center = {0.0, 0.05, -0.43} },
+				{ name = "marksman__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, 0.0242, -0.225} },
+				{ name = "marksman__Body__GunLens", piece = "Body", mat = "GunLens", center = {0.0, 0.14, -0.072} },
+				{ name = "marksman__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.024, 0.09} },
+				{ name = "marksman__Body__GunOrangeGlow", piece = "Body", mat = "GunOrangeGlow", center = {0.0, 0.05, -0.43} },
+				{ name = "marksman__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, 0.14, -0.13} },
+				{ name = "marksman__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0634, -0.0474, -0.1568} },
+				{ name = "marksman__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.2586, -0.3715, 0.1369} },
+				{ name = "marksman__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.003, 0.0348, -0.2204} },
+				{ name = "marksman__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0836, -0.0772, -0.125} },
+				{ name = "marksman__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0217, -0.0574, 0.107} },
+				{ name = "marksman__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.106, -0.2708, 0.5168} },
+				{ name = "marksman__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0618, 0.0247} },
+				{ name = "marksman__HandR__Team", piece = "HandR", mat = "Team", center = {0.0293, -0.0774, 0.15} },
+				{ name = "marksman__Mag__GunDark", piece = "Mag", mat = "GunDark", center = {0.0, -0.06, -0.12} },
+				{ name = "marksman__Mag__GunScreen", piece = "Mag", mat = "GunScreen", center = {0.0, -0.07, -0.12} },
+			},
+		},
+		saucer = {
+			layout = 7.4,
+			view = {0.27, -0.32, -0.54},
+			points = {
+				MagWell = {0.0, 0.11, -0.1},
+				Muzzle = {0.0, 0.05, -0.43},
+				Sight = {0.0, 0.25, -0.1},
+				SupportHand = {0.0, -0.04, -0.25},
+			},
+			pieces = {
+				{ name = "saucer__Body__GunBore", piece = "Body", mat = "GunBore", center = {0.0, 0.05, -0.425} },
+				{ name = "saucer__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.04, -0.1} },
+				{ name = "saucer__Body__GunCeramicShade", piece = "Body", mat = "GunCeramicShade", center = {0.0, 0.03, 0.2} },
+				{ name = "saucer__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, -0.0321, -0.1618} },
+				{ name = "saucer__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.053, -0.1925} },
+				{ name = "saucer__Drum__GunCeramic", piece = "Drum", mat = "GunCeramic", center = {0.0, 0.175, -0.1} },
+				{ name = "saucer__Drum__GunDark", piece = "Drum", mat = "GunDark", center = {0.0, 0.1722, -0.1} },
+				{ name = "saucer__Drum__GunGlass", piece = "Drum", mat = "GunGlass", center = {0.0, 0.175, -0.1} },
+				{ name = "saucer__Drum__GunOrange", piece = "Drum", mat = "GunOrange", center = {0.0, 0.175, -0.1} },
+				{ name = "saucer__Drum__GunScreen", piece = "Drum", mat = "GunScreen", center = {0.0, 0.245, -0.1} },
+				{ name = "saucer__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0404, -0.0788, -0.1826} },
+				{ name = "saucer__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.2634, -0.3684, 0.1205} },
+				{ name = "saucer__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0052, -0.0514, -0.2489} },
+				{ name = "saucer__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0606, -0.1086, -0.1509} },
+				{ name = "saucer__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0242, -0.0674, 0.137} },
+				{ name = "saucer__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.1085, -0.2793, 0.5465} },
+				{ name = "saucer__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0689, 0.054} },
+				{ name = "saucer__HandR__Team", piece = "HandR", mat = "Team", center = {0.0318, -0.0874, 0.18} },
+			},
+		},
+		chill = {
+			layout = 8.1,
+			view = {0.23, -0.27, -0.55},
+			points = {
+				MagWell = {0.0, 0.12, 0.02},
+				Muzzle = {0.0, 0.05, -0.36},
+				Sight = {0.0, 0.19, 0.0},
+				SupportHand = {0.0, -0.06, 0.08},
+			},
+			pieces = {
+				{ name = "chill__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.05, -0.0649} },
+				{ name = "chill__Body__GunChrome", piece = "Body", mat = "GunChrome", center = {0.0, 0.05, -0.2095} },
+				{ name = "chill__Body__GunDark", piece = "Body", mat = "GunDark", center = {0.0, -0.0295, 0.02} },
+				{ name = "chill__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, -0.06, 0.08} },
+				{ name = "chill__Body__IceGlow", piece = "Body", mat = "IceGlow", center = {0.0315, 0.05, -0.136} },
+				{ name = "chill__Cell__GunDark", piece = "Cell", mat = "GunDark", center = {0.0, 0.15, 0.02} },
+				{ name = "chill__Cell__GunGlass", piece = "Cell", mat = "GunGlass", center = {0.0, 0.15, 0.02} },
+				{ name = "chill__Cell__IceGlow", piece = "Cell", mat = "IceGlow", center = {0.0, 0.15, 0.02} },
+				{ name = "chill__HandL__Rib", piece = "HandL", mat = "Rib", center = {-0.0642, -0.0811, 0.1815} },
+				{ name = "chill__HandL__Shell", piece = "HandL", mat = "Shell", center = {-0.3079, -0.3428, 0.5011} },
+				{ name = "chill__HandL__Suit", piece = "HandL", mat = "Suit", center = {-0.0053, -0.0861, 0.0942} },
+				{ name = "chill__HandL__Team", piece = "HandL", mat = "Team", center = {-0.0863, -0.1061, 0.216} },
+				{ name = "chill__HandR__Rib", piece = "HandR", mat = "Rib", center = {0.0242, -0.0544, 0.1564} },
+				{ name = "chill__HandR__Shell", piece = "HandR", mat = "Shell", center = {0.1085, -0.2647, 0.5649} },
+				{ name = "chill__HandR__Suit", piece = "HandR", mat = "Suit", center = {0.0052, -0.0541, 0.0725} },
+				{ name = "chill__HandR__Team", piece = "HandR", mat = "Team", center = {0.0318, -0.0745, 0.1993} },
 			},
 		},
 		frag = {
@@ -3100,6 +3306,18 @@ return {
 				{ name = "comet__Body__RocketFlame", piece = "Body", mat = "RocketFlame", center = {0.0, 0.0, 0.132} },
 			},
 		},
+		disc = {
+			layout = 8.8,
+			view = {0.0, 0.0, 0.0},
+			points = {
+			},
+			pieces = {
+				{ name = "disc__Body__GunCeramic", piece = "Body", mat = "GunCeramic", center = {0.0, 0.0, 0.0} },
+				{ name = "disc__Body__GunOrange", piece = "Body", mat = "GunOrange", center = {0.0, 0.0, 0.0} },
+				{ name = "disc__Body__GunGlass", piece = "Body", mat = "GunGlass", center = {0.0, 0.015, 0.0} },
+				{ name = "disc__Body__GunScreen", piece = "Body", mat = "GunScreen", center = {0.0, -0.01, 0.0} },
+			},
+		},
 	},
 	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: see-through.
 	paints = {
@@ -3121,6 +3339,8 @@ return {
 		GunGlass = { color = {159, 232, 255}, neon = false, metal = false, alpha = 0.35 },
 		BladeEdge = { color = {255, 106, 26}, neon = true, metal = false },
 		BladeCore = { color = {255, 196, 138}, neon = true, metal = false },
+		GunCopper = { color = {200, 122, 58}, neon = false, metal = true },
+		IceGlow = { color = {159, 232, 255}, neon = true, metal = false },
 		RocketFlame = { color = {63, 246, 255}, neon = true, metal = false },
 	},
 	team = "Team", -- the material that takes the player's colour
@@ -3360,6 +3580,30 @@ return Guns
         </Item>
         <Item class="ModuleScript" referent="24">
           <Properties>
+            <string name="Name">Spin</string>
+            <string name="Source"><![CDATA[-- Guns that fire faster the longer you hold the trigger (the Arc Repeater). Spin runs from 0 to 1. Your client and the
+-- server each keep count, so both agree on how soon the next shot may come.
+local Spin = {}
+
+-- Spin after `dt` more seconds, with the trigger held or not.
+function Spin.after(def: any, spin: number, dt: number, held: boolean): number
+	if not def.spinCooldown then
+		return 0
+	end
+	return math.clamp(if held then spin + dt / def.spinUp else spin - dt * def.spinDown, 0, 1)
+end
+
+-- Seconds between shots at this spin.
+function Spin.cooldown(def: any, spin: number): number
+	return if def.spinCooldown then def.cooldown + (def.spinCooldown - def.cooldown) * spin else def.cooldown
+end
+
+return Spin
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="25">
+          <Properties>
             <string name="Name">Spread</string>
             <string name="Source"><![CDATA[-- Random spread, for players (client) and bots (server).
 local Spread = {}
@@ -3378,15 +3622,15 @@ return Spread
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="25">
+  <Item class="ServerScriptService" referent="26">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="26">
+    <Item class="Folder" referent="27">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -3687,8 +3931,8 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 	elseif def.projectile == "orb" then
 		aim = (aim + Vector3.new(0, math.clamp(dist / S * 0.008, 0.02, 0.2), 0)).Unit
 	end
-	if ctx.fire(u, eye, aim, D.spread) and def.power then
-		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- the big guns get a human pause between shots
+	if ctx.fire(u, eye, aim, D.spread) and (def.power or def.mode == "semi" or def.kind == "projectile") then
+		m.nextShot = now + def.cooldown + rand(0, D.semiDelay) -- a human pause between single shots
 	end
 end
 
@@ -3890,6 +4134,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 		aim = Vector3.new(m.freezePos.X + m.freezeVel.X * k, m.freezePos.Y, m.freezePos.Z + m.freezeVel.Z * k)
 	else
 		local lead = D.lead * D.perceive
+		local gun = ctx.held(u)
+		if gun.projectile == "disc" then -- slow enough that people aim ahead of them, more or less
+			lead += D.lead * (p - eye).Magnitude / T.Projectiles.disc.speed
+		end
 		aim = Vector3.new(p.X + v.X * lead, p.Y, p.Z + v.Z * lead)
 	end
 	local tst = ctx.state[t]
@@ -3953,7 +4201,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	moveToward(hum, root, move)
 
 	-- shooting: start once the aim is close, not perfect, so the opening shots often miss
-	if err < D.fireCone and dist < math.min(80 * S, def.botRange[2] * 1.4) and now >= m.pauseUntil then
+	if err < D.fireCone and dist < math.min(80 * S, def.botRange[2] * 1.4, def.range) and now >= m.pauseUntil then
 		local targetFeet = Vector3.new(p.X, p.Y - feet, p.Z)
 		if dist > 10 * S and not def.power then -- tap-fire at range instead of holding the trigger
 			if m.burstUntil == 0 then
@@ -4045,7 +4293,7 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Career</string>
           <string name="Source"><![CDATA[-- What a match adds to a player's saved stats: matches, wins, kills and deaths.
@@ -4101,7 +4349,7 @@ return Career
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Cleaver</string>
           <string name="Source"><![CDATA[-- The Ion Cleaver: a slash cocks the blade, then cuts. In reach, the cut lands then; at someone further off that you
@@ -4114,9 +4362,11 @@ local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local lock = require(Shared.BladeLock)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local Weapons = require(script.Parent.Weapons)
 local World = require(script.Parent.World)
@@ -4179,6 +4429,10 @@ local function onSlash(p: Player, char: Instance?)
 		return
 	end
 	local target = if typeof(char) == "Instance" then Units.byChar[char] else nil
+	Guard.lunge(p, target, DEF)
+	if Guard.held(p) then
+		return
+	end
 	local to = target and state[target] and state[target].alive and Units.isFoe(p, target) and rootOf(target)
 	if to then
 		local off = to.CFrame.Position - root.CFrame.Position
@@ -4234,14 +4488,14 @@ function Cleaver.step(now: number)
 end
 
 function Cleaver.start()
-	Remotes.Slash.OnServerEvent:Connect(onSlash)
+	Suspicion.listen(Remotes.Slash, onSlash)
 end
 
 return Cleaver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -4322,6 +4576,8 @@ export type Hit = {
 	at: Vector3?, -- where it landed, for the sparks; the chest if left out
 	from: Vector3?, -- where a blast went off, for the way the body falls
 	heavy: boolean?, -- a melee strike: a bigger show
+	shieldMult: number?, -- harder or softer on shields than on health
+	healthMult: number?,
 }
 
 -- Shields soak damage first; an unshielded head hit from a precision weapon multiplies it (the "finisher").
@@ -4337,7 +4593,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	if rules.kill then
 		st.shield, left = 0, 999
 	elseif wasShielded then
-		local mult = if head and headMult then T.headShieldMult else 1
+		local mult = (rules.shieldMult or 1) * (if head and headMult then T.headShieldMult else 1)
 		local over = amount * mult - st.shield
 		st.shield = math.max(0, -over)
 		left = if over > 0 and rules.bleed then over / mult else 0
@@ -4345,7 +4601,7 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 		left = amount * headMult
 	end
 	if not rules.shieldOnly then
-		st.health -= left
+		st.health -= left * (rules.healthMult or 1)
 	end
 	st.lastHit = os.clock()
 	st.lastAttacker = attacker
@@ -4366,9 +4622,23 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	end
 end
 
--- Every frame: shields recharge once a unit has gone a while without being hit.
+-- The Chill Ray has caught someone: `amount` more frost, up to 1.
+function Combat.chill(victim, attacker, amount: number)
+	local st = state[victim]
+	if Match.over or not st or not st.alive or not Units.isFoe(attacker, victim) then
+		return
+	end
+	st.chill, st.chillAt = math.min(1, st.chill + amount), os.clock()
+	Units.showChill(victim)
+end
+
+-- Every frame: shields recharge once a unit has gone a while without being hit, and frost thaws.
 function Combat.step(now: number, dt: number)
 	for u, st in state do
+		if st.alive and st.chill > 0 and now - st.chillAt > T.Chill.hold then
+			st.chill = math.max(0, st.chill - T.Chill.thaw * dt)
+			Units.showChill(u)
+		end
 		if st.alive and st.shield < T.maxShield and now - st.lastHit > T.shieldDelay then
 			st.shield = math.min(T.maxShield, st.shield + T.shieldRate * dt)
 			Units.setVitals(u)
@@ -4393,7 +4663,7 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
@@ -4406,6 +4676,9 @@ return Combat
 --   Private: true to try a private server in Studio, with the first player as its owner. Ignored outside Studio.
 --   BotDifficulty: easy, normal or hard
 --   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
+--   CheatChecks: on (the default) sends players who move impossibly back and logs it; log only logs movement; off for
+--     neither. Shots that break the rules never count, whatever this says.
+--   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
 local RunService = game:GetService("RunService")
 
 local main = script.Parent:WaitForChild("Main")
@@ -4420,11 +4693,13 @@ return {
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,
+	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
+	cheatKicks = main:GetAttribute("CheatKicks") == true,
 }
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -4434,6 +4709,7 @@ local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 
 local Friends = {}
@@ -4526,7 +4802,7 @@ local function join(p: Player, userId: any)
 end
 
 function Friends.start()
-	Remotes.JoinFriend.OnServerEvent:Connect(join)
+	Suspicion.listen(Remotes.JoinFriend, join)
 	TeleportService.TeleportInitFailed:Connect(function(p: Player, why: Enum.TeleportResult)
 		Units.hud(p, "center", if why == Enum.TeleportResult.GameFull then "Your friend's match is full." else "Couldn't join your friend. Try again.", 4)
 	end)
@@ -4539,7 +4815,305 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="34">
+        <Properties>
+          <string name="Name">Guard</string>
+          <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
+-- or walk through walls. Every frame this compares where a player is with where they could have got to:
+--   speed   ground covered, against walking speed. Going over fills a bucket that drains again, so a hiccup is forgiven.
+--   height  against the highest a jump, pad or blast could have taken them since they last stood on something
+--   wall    a step that crossed the map's collision
+-- Someone who fails goes back to where they last stood, and can't hit anyone or pick anything up for a moment.
+-- The game tells it about honest fast moves: Guard.push (blasts and melee shoves) and Guard.lunge. Jump pads and speed
+-- lanes it finds on the map. Anything new that moves players fast must tell it too.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Pads = require(Shared.Pads)
+local Flight = require(Shared.Projectiles)
+local Config = require(script.Parent.Config)
+local Match = require(script.Parent.Match)
+local Suspicion = require(script.Parent.Suspicion)
+local Units = require(script.Parent.Units)
+local World = require(script.Parent.World)
+local F = T.FairPlay
+local S = T.S
+
+local Guard = {}
+
+type Track = {
+	char: Model,
+	pos: Vector3, -- last seen
+	safe: Vector3, -- where they last stood with nothing wrong
+	settle: number, -- until then they are only just placed, and are not checked
+	sentBack: boolean, -- placed by us, after a failed check
+	over: number, -- the bucket: studs covered beyond what walking allows
+	spare: number, -- studs they may cover on top: a lunge, or catching up after their connection stalled
+	spareUntil: number,
+	still: number, -- how long no movement has arrived
+	push: Vector3, -- blasts that may still be carrying them: sideways speed in X, upward in Y
+	pushAt: number,
+	laneUntil: number,
+	frost: number, -- how much of the Chill Ray's slowing they should be showing by now, 0 to 1
+	top: number, -- the highest their HumanoidRootPart can be, and how fast that is still rising
+	rise: number,
+}
+local tracks: { [Player]: Track } = {}
+
+local mapParams: RaycastParams
+local pads: { Pads.Pad } = {}
+local lanes: { BasePart } = {}
+World.onLoad(function()
+	mapParams = Flight.mapParams(World.root)
+	pads = Pads.list(World.root)
+	local folder = World.root:FindFirstChild("Lanes")
+	lanes = {}
+	for _, d in if folder then folder:GetChildren() else {} do
+		if d.Name == "Lane" then
+			table.insert(lanes, d)
+		end
+	end
+	table.clear(tracks)
+end)
+
+local function rootOf(u): BasePart?
+	local c = u.Character
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Standing on the map, or on someone's head. The server can't read Humanoid.FloorMaterial for players.
+local function grounded(p: Player, pos: Vector3, height: number): boolean
+	local r = F.footRadius
+	if workspace:Spherecast(pos, r, Vector3.new(0, r - height - F.footSlack, 0), mapParams) then
+		return true
+	end
+	for u, st in Units.state do
+		local other = u ~= p and st.alive and rootOf(u)
+		if other then
+			local off = pos - other.CFrame.Position
+			if flat(off).Magnitude < 1 * S and off.Y > 1 * S and off.Y < 2.4 * S then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- The fastest upward speed the pads within `reach` of `feet` give, or 0.
+local function padRise(feet: Vector3, reach: number): number
+	local best = 0
+	for _, pad in pads do
+		local off = feet - pad.pos
+		if flat(off).Magnitude < T.padRadius + reach and math.abs(off.Y) < reach then
+			best = math.max(best, Pads.speed(pad))
+		end
+	end
+	return best
+end
+
+local function onLane(feet: Vector3): boolean
+	for _, lane in lanes do
+		local off = lane.CFrame:PointToObjectSpace(feet)
+		local half = lane.Size / 2
+		if math.abs(off.X) < half.X + 1 * S and math.abs(off.Z) < half.Z + 1 * S and math.abs(off.Y) < 2 * S then
+			return true
+		end
+	end
+	return false
+end
+
+-- Starts afresh from `pos`: a new life, or put back by us.
+local function place(t: Track, pos: Vector3, now: number, sentBack: boolean)
+	t.pos, t.safe = pos, pos
+	t.settle, t.sentBack = now + F.settle, sentBack
+	t.over, t.spare, t.spareUntil, t.still = 0, 0, 0, 0
+	t.push, t.pushAt, t.laneUntil, t.frost = Vector3.zero, -math.huge, 0, 0
+	t.top, t.rise = pos.Y, T.padUp
+end
+
+local function fail(p: Player, t: Track, root: BasePart, now: number, kind: string, detail: string)
+	Suspicion.strike(p, kind, detail)
+	if Config.cheatChecks == "on" then
+		local safe = t.safe
+		t.char:PivotTo(t.char:GetPivot() + (safe - root.CFrame.Position))
+		root.AssemblyLinearVelocity = Vector3.zero
+		place(t, safe, now, true)
+	else
+		place(t, root.CFrame.Position, now, false)
+	end
+end
+
+local function check(p: Player, t: Track, root: BasePart, now: number, dt: number)
+	local pos = root.CFrame.Position
+	local walk = T.walkSpeed * F.speedSlack
+	if now < t.settle then
+		t.pos = pos -- their machine may not have heard yet that they were moved
+		return
+	elseif t.settle > 0 then
+		t.settle = 0
+		local d = flat(pos - t.safe).Magnitude
+		if not (d <= (walk + flat(t.push).Magnitude) * F.settle + F.settleReach + t.spare) then
+			fail(p, t, root, now, "speed", `{math.floor(d / S)} m from where they were put`)
+			return
+		end
+		t.pos, t.sentBack = pos, false
+		t.top = math.max(t.top, pos.Y)
+	end
+
+	local step = pos - t.pos
+	-- the Chill Ray slows players on their own machine, and it takes a moment to get there
+	local chill = Units.state[p].chill
+	t.frost = math.min(chill, t.frost + dt * F.frostRate)
+	walk *= 1 - T.Chill.slow * t.frost
+	local allowed = walk + flat(t.push).Magnitude + (if now < t.laneUntil then T.walkSpeed else 0)
+	if step.Magnitude < 1e-3 then
+		-- Standing still, or their connection has stalled. If it has, the next step covers everything they did meanwhile.
+		t.still += dt
+		t.spare = math.min(math.max(t.spare, allowed * F.stallTime), t.spare + allowed * dt)
+		t.spareUntil = math.max(t.spareUntil, now + 0.3)
+		if t.still < F.hangTime then
+			return
+		end
+	end
+
+	-- speed
+	local over = flat(step).Magnitude - allowed * dt
+	if now > t.spareUntil then
+		t.spare = 0
+	end
+	if over > 0 then
+		local used = math.min(over, t.spare)
+		t.spare -= used
+		over -= used
+	end
+	t.over = math.max(0, t.over + over)
+	if not (t.over <= F.speedRoom) then
+		fail(p, t, root, now, "speed", `{math.floor(t.over / S)} m too far, last step {math.floor(flat(step).Magnitude / S * 10) / 10} m`)
+		return
+	end
+
+	-- walls
+	if step.Magnitude > 0.2 and workspace:Raycast(t.pos, step, mapParams) then
+		if t.still < F.wallStall then
+			fail(p, t, root, now, "wall", `at {math.floor(pos.X)}, {math.floor(pos.Y)}, {math.floor(pos.Z)}`)
+			return
+		end
+		Suspicion.strike(p, "blink") -- most likely they went round a corner while their connection stalled
+	end
+
+	-- height
+	local height = Hitbox.rootHeight(t.char)
+	local feet = pos - Vector3.new(0, height, 0)
+	local stands = grounded(p, pos, height)
+	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax or (stands and now - t.pushAt > F.pushMin)) then
+		t.push = Vector3.zero
+	end
+	if stands then
+		t.top, t.rise = pos.Y, T.jumpVel + t.push.Y
+	else
+		t.top += t.rise * dt
+		t.rise -= T.gravity * dt
+	end
+	local pad = padRise(feet, F.padSlack)
+	if t.still > 0.1 then -- they may have stepped on a pad while their connection stalled
+		pad = math.max(pad, padRise(t.pos - Vector3.new(0, height, 0), F.padSlack + walk * math.min(t.still, F.stallTime)))
+	end
+	if pad > 0 then
+		pad += t.push.Y -- thrown by a blast on the way up
+		t.top, t.rise = math.max(t.top, pos.Y), math.max(t.rise, pad)
+	end
+	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
+	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * T.gravity) else 0)
+	if not (pos.Y <= peak + F.heightRoom) then
+		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
+		return
+	end
+
+	if onLane(feet) then
+		t.laneUntil = now + 1
+	end
+	if stands and t.over < 1 then
+		t.safe = pos
+	end
+	t.pos, t.still = pos, if step.Magnitude < 1e-3 then t.still else 0
+end
+
+-- Every frame.
+function Guard.step(now: number, dt: number)
+	if Config.cheatChecks == "off" then
+		return
+	end
+	for p in tracks do
+		if not Units.state[p] then
+			tracks[p] = nil
+		end
+	end
+	for u, st in Units.state do
+		if not Units.isPlayer(u) then
+			continue
+		end
+		local root = st.alive and not Match.over and rootOf(u)
+		if not root or not u.Character:FindFirstChildOfClass("Humanoid") then
+			tracks[u] = nil
+			continue
+		end
+		local t = tracks[u]
+		if not t or t.char ~= u.Character then
+			t = { char = u.Character } :: any
+			tracks[u] = t
+			place(t, root.CFrame.Position, now, false)
+		end
+		check(u, t, root, now, dt)
+	end
+end
+
+-- A blast or a melee strike throws this player.
+function Guard.push(p: Player, velocity: Vector3)
+	local t = tracks[p]
+	if not t then
+		return
+	end
+	local side = flat(t.push).Magnitude + flat(velocity).Magnitude
+	t.push = Vector3.new(side, t.push.Y + math.max(0, velocity.Y), 0)
+	t.pushAt = os.clock()
+	t.rise = math.max(0, t.rise) + math.max(0, velocity.Y)
+end
+
+-- This player's screen may be flying them at `target`. `rule` is T.Weapons.blade or T.meleeLunge. Call it before checking
+-- whether the strike counts: their screen has started the lunge either way.
+function Guard.lunge(p: Player, target: any, rule: any)
+	local t = tracks[p]
+	local a, b = rootOf(p), target and rootOf(target)
+	if not t or not a or not b or not Units.isFoe(p, target) then
+		return
+	end
+	local off = b.CFrame.Position - a.CFrame.Position
+	if off.Magnitude > rule.lungeRange + 4 * S then
+		return
+	end
+	t.spare = math.max(t.spare, rule.lungeSpeed * (rule.lungeTime + 0.05))
+	t.spareUntil = os.clock() + rule.lungeTime + 0.8
+	t.top = math.max(t.top, a.CFrame.Position.Y, b.CFrame.Position.Y) + 1 * S
+	t.rise = math.max(t.rise, rule.rise)
+end
+
+-- True for a moment after someone was sent back. What they do meanwhile doesn't count.
+function Guard.held(u): boolean
+	local t = tracks[u]
+	return t ~= nil and t.sentBack
+end
+
+return Guard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
@@ -4718,7 +5292,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -4735,6 +5309,7 @@ local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
 
 local Host = {}
@@ -4825,7 +5400,7 @@ function Host.start()
 	if not private then
 		return
 	end
-	Remotes.Host.OnServerEvent:Connect(ask)
+	Suspicion.listen(Remotes.Host, ask)
 	Players.PlayerAdded:Connect(show)
 	Players.PlayerRemoving:Connect(function()
 		task.defer(function() -- once they are gone from the list
@@ -4843,7 +5418,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -4983,7 +5558,7 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="36">
+      <Item class="Script" referent="38">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5009,6 +5584,9 @@ return Lobby
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
 --   Cleaver   the Ion Cleaver's slashes and lunges
 --   Pickups   power weapons, grenades, health packs and dropped guns
+--   Guard     players who move impossibly
+--   Rewind    where everyone was in the last second, to check hits fairly
+--   Suspicion counts and logs what looks like cheating
 --   Bots      how bots think
 local RunService = game:GetService("RunService")
 
@@ -5024,6 +5602,8 @@ local Weapons = require(script.Parent.Weapons)
 local Projectiles = require(script.Parent.Projectiles)
 local Cleaver = require(script.Parent.Cleaver)
 local Pickups = require(script.Parent.Pickups)
+local Guard = require(script.Parent.Guard)
+local Rewind = require(script.Parent.Rewind)
 local Friends = require(script.Parent.Friends)
 local Hill = require(script.Parent.Hill)
 local Host = require(script.Parent.Host)
@@ -5081,6 +5661,8 @@ Hill.start()
 
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
+	Rewind.step(now)
+	Guard.step(now, dt)
 	Combat.step(now, dt)
 	Pickups.step(now)
 	Projectiles.step(dt)
@@ -5095,7 +5677,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -5261,7 +5843,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes). It changes only as a new match starts.
@@ -5299,7 +5881,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -5355,7 +5937,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -5370,7 +5952,9 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local PickupPads = require(Shared.PickupPads)
 local Projectiles = require(Shared.Projectiles)
+local Guard = require(script.Parent.Guard)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local S = T.S
@@ -5460,7 +6044,7 @@ end
 
 function Pickups.start()
 	World.onLoad(place)
-	Remotes.Take.OnServerEvent:Connect(Pickups.take)
+	Suspicion.listen(Remotes.Take, Pickups.take)
 end
 
 -- Everything back in place and nothing left lying about, for a new match.
@@ -5596,7 +6180,7 @@ function Pickups.take(u, part: Instance?)
 	local p = if typeof(part) == "Instance" then byPart[part] else nil
 	local st = Units.state[u]
 	local feet = st and st.alive and feetOf(u)
-	if p and feet and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
+	if p and feet and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
 		swapFor(u, p, st.slot, feet)
 	end
 end
@@ -5633,7 +6217,7 @@ function Pickups.step(now: number)
 		end
 	end
 	for u, st in Units.state do
-		local feet = st.alive and feetOf(u)
+		local feet = st.alive and not Guard.held(u) and feetOf(u)
 		if feet then
 			for i = #all, 1, -1 do
 				local p = all[i]
@@ -5649,7 +6233,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -5985,10 +6569,10 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Projectiles</string>
-          <string name="Source"><![CDATA[-- Comets, Bounce Orbs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
+          <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
 -- has the flight itself. Clients hear about each one twice: when it starts (Remotes.Projectile) and when it bursts (Boom).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -5997,6 +6581,7 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Flight = require(Shared.Projectiles)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Remotes = require(script.Parent.Remotes)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
@@ -6033,6 +6618,7 @@ end
 -- Throws a character. Players move their own, so they are told; the server moves the bots.
 function Projectiles.push(u, velocity: Vector3)
 	if Units.isPlayer(u) then
+		Guard.push(u, velocity)
 		Remotes.Push:FireClient(u, velocity)
 		return
 	end
@@ -6102,6 +6688,34 @@ local function meets(owner, f: Flight.Flight, from: Vector3): boolean
 	return false
 end
 
+-- Who a Saucer disc runs into on the way from `from`. Once it has bounced, that can be whoever fired it.
+local function touched(owner, f: Flight.Flight, from: Vector3)
+	local d = T.Projectiles[f.kind]
+	for i = 1, 4 do
+		local at = from:Lerp(f.pos, i / 4)
+		for u, st in Units.state do
+			local feet = st.alive and (if u == owner then f.bounces < d.bounces else Units.isFoe(owner, u)) and feetOf(u)
+			if feet and Vector2.new(at.X - feet.X, at.Z - feet.Z).Magnitude < RADIUS + d.reach
+				and at.Y > feet.Y - 0.2 * S and at.Y < feet.Y + HEIGHT + 0.2 * S then
+				f.pos = at
+				return u
+			end
+		end
+	end
+	return nil
+end
+
+local function strike(victim, owner, f: Flight.Flight)
+	local d = T.Projectiles[f.kind]
+	local way = Vector3.new(f.vel.X, 0, f.vel.Z)
+	if way.Magnitude > 0.01 then
+		Projectiles.push(victim, way.Unit * d.push)
+	end
+	Combat.damage(victim, owner, d.damage * (if victim == owner then d.selfMult else 1), false, nil, d.name, {
+		bleed = true, at = f.pos, from = f.pos - f.vel.Unit * S,
+	})
+end
+
 -- Every frame.
 function Projectiles.step(dt: number)
 	for i = #live, 1, -1 do
@@ -6109,13 +6723,23 @@ function Projectiles.step(dt: number)
 		if not p then
 			continue
 		end
+		local direct = T.Projectiles[p.flight.kind].direct
+		local victim = nil
 		local burst = Flight.advance(p.flight, dt, mapParams, function(f, from)
+			if direct then
+				victim = touched(p.owner, f, from)
+				return victim ~= nil
+			end
 			return meets(p.owner, f, from)
 		end)
 		if burst then
 			table.remove(live, i)
 			Remotes.Boom:FireAllClients(p.id, p.flight.kind, p.flight.pos)
-			blast(p.owner, p.flight.kind, p.flight.pos)
+			if victim then
+				strike(victim, p.owner, p.flight)
+			elseif not direct then
+				blast(p.owner, p.flight.kind, p.flight.pos)
+			end
 		end
 	end
 end
@@ -6136,7 +6760,8 @@ end)
 -- A grenade close to `at` that isn't theirs, for bots to run from.
 function Projectiles.threat(u, at: Vector3): Vector3?
 	for _, p in live do
-		if p.owner ~= u and not T.Projectiles[p.flight.kind].contact and (p.flight.pos - at).Magnitude < 5 * S then
+		local d = T.Projectiles[p.flight.kind]
+		if p.owner ~= u and not d.contact and not d.direct and (p.flight.pos - at).Magnitude < 5 * S then
 			return p.flight.pos
 		end
 	end
@@ -6147,7 +6772,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -6193,7 +6818,139 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="46">
+        <Properties>
+          <string name="Name">Rewind</string>
+          <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
+-- so a hit is checked against every place the victim has just been. That is fair to slow connections, and still catches
+-- hits that were never on the body (enlarged hitboxes, silent aim).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Units = require(script.Parent.Units)
+local F = T.FairPlay
+
+local Rewind = {}
+
+type Track = { char: Model, times: { number }, poses: { CFrame } } -- oldest first
+local tracks: { [any]: Track } = {}
+
+local function rootOf(u): BasePart?
+	local c = u.Character
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Every frame.
+function Rewind.step(now: number)
+	for u in tracks do
+		if not Units.state[u] then
+			tracks[u] = nil
+		end
+	end
+	for u, st in Units.state do
+		local root = st.alive and rootOf(u)
+		if not root then
+			tracks[u] = nil
+			continue
+		end
+		local t = tracks[u]
+		if not t or t.char ~= u.Character then
+			t = { char = u.Character, times = {}, poses = {} }
+			tracks[u] = t
+		end
+		local n = #t.times
+		if n == 0 or now - t.times[n] >= F.sampleEvery then
+			table.insert(t.times, now)
+			table.insert(t.poses, root.CFrame)
+			while now - t.times[1] > F.rewind do
+				table.remove(t.times, 1)
+				table.remove(t.poses, 1)
+			end
+		end
+	end
+end
+
+-- Runs `test` on where a unit is now, then on where it was, newest first, until one passes.
+local function ever(u, test: (CFrame) -> boolean): boolean
+	local root = rootOf(u)
+	if root and test(root.CFrame) then
+		return true
+	end
+	local t = tracks[u]
+	if t and t.char == u.Character then
+		for i = #t.poses, 1, -1 do
+			if test(t.poses[i]) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Could `at` have been on this hitbox part (Characters/Hitbox.luau) in the last second, give or take `slack` studs?
+function Rewind.onBody(u, part: BasePart, at: Vector3, slack: number): boolean
+	local weld = part:FindFirstChildOfClass("Weld")
+	if not weld then
+		return false
+	end
+	local reach = part.Size / 2 + Vector3.one * slack
+	return ever(u, function(pose)
+		local off = (pose * weld.C0):PointToObjectSpace(at)
+		-- written so that a NaN fails
+		return math.abs(off.X) <= reach.X and math.abs(off.Y) <= reach.Y and math.abs(off.Z) <= reach.Z
+	end)
+end
+
+-- Could this player's eyes have been at `origin`? Their own screen is a little ahead of the server, so a fast mover gets
+-- more room.
+function Rewind.nearEyes(p: Player, origin: Vector3): boolean
+	local root = rootOf(p)
+	local char = p.Character
+	if not root or not char or not char:FindFirstChildOfClass("Humanoid") then
+		return false
+	end
+	local reach = F.eyeSlack
+	local t = tracks[p]
+	if t and t.char == char and #t.times >= 4 then
+		local n = #t.times
+		local speed = (t.poses[n].Position - t.poses[n - 3].Position).Magnitude / (t.times[n] - t.times[n - 3])
+		reach += math.min(speed, 80) * F.eyeLead
+	end
+	local up = Vector3.new(0, Hitbox.HEAD - Hitbox.rootHeight(char), 0)
+	return ever(p, function(pose)
+		return (pose.Position + up - origin).Magnitude <= reach
+	end)
+end
+
+-- Did this player's body face `dir` at any time since `since`? The body turns with the camera in first person. Looking
+-- nearly straight up or down says nothing about facing, and counts as yes.
+function Rewind.faced(p: Player, dir: Vector3, since: number): boolean
+	local t = tracks[p]
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if not t or t.char ~= p.Character or flat.Magnitude < 0.4 then
+		return true
+	end
+	local want = flat.Unit
+	for i = #t.poses, 1, -1 do
+		local look = t.poses[i].LookVector
+		local face = Vector3.new(look.X, 0, look.Z)
+		if face.Magnitude < 0.1 or face.Unit:Dot(want) >= F.facing then
+			return true
+		end
+		if t.times[i] < since then
+			break
+		end
+	end
+	return false
+end
+
+return Rewind
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -6504,7 +7261,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -6705,7 +7462,126 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
+        <Properties>
+          <string name="Name">Suspicion</string>
+          <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
+-- a client does something the game's own client can't do. One strike proves little, since a bad connection can cause a few,
+-- so strikes add up to a score that fades with time (T.FairPlay). A high score is logged:
+--   in the server log, as a line starting "[Fair play]"
+--   in Roblox's analytics, as the custom event "FairPlay" (published games only)
+-- Nobody is removed from a match unless the CheatKicks attribute is on (Config.luau).
+local AnalyticsService = game:GetService("AnalyticsService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Config = require(script.Parent.Config)
+local F = T.FairPlay
+
+local Suspicion = {}
+
+type Record = {
+	score: number,
+	at: number, -- when the score was last brought up to date
+	counts: { [string]: number }, -- strikes of each kind, since they joined
+	last: { [string]: number }, -- when each kind last counted
+	level: number, -- 0 nothing yet, 1 reported, 2 reported as far too high
+	tokens: number, -- messages they may still send (see listen)
+	tokensAt: number,
+}
+local records: { [Player]: Record } = {}
+
+local function recordOf(p: Player): Record
+	local r = records[p]
+	if not r then
+		r = { score = 0, at = os.clock(), counts = {}, last = {}, level = 0, tokens = F.messageBurst, tokensAt = os.clock() }
+		records[p] = r
+	end
+	return r
+end
+
+local function report(p: Player, r: Record, kind: string, detail: string?)
+	local parts = {}
+	for k, n in r.counts do
+		table.insert(parts, `{k} {n}`)
+	end
+	table.sort(parts)
+	local ping = math.floor(p:GetNetworkPing() * 1000)
+	warn(`[Fair play] {p.Name} ({p.UserId}) level {r.level}, score {math.floor(r.score)}, ping {ping} ms: {table.concat(parts, ", ")}. Last: {kind} {detail or ""}`)
+	if not RunService:IsStudio() then
+		pcall(function()
+			AnalyticsService:LogCustomEvent(p, "FairPlay", r.level, {
+				[Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = kind,
+				[Enum.AnalyticsCustomFieldKeys.CustomField02.Name] = `level {r.level}`,
+				[Enum.AnalyticsCustomFieldKeys.CustomField03.Name] = if ping > 250 then "slow connection" else "good connection",
+			})
+		end)
+	end
+end
+
+-- Counts one strike of a kind in F.weights. A burst of the same kind counts once, since a connection that catches up
+-- delivers everything in one go.
+function Suspicion.strike(p: Player, kind: string, detail: string?)
+	if Config.cheatChecks == "off" or not p.Parent then
+		return
+	end
+	local r, now = recordOf(p), os.clock()
+	if now - (r.last[kind] or -math.huge) < F.strikeGap then
+		return
+	end
+	r.last[kind] = now
+	r.score = math.max(0, r.score - (now - r.at) * F.fade)
+	r.at = now
+	if r.score < F.reportAt / 2 then
+		r.level = 0 -- it has died down, so another run is worth another report
+	end
+	r.score = math.min(F.scoreMax, r.score + F.weights[kind])
+	r.counts[kind] = (r.counts[kind] or 0) + 1
+	local level = if r.score >= F.kickAt then 2 elseif r.score >= F.reportAt then 1 else 0
+	if level > r.level then
+		r.level = level
+		report(p, r, kind, detail)
+		if level == 2 and Config.cheatKicks then
+			p:Kick("Shockline's fair play check disconnected you. If your connection is bad, please rejoin.")
+		end
+	end
+end
+
+function Suspicion.score(p: Player): number
+	local r = records[p]
+	return if r then math.max(0, r.score - (os.clock() - r.at) * F.fade) else 0
+end
+
+-- Connects a remote, and drops messages from anyone who sends far more than a game needs. Use it for every remote that
+-- clients fire.
+function Suspicion.listen(remote: any, fn: (Player, ...any) -> ())
+	remote.OnServerEvent:Connect(function(p: Player, ...)
+		if Config.cheatChecks ~= "off" then
+			local r, now = recordOf(p), os.clock()
+			r.tokens = math.min(F.messageBurst, r.tokens + (now - r.tokensAt) * F.messageRate)
+			r.tokensAt = now
+			if r.tokens < 1 then
+				Suspicion.strike(p, "flood", remote.Name)
+				return
+			end
+			r.tokens -= 1
+		end
+		fn(p, ...)
+	end)
+end
+
+Players.PlayerRemoving:Connect(function(p)
+	records[p] = nil
+end)
+
+return Suspicion
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -6721,12 +7597,16 @@ local Armor = require(Shared.Characters.Armor)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
-export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number }
+export type WeaponState = { mag: number, reserve: number, nextShot: number, reloadDone: number, burstLeft: number, spin: number, lastShot: number }
 export type UState = {
 	slot: number, -- which of the two guns is in hand
 	carry: { string }, -- the two guns, by id
 	grenades: { [string]: number },
 	nextThrow: number,
+	lastGun: string?, -- the gun last fired, and when (Weapons.takeShot)
+	lastShot: number,
+	ahead: number, -- how far their shots run ahead of the gun's rate, in seconds, and when that was worked out
+	aheadAt: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
@@ -6737,6 +7617,8 @@ export type UState = {
 	kills: number,
 	deaths: number,
 	hill: number, -- seconds spent holding the hill
+	chill: number, -- frost from the Chill Ray, 0 to 1
+	chillAt: number, -- when it last hit
 }
 
 local Units = {}
@@ -6761,7 +7643,7 @@ function Units.isPlayer(u): boolean
 end
 
 function Units.newWeapon(mag: number, reserve: number): WeaponState
-	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0 }
+	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0, spin = 0, lastShot = 0 }
 end
 
 -- What everyone starts a life with.
@@ -6774,6 +7656,9 @@ function Units.arm(st)
 	end
 	st.grenades = table.clone(T.Grenades.start)
 	st.nextThrow = 0
+	st.lastGun, st.lastShot = nil, 0
+	st.ahead, st.aheadAt = 0, 0
+	st.chill, st.chillAt = 0, 0
 end
 
 -- The gun in hand: its definition and its ammo.
@@ -6783,14 +7668,22 @@ function Units.held(u): (any, WeaponState)
 	return T.Weapons[id], st.weapons[id]
 end
 
+-- Cuts a burst short. The rest of it is lost, and the full wait still applies: otherwise swapping or striking after every
+-- shot would fire faster than the gun allows.
+function Units.endBurst(def, w: WeaponState)
+	if w.burstLeft > 0 then
+		w.burstLeft = 0
+		w.nextShot += def.cooldown - def.burstGap
+	end
+end
+
 -- Puts another gun in hand. A reload that was under way is lost.
 function Units.setSlot(u, slot: number)
 	local st = state[u]
-	local _, old = Units.held(u)
-	old.reloadDone, old.burstLeft = 0, 0
+	local def, old = Units.held(u)
+	Units.endBurst(def, old)
+	old.reloadDone = 0
 	st.slot = slot
-	local _, new = Units.held(u)
-	new.burstLeft = 0
 	Units.showGun(u)
 end
 
@@ -6913,6 +7806,23 @@ function Units.setVitals(u)
 	end
 end
 
+-- Frost slows you: players slow themselves by this attribute (client Movement.luau), the server slows the bots.
+function Units.showChill(u)
+	local st = state[u]
+	local char = u.Character
+	if not st or not char then
+		return
+	end
+	local shown = math.ceil(st.chill * 20) / 20 -- in steps, so a thaw isn't a message every frame
+	if (char:GetAttribute("Chill") or 0) ~= shown then
+		char:SetAttribute("Chill", shown)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and not Units.isPlayer(u) then
+			hum.WalkSpeed = T.walkSpeed * (1 - T.Chill.slow * shown)
+		end
+	end
+end
+
 -- Tells clients which gun to draw in the unit's hands (client HeldGuns.luau).
 function Units.showGun(u)
 	local st = state[u]
@@ -6984,7 +7894,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -7003,6 +7913,7 @@ local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
 
 local Vote = {}
@@ -7112,7 +8023,7 @@ function Vote.start()
 			offer()
 		end
 	end
-	Remotes.Vote.OnServerEvent:Connect(function(p: Player, i: number)
+	Suspicion.listen(Remotes.Vote, function(p: Player, i: number)
 		if open and not Host.pick and type(i) == "number" and choices[i] and votes[p] ~= i then
 			votes[p] = i -- voting again changes your vote
 			show()
@@ -7132,7 +8043,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -7144,15 +8055,20 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local lock = require(Shared.BladeLock)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
 local Remotes = require(script.Parent.Remotes)
+local Rewind = require(script.Parent.Rewind)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local state = Units.state
 local S = T.S
+local F = T.FairPlay
 
 local Weapons = {}
 
@@ -7169,6 +8085,30 @@ local function headOf(u): Vector3?
 end
 
 -- ---------------------------------------------------------------- rules shared by players and bots
+-- The rate check. A player's shots may arrive a little early or bunched up, but each is booked at the time it was due, so
+-- over a few shots nobody fires faster than the gun does. A connection that catches up can lose a shot or two, so only
+-- shots that keep coming too fast count as a strike.
+local function inTime(u, st, def, w, now: number): boolean
+	if not Units.isPlayer(u) then
+		return now >= w.nextShot
+	end
+	st.ahead = math.max(0, st.ahead - (now - st.aheadAt)) + (def.burstGap * (def.burst - 1) + Spin.cooldown(def, w.spin)) / def.burst
+	st.aheadAt = now
+	if w.burstLeft > 0 and now > w.nextShot + def.cooldown * 0.8 then
+		w.burstLeft = 0 -- too late to be the rest of the last burst
+	end
+	if st.lastGun and st.lastGun ~= def.id then
+		w.nextShot = math.max(w.nextShot, st.lastShot + F.swapTime)
+	end
+	if now >= w.nextShot - F.fireSlack then
+		return true
+	end
+	if st.ahead > F.fireAhead then
+		Suspicion.strike(u, "rate", def.id)
+	end
+	return false
+end
+
 -- Every shot uses the same rate and ammo rules. Returns the weapon def if the shot is allowed.
 function Weapons.takeShot(u)
 	local st = state[u]
@@ -7177,23 +8117,19 @@ function Weapons.takeShot(u)
 	end
 	local def, w = Units.held(u)
 	local now = os.clock()
-	if now < w.reloadDone or w.mag <= 0 then
+	if now < w.reloadDone or w.mag <= 0 or not inTime(u, st, def, w, now) then
 		return nil
 	end
-	-- Rate check, with 30% slack for network jitter. A burst gets burstGap between shots, then the cooldown.
-	if w.burstLeft > 0 then
-		if now < w.nextShot - def.burstGap * 0.3 then
-			return nil
-		end
-		w.burstLeft -= 1
-	else
-		if now < w.nextShot - def.cooldown * 0.3 then
-			return nil
-		end
-		w.burstLeft = def.burst - 1
-	end
-	w.nextShot = now + (if w.burstLeft > 0 then def.burstGap else def.cooldown)
+	local due = math.max(now, w.nextShot)
+	-- A burst gets burstGap between shots, then the cooldown.
+	w.burstLeft = if w.burstLeft > 0 then w.burstLeft - 1 else def.burst - 1
+	-- the trigger counts as held for as long as the shots keep coming, through a short stall of the connection too
+	local since = due - w.lastShot
+	w.spin = Spin.after(def, w.spin, since, since < def.cooldown + (if Units.isPlayer(u) then 0.6 else 0.2))
+	w.lastShot = due
+	w.nextShot = due + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
+	st.lastGun, st.lastShot = def.id, due
 	return def
 end
 
@@ -7208,7 +8144,7 @@ function Weapons.reload(u)
 	end
 	local done = os.clock() + def.reload
 	w.reloadDone = done
-	w.burstLeft = 0
+	Units.endBurst(def, w)
 	Remotes.Act:FireAllClients(u.Character, "reload", def.reload)
 	task.delay(def.reload, function()
 		if w.reloadDone ~= done then
@@ -7280,10 +8216,18 @@ end
 function Weapons.melee(u, char: any)
 	local st = state[u]
 	local now = os.clock()
-	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee then
+	local early = if Units.isPlayer(u) then 0.15 else 0 -- some slack for network jitter
+	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee - early then
 		return
 	end
-	st.nextMelee = now + T.meleeCooldown * (if Units.isPlayer(u) then 0.9 else 1) -- some slack for network jitter
+	st.nextMelee = math.max(now, st.nextMelee) + T.meleeCooldown
+	if Units.isPlayer(u) then
+		Units.endBurst(Units.held(u))
+		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, LUNGE)
+		if Guard.held(u) then
+			return
+		end
+	end
 	Remotes.Act:FireAllClients(u.Character, "melee")
 	local target = if Units.isPlayer(u) then checkTarget(u, char) else botTarget(u)
 	if target then
@@ -7352,7 +8296,12 @@ local function applyHits(u, def, origin: Vector3, hits: { { victim: any, pos: Ve
 	end
 	for victim, amount in total do
 		local head = kill[victim]
-		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, { bleed = def.bleed, kill = def.headInstakill and head, at = at[victim] })
+		if def.chill then
+			Combat.chill(victim, u, def.chill)
+		end
+		Combat.damage(victim, u, amount, head and not def.pellets, def.headMult, def.name, {
+			bleed = def.bleed, kill = def.headInstakill and head, at = at[victim], shieldMult = def.shieldMult, healthMult = def.healthMult,
+		})
 	end
 end
 
@@ -7389,10 +8338,11 @@ end
 function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: number?): boolean
 	local st = state[u]
 	local now = os.clock()
-	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow then
+	local early = if Units.isPlayer(u) then 0.15 else 0
+	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
 		return false
 	end
-	st.nextThrow = now + T.Grenades.cooldown
+	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
 	st.grenades[kind] -= 1
 	Projectiles.launch(u, kind, eye, dir, token)
 	Remotes.Act:FireAllClients(u.Character, "throw", 0.5)
@@ -7405,29 +8355,79 @@ local function isDirection(v: any): boolean
 	return typeof(v) == "Vector3" and math.abs(v.Magnitude - 1) < 0.01
 end
 
--- Is this where the server thinks the player's eyes are?
+-- Could the player's eyes have been here, on this side of any wall?
 local function goodOrigin(p: Player, origin: any): boolean
 	local head = headOf(p)
-	return typeof(origin) == "Vector3" and head ~= nil and (origin - head).Magnitude <= 6
+	if typeof(origin) ~= "Vector3" or not head or not state[p] or not state[p].alive or Guard.held(p) then
+		return false
+	end
+	local off = origin - head
+	if not Rewind.nearEyes(p, origin) or (off.Magnitude > 3.5 and workspace:Raycast(head, off, solidParams)) then
+		Suspicion.strike(p, "eyes")
+		return false
+	end
+	return true
 end
 
--- A reported hit, if it stands up: near where the victim really is (lag slack), in range, and not through a wall.
-local function checkHit(p: Player, def, origin: Vector3, hitPart: any, hitPos: any)
+-- A reported hit, if it stands up: on the line of the shot, on the victim's body (now or just before, which is what a slow
+-- connection sees), in range, and not through a wall. Comparisons are written so that a NaN position fails.
+local function checkHit(p: Player, def, origin: Vector3, dir: Vector3, hitPart: any, hitPos: any)
 	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
 		return nil
 	end
-	local victim = Units.fromPart(hitPart)
+	local owner = Hitbox.ownerOf(hitPart)
+	local victim = owner and Units.byChar[owner]
 	if not victim or not Units.isFoe(p, victim) or not state[victim] or not state[victim].alive then
 		return nil
 	end
-	local vc = victim.Character
-	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
+	local off = hitPos - origin
+	local along = math.max(0, off:Dot(dir))
+	if not (off.Magnitude <= def.range + 1) then
 		return nil
 	end
-	if (hitPos - origin).Magnitude > def.range or workspace:Raycast(origin, (hitPos - origin) * 0.98, solidParams) then
+	if not ((off - dir * along).Magnitude <= F.lineSlack + along * 0.005) then
+		Suspicion.strike(p, "line", def.id)
 		return nil
 	end
-	return { victim = victim, pos = hitPos, head = hitPart.Name == "Head" }
+	if not Rewind.onBody(victim, hitPart, hitPos, F.bodySlack) then
+		Suspicion.strike(p, "body", def.id)
+		return nil
+	end
+	if workspace:Raycast(origin, off * 0.98, solidParams) then
+		return nil
+	end
+	return { victim = victim, pos = hitPos, head = hitPart.Name == "Head" and Rewind.onBody(victim, hitPart, hitPos, F.headSlack) }
+end
+
+-- Aim that no person has: hits while the body faces elsewhere, or hardly a miss over many shots at a distance.
+local aims: { [Player]: { shots: number, hits: number, heads: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function watchAim(p: Player, def, origin: Vector3, dir: Vector3, hit)
+	if hit then
+		local fired, char = os.clock(), p.Character
+		task.delay(0.5, function() -- by then the turn that went with the shot has arrived
+			if p.Character == char and state[p] and state[p].alive and not Rewind.faced(p, dir, fired - 0.4) then
+				Suspicion.strike(p, "facing", def.id)
+			end
+		end)
+		if (hit.pos - origin).Magnitude < F.aimRange then
+			return -- up close anyone can do it
+		end
+	end
+	if not def.headMult and not def.headInstakill then
+		return -- beams and sprayers are meant to stay on people
+	end
+	local a = aims[p] or { shots = 0, hits = 0, heads = 0 }
+	aims[p] = a
+	a.shots += 1
+	a.hits += if hit then 1 else 0
+	a.heads += if hit and hit.head then 1 else 0
+	if a.shots >= F.aimShots then
+		aims[p] = nil
+		if a.hits >= F.aimHits * a.shots or a.heads >= F.aimHeads * a.shots then
+			Suspicion.strike(p, "aim", `{a.hits} hits and {a.heads} headshots in {a.shots} shots`)
+		end
+	end
 end
 
 local function holds(p: Player, kind: string?): boolean
@@ -7443,7 +8443,8 @@ local function onFire(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePar
 		return
 	end
 	Remotes.ShotFx:FireAllClients(p.Character, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir * def.range, def.id)
-	local hit = checkHit(p, def, origin, hitPart, hitPos)
+	local hit = checkHit(p, def, origin, dir, hitPart, hitPos)
+	watchAim(p, def, origin, dir, hit)
 	if hit then
 		applyHits(p, def, origin, { hit })
 	end
@@ -7465,7 +8466,7 @@ local function onPellets(p: Player, origin: Vector3, aim: Vector3, pellets: any)
 		-- every pellet has to be inside the cone
 		if typeof(at) == "Vector3" and (at - origin).Magnitude > 0.01 and (at - origin).Unit:Dot(aim) > math.cos(def.spread * 1.3) then
 			table.insert(ends, at)
-			local hit = checkHit(p, def, origin, pellet[2], at)
+			local hit = checkHit(p, def, origin, (at - origin).Unit, pellet[2], at)
 			if hit then
 				table.insert(hits, hit)
 			end
@@ -7509,21 +8510,21 @@ end
 
 -- Starts listening to clients.
 function Weapons.start()
-	Remotes.Fire.OnServerEvent:Connect(onFire)
-	Remotes.Pellets.OnServerEvent:Connect(onPellets)
-	Remotes.Launch.OnServerEvent:Connect(onLaunch)
-	Remotes.Throw.OnServerEvent:Connect(onThrow)
-	Remotes.Reload.OnServerEvent:Connect(Weapons.reload)
-	Remotes.Swap.OnServerEvent:Connect(onSwap)
-	Remotes.Melee.OnServerEvent:Connect(Weapons.melee)
-	Remotes.Look.OnServerEvent:Connect(onLook)
+	Suspicion.listen(Remotes.Fire, onFire)
+	Suspicion.listen(Remotes.Pellets, onPellets)
+	Suspicion.listen(Remotes.Launch, onLaunch)
+	Suspicion.listen(Remotes.Throw, onThrow)
+	Suspicion.listen(Remotes.Reload, Weapons.reload)
+	Suspicion.listen(Remotes.Swap, onSwap)
+	Suspicion.listen(Remotes.Melee, Weapons.melee)
+	Suspicion.listen(Remotes.Look, onLook)
 end
 
 return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -7610,15 +8611,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="50">
+  <Item class="StarterPlayer" referent="54">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="51">
+    <Item class="StarterCharacterScripts" referent="55">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="52">
+      <Item class="Script" referent="56">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -7628,15 +8629,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="53">
+    <Item class="StarterPlayerScripts" referent="57">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="54">
+      <Item class="Folder" referent="58">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="55">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -7780,7 +8781,7 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -7828,6 +8829,10 @@ function Effects.boom(kind: string, at: Vector3)
 		return
 	end
 	local d = T.Projectiles[kind]
+	if d.direct then -- a disc breaks up without a blast
+		ball(at, d.color, 0.8 * S, 0.15)
+		return
+	end
 	ball(at, d.color, d.radius * 1.1, 0.35)
 	ball(at, Color3.new(1, 1, 1), d.radius * 0.5, 0.18)
 	if d.push > 0 then
@@ -7873,7 +8878,105 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="61">
+          <Properties>
+            <string name="Name">Frost</string>
+            <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
+-- The server keeps how cold everyone is in the Chill attribute of their character, 0 to 1.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Quality = require(script.Parent.Quality)
+local S = T.S
+
+local player = Players.LocalPlayer
+
+local Frost = {}
+
+local ICE = Color3.fromRGB(215, 242, 255)
+local RATE = 26 -- flakes a second when frozen through
+
+-- ---------------------------------------------------------------- your screen
+local gui = Instance.new("ScreenGui")
+gui.Name = "ShocklineFrost"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = -2 -- under the rest of the HUD
+gui.Enabled = false
+local cold = Instance.new("CanvasGroup") -- fades all four edges as one
+cold.Size = UDim2.fromScale(1, 1)
+cold.BackgroundTransparency = 1
+cold.GroupTransparency = 1
+cold.Parent = gui
+for _, edge in {
+	{ x = 0, y = 0, w = 0.24, h = 1, turn = 0 }, { x = 0.76, y = 0, w = 0.24, h = 1, turn = 180 }, -- left, right
+	{ x = 0, y = 0, w = 1, h = 0.3, turn = 90 }, { x = 0, y = 0.7, w = 1, h = 0.3, turn = 270 }, -- top, bottom
+} do
+	local f = Instance.new("Frame")
+	f.Position = UDim2.fromScale(edge.x, edge.y)
+	f.Size = UDim2.fromScale(edge.w, edge.h)
+	f.BackgroundColor3 = ICE
+	f.BorderSizePixel = 0
+	local fade = Instance.new("UIGradient")
+	fade.Rotation = edge.turn
+	fade.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.35, 0.6), NumberSequenceKeypoint.new(1, 1),
+	})
+	fade.Parent = f
+	f.Parent = cold
+end
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local shown = 0
+
+-- ---------------------------------------------------------------- everyone else
+local function flakes(body: BasePart): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "Frost"
+	e.Color = ColorSequence.new(ICE)
+	e.LightEmission = 0.8
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(0.09 * S, 0.02 * S)
+	e.Transparency = NumberSequence.new(0.1, 1)
+	e.Lifetime = NumberRange.new(0.5, 0.9)
+	e.Speed = NumberRange.new(0.2 * S, 0.8 * S)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Acceleration = Vector3.new(0, -2.5 * S, 0)
+	e.Rate = 0
+	e.Parent = body
+	return e
+end
+
+-- Every frame.
+function Frost.step(dt: number)
+	local mine = player.Character
+	for _, char in CollectionService:GetTagged("ShocklineUnit") do
+		local body = char ~= mine and char:FindFirstChild("UpperTorso")
+		if body then
+			local chill = char:GetAttribute("Chill") or 0
+			local e = body:FindFirstChild("Frost") :: ParticleEmitter?
+			if chill > 0 and not e then
+				e = flakes(body :: BasePart)
+			end
+			if e then
+				e.Rate = RATE * chill * Quality.level()
+			end
+		end
+	end
+	local hum = mine and mine:FindFirstChildOfClass("Humanoid")
+	local chill = if mine and hum and hum.Health > 0 then mine:GetAttribute("Chill") or 0 else 0
+	shown += (chill - shown) * math.min(1, dt * 12) -- the server sends it in steps
+	gui.Enabled = shown > 0.01
+	cold.GroupTransparency = 1 - math.min(0.85, shown * 0.9)
+end
+
+return Frost
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -8008,6 +9111,79 @@ local RELOAD: { [string]: { [string]: { Key } } } = {
 			{ 0.68, 0, 0, 0, 0, 0, 0 },
 		},
 	},
+	arc = {
+		-- roll it right over, rip the flat battery out of its belly, ram in a full one with a jolt, twist back
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.13, -0.08, 0.05, -0.04, 10, 14, -48 }, { 0.20, -0.08, 0.05, -0.04, 10, 14, -50 },
+			{ 0.25, -0.07, 0.08, -0.03, 15, 13, -46 }, { 0.58, -0.09, 0.05, -0.04, 11, 15, -52 },
+			{ 0.63, -0.09, 0.11, -0.03, 20, 15, -46 }, { 0.72, -0.06, 0.04, -0.04, 9, 10, -30 }, { 0.93, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.15, 0, -0.145, 0.085, 0, 0, 0 }, { 0.20, 0, -0.145, 0.085, 0, 0, 0 },
+			{ 0.34, -0.14, -0.52, 0.20, -20, 0, 0 }, { 0.41, -0.14, -0.52, 0.20, -20, 0, 0 },
+			{ 0.56, 0, -0.205, 0.09, 0, 0, 0 }, { 0.63, 0, -0.145, 0.085, 0, 0, 0 }, { 0.70, 0, -0.145, 0.085, 0, 0, 0 },
+			{ 0.86, 0, 0, 0, 0, 0, 0 },
+		},
+		Cell = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.20, 0, 0, 0, 0, 0, 0 }, { 0.34, -0.14, -0.375, 0.115, -20, 0, 0 },
+			{ 0.41, -0.14, -0.375, 0.115, -20, 0, 0 }, { 0.56, 0, -0.06, 0.005, 0, 0, 0 }, { 0.63, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	marksman = {
+		-- slow and careful: tip it up, change the short magazine, bring it back level
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.16, -0.06, 0.05, -0.03, 20, 8, -26 }, { 0.26, -0.06, 0.04, -0.03, 18, 8, -28 },
+			{ 0.31, -0.06, 0.06, -0.02, 21, 8, -26 }, { 0.64, -0.07, 0.05, -0.03, 20, 10, -28 },
+			{ 0.69, -0.07, 0.09, -0.02, 25, 10, -25 }, { 0.78, -0.05, 0.04, -0.02, 14, 6, -18 }, { 0.97, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.19, 0, -0.125, 0.09, 0, 0, 0 }, { 0.26, 0, -0.125, 0.09, 0, 0, 0 },
+			{ 0.42, -0.12, -0.54, 0.22, -20, 0, 0 }, { 0.49, -0.12, -0.54, 0.22, -20, 0, 0 },
+			{ 0.62, 0, -0.18, 0.10, 0, 0, 0 }, { 0.69, 0, -0.125, 0.09, 0, 0, 0 }, { 0.75, 0, -0.125, 0.09, 0, 0, 0 },
+			{ 0.90, 0, 0, 0, 0, 0, 0 },
+		},
+		Mag = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.26, 0, 0, 0, 0, 0, 0 }, { 0.42, -0.12, -0.415, 0.13, -20, 0, 0 },
+			{ 0.49, -0.12, -0.415, 0.13, -20, 0, 0 }, { 0.62, 0, -0.055, 0.01, 0, 0, 0 }, { 0.69, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	saucer = {
+		-- lift the whole drum off the top, drop it, set a full one down and thump it home
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.16, -0.05, 0.02, -0.02, 6, 8, 8 }, { 0.26, -0.05, 0.03, -0.02, 8, 8, 9 },
+			{ 0.60, -0.05, 0.02, -0.02, 6, 9, 8 }, { 0.67, -0.05, -0.05, -0.02, -2, 9, 5 }, { 0.75, -0.04, 0.02, -0.02, 5, 7, 5 },
+			{ 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.17, -0.135, 0.20, 0.15, 0, 0, 0 }, { 0.21, -0.135, 0.20, 0.15, 0, 0, 0 },
+			{ 0.28, -0.155, 0.27, 0.15, 0, 0, 0 }, { 0.42, -0.50, -0.30, 0.25, 0, 0, 20 }, { 0.46, -0.50, -0.30, 0.25, 0, 0, 20 },
+			{ 0.60, -0.145, 0.27, 0.15, 0, 0, 0 }, { 0.67, -0.135, 0.20, 0.15, 0, 0, 0 }, { 0.73, -0.135, 0.20, 0.15, 0, 0, 0 },
+			{ 0.90, 0, 0, 0, 0, 0, 0 },
+		},
+		Drum = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.21, 0, 0, 0, 0, 0, 0 }, { 0.28, -0.02, 0.07, 0, 0, 0, 0 },
+			{ 0.42, -0.365, -0.50, 0.10, 0, 0, 20 }, { 0.46, -0.365, -0.50, 0.10, 0, 0, 20 }, { 0.60, -0.01, 0.07, 0, 0, 0, 0 },
+			{ 0.67, 0, 0, 0, 0, 0, 0 },
+		},
+	},
+	chill = {
+		-- tip the coolant canister towards you, lift it off to the side, clip a fresh one on, shake the frost off
+		Gun = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.15, -0.02, 0.05, -0.08, 4, 4, 24 }, { 0.27, -0.01, 0.04, -0.08, 2, 3, 20 },
+			{ 0.58, -0.02, 0.05, -0.08, 4, 4, 24 }, { 0.66, 0, 0.02, -0.08, 0, 2, 14 }, { 0.74, -0.03, 0.05, -0.05, 9, 4, -10 },
+			{ 0.82, 0, 0.03, -0.03, 4, 0, 8 }, { 0.95, 0, 0, 0, 0, 0, 0 },
+		},
+		HandL = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.16, -0.095, 0.19, -0.06, 0, 0, 0 }, { 0.20, -0.095, 0.19, -0.06, 0, 0, 0 },
+			{ 0.28, -0.175, 0.22, -0.06, 0, 0, 0 }, { 0.41, -0.42, -0.36, 0.06, 0, 0, 0 }, { 0.46, -0.42, -0.36, 0.06, 0, 0, 0 },
+			{ 0.58, -0.175, 0.22, -0.06, 0, 0, 0 }, { 0.66, -0.095, 0.19, -0.06, 0, 0, 0 }, { 0.71, -0.095, 0.19, -0.06, 0, 0, 0 },
+			{ 0.86, 0, 0, 0, 0, 0, 0 },
+		},
+		Cell = {
+			{ 0, 0, 0, 0, 0, 0, 0 }, { 0.20, 0, 0, 0, 0, 0, 0 }, { 0.28, -0.08, 0.03, 0, 0, 0, 0 }, { 0.41, -0.325, -0.55, 0.12, 0, 0, 0 },
+			{ 0.46, -0.325, -0.55, 0.12, 0, 0, 0 }, { 0.58, -0.08, 0.03, 0, 0, 0, 0 }, { 0.66, 0, 0, 0, 0, 0, 0 },
+		},
+	},
 }
 
 -- After a shot, for the guns that need working by hand.
@@ -8019,8 +9195,19 @@ local FIRE: { [string]: { [string]: { Key } } } = {
 		Pump = { { 0, 0, 0, 0, 0, 0, 0 }, { 0.45, 0, 0, 0, 0, 0, 0 }, { 0.65, 0, 0, 0.075, 0, 0, 0 }, { 0.84, 0, 0, 0, 0, 0, 0 } },
 		HandL = { { 0, 0, 0, 0, 0, 0, 0 }, { 0.45, 0, 0, 0, 0, 0, 0 }, { 0.65, 0, 0, 0.075, 0, 0, 0 }, { 0.84, 0, 0, 0, 0, 0, 0 } },
 	},
+	saucer = { -- the drum drops a disc into the slot
+		Drum = { { 0, 0, 0, 0, 0, 0, 0 }, { 0.20, 0, 0, 0, 0, 0, 0 }, { 0.32, 0, -0.018, 0, 0, 0, 0 }, { 0.45, 0, 0, 0, 0, 0, 0 } },
+	},
 }
 GunAnim.fireTime = 0.72 -- seconds, just inside the Scatter Cannon's cooldown
+
+-- The Arc Repeater shakes harder the faster it spins (0 to 1).
+function GunAnim.shiver(spin: number): CFrame
+	local function r(): number
+		return (math.random() * 2 - 1) * 0.004 * spin * S
+	end
+	return CFrame.new(r(), r(), 0)
+end
 
 -- The left hand comes off the gun and lobs a grenade past the camera, while the right pulls the gun aside.
 GunAnim.throwTime = 0.5
@@ -8160,7 +9347,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -8180,7 +9367,7 @@ local S = T.S
 local HeldGuns = {}
 
 local MELEE_TIME = 0.45
-local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true }
+local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true, Drum = true }
 local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
 local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
 
@@ -8380,7 +9567,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -8507,7 +9694,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -8844,7 +10031,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -9011,6 +10198,11 @@ function Impacts.shot(res: RaycastResult?)
 	end
 end
 
+-- A disc has glanced off a wall.
+function Impacts.ricochet(at: Vector3)
+	sparks("wall", at)
+end
+
 local function weigh(seconds: number)
 	ViewModel.contact(seconds)
 	Effects.knock(0.35)
@@ -9073,7 +10265,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -9216,7 +10408,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="63">
+        <Item class="LocalScript" referent="68">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -9224,13 +10416,14 @@ return Input
 --   Touch      the on-screen buttons themselves
 --   Aim        aim help for sticks and thumbs, and the red crosshair
 --   Weapons    ammo, firing, reload, swap, melee, grenades, zoom
---   Projectiles  Comets, Bounce Orbs and grenades in the air
+--   Projectiles  Comets, Bounce Orbs, Saucer discs and grenades in the air
 --   Pickups    guns and grenades on their pads, the countdown to the next, and swapping
 --   Movement   crouch, jump pads, blasts that throw you, the Cleaver's lunge
 --   ViewModel  the gun in your hands
 --   GunAnim    its reload and melee moves
 --   HeldGuns   the guns in everyone else's hands: aiming, reloading, striking
---   Tracers    shot lines
+--   Tracers    shot lines, lightning and beams
+--   Frost      the Chill Ray's frost, on you and on others
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
@@ -9250,6 +10443,7 @@ local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Effects = require(script.Parent.Effects)
+local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
@@ -9302,6 +10496,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Projectiles.step(dt)
 	Effects.step(dt, now)
 	Impacts.step(now)
+	Tracers.step(now)
+	Frost.step(dt)
 	Ragdolls.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Hill.step(now, char)
@@ -9406,7 +10602,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -9424,6 +10620,15 @@ local Movement = {}
 
 local crouched = false
 
+-- Your walking speed: slower crouched, and slower the more frost the Chill Ray has put on you.
+local function pace(hum: Humanoid)
+	local chill = (hum.Parent :: Instance):GetAttribute("Chill") or 0
+	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill)
+	if math.abs(hum.WalkSpeed - speed) > 0.01 then
+		hum.WalkSpeed = speed
+	end
+end
+
 function Movement.setCrouch(on: boolean)
 	crouched = on
 	local char = player.Character
@@ -9432,7 +10637,7 @@ function Movement.setCrouch(on: boolean)
 		-- EyeLift puts everyone's eyes at the same height, whatever their avatar's shape (Characters/Armor.luau)
 		local lift = (char :: Model):GetAttribute("EyeLift") or 0
 		hum.CameraOffset = Vector3.new(0, if on then lift - T.crouchDrop else lift, 0)
-		hum.WalkSpeed = if on then T.walkSpeed * T.crouchSpeedMult else T.walkSpeed
+		pace(hum)
 	end
 end
 
@@ -9499,6 +10704,7 @@ end
 
 -- Every frame while alive.
 function Movement.step(hum: Humanoid, hrp: BasePart)
+	pace(hum)
 	if prey then
 		stepLunge(hum, hrp)
 		return
@@ -9532,7 +10738,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -9854,7 +11060,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -10158,10 +11364,10 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="72">
           <Properties>
             <string name="Name">Projectiles</string>
-            <string name="Source"><![CDATA[-- Comets, Bounce Orbs and grenades as this client sees them. Each flies here on the same path as on the server
+            <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
 -- (shared/Projectiles.luau) until the server says it has burst. Your own start the moment you fire, without waiting.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10170,12 +11376,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local Effects = require(script.Parent.Effects)
+local Impacts = require(script.Parent.Impacts)
 
 local player = Players.LocalPlayer
 
 local Projectiles = {}
 
-local SCALE = { frag = 1.4, pulse = 1.4, comet = 1.6 } -- bigger than life, to be seen coming
+local SCALE = { frag = 1.4, pulse = 1.4, comet = 1.6, disc = 2.4 } -- bigger than life, to be seen coming
 local EASE = 0.15 -- seconds to glide onto the true path: from the gun's barrel, as the path starts at the eye
 local WAIT = 1 -- how long a copy waits, hidden, for the server to say where it burst
 
@@ -10236,7 +11443,7 @@ local function makeModel(kind: string): Model
 	trail.Attachment0, trail.Attachment1 = a, b
 	trail.Color = ColorSequence.new(d.color)
 	trail.Transparency = NumberSequence.new(0.3, 1)
-	trail.WidthScale = NumberSequence.new(1, 0.2)
+	trail.WidthScale = if d.direct then NumberSequence.new(0.4, 0.1) else NumberSequence.new(1, 0.2)
 	trail.Lifetime = if d.contact then 0.5 else 0.25
 	trail.FaceCamera = true
 	trail.LightEmission = 0.8
@@ -10255,7 +11462,7 @@ local function pose(s: Shown): CFrame
 	if T.Projectiles[f.kind].contact then
 		return CFrame.lookAt(at, at + f.vel)
 	end
-	return CFrame.new(at) * s.spin
+	return CFrame.new(at) * s.spin -- discs spin flat
 end
 
 local function show(key: string, flight: Flight.Flight, from: Vector3?)
@@ -10329,7 +11536,12 @@ function Projectiles.step(dt: number)
 			continue
 		end
 		s.since += dt
-		if not s.flight.bounced then
+		if T.Projectiles[s.flight.kind].direct then
+			s.spin *= CFrame.Angles(0, 25 * dt, 0)
+			if s.flight.bounced then
+				Impacts.ricochet(s.flight.pos)
+			end
+		elseif not s.flight.bounced then
 			s.spin *= CFrame.Angles(-9 * dt, 0, 4 * dt) -- tumbles in the air
 		end
 		s.model:PivotTo(pose(s))
@@ -10340,7 +11552,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="73">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -10370,7 +11582,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="69">
+        <Item class="ModuleScript" referent="74">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -10717,7 +11929,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="70">
+        <Item class="ModuleScript" referent="75">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -10848,7 +12060,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="71">
+        <Item class="ModuleScript" referent="76">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -10963,7 +12175,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="72">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -11123,7 +12335,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="73">
+        <Item class="ModuleScript" referent="78">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -11449,7 +12661,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="74">
+        <Item class="ModuleScript" referent="79">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -11550,7 +12762,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="75">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -11715,10 +12927,11 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="76">
+        <Item class="ModuleScript" referent="81">
           <Properties>
             <string name="Name">Tracers</string>
-            <string name="Source"><![CDATA[-- Tracers: a quick bright line from a muzzle to where the shot landed.
+            <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
+-- jagged bolt for the Arc Repeater and a steady beam for the Chill Ray.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
@@ -11726,10 +12939,68 @@ local S = T.S
 
 local Tracers = {}
 
--- One shot of a weapon (its Tuning entry): the Rail burns a thick beam that lingers, and pellets show only as they leave.
+local WHITE = Color3.new(1, 1, 1)
+local AWAY = CFrame.new(0, -500, 0)
+local SPARE = 60 -- how many unused lines to keep: the fast guns need a lot of them
+
+type Line = { part: Part, start: number, time: number }
+local lines: { Line } = {}
+local spare: { Part } = {}
+
+local function newPart(): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Parent = workspace
+	return p
+end
+
+function Tracers.show(from: Vector3, to: Vector3, color: Color3, width: number?, seconds: number?)
+	local len = (to - from).Magnitude
+	if len < 0.05 then
+		return
+	end
+	local p = table.remove(spare) or newPart()
+	p.Color = color
+	p.Transparency = 0
+	p.Size = Vector3.new(width or 0.05, width or 0.05, len)
+	p.CFrame = CFrame.lookAt((from + to) / 2, to)
+	table.insert(lines, { part = p, start = os.clock(), time = seconds or 0.1 })
+end
+
+-- A crooked bolt, different every time (lightning in src/game.js).
+local function lightning(from: Vector3, to: Vector3, color: Color3)
+	local len = (to - from).Magnitude
+	local n = math.clamp(math.floor(len / (2 * S)), 3, 7)
+	local wobble = 0.12 * S + len * 0.004
+	local last = from
+	for i = 1, n do
+		local at = from:Lerp(to, i / n)
+		if i < n then
+			at += Vector3.new(math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1) * wobble
+		end
+		Tracers.show(last, at, if i % 3 == 0 then WHITE else color, 0.09, 0.07)
+		last = at
+	end
+end
+
+-- One shot of a weapon (its Tuning entry). The Rail burns a thick beam that lingers, and pellets show only as they leave.
 function Tracers.shot(def, from: Vector3, to: Vector3)
-	if def.id == "rail" then
+	if (to - from).Magnitude < 0.5 then
+		return
+	elseif def.id == "rail" then
 		Tracers.show(from, to, def.tracer, 0.22, 0.35)
+	elseif def.id == "marksman" then
+		Tracers.show(from, to, def.tracer, 0.09, 0.2)
+	elseif def.id == "arc" then
+		lightning(from, to, def.tracer)
+	elseif def.chill then -- each piece lasts until the next, so it looks like one beam
+		Tracers.show(from, to, def.tracer, 0.2, 0.14)
+		Tracers.show(from, to, WHITE, 0.07, 0.14)
 	elseif def.kind == "pellets" then
 		local off = to - from
 		Tracers.show(from, if off.Magnitude > 7 * S then from + off.Unit * 7 * S else to, def.tracer, 0.08)
@@ -11738,36 +13009,31 @@ function Tracers.shot(def, from: Vector3, to: Vector3)
 	end
 end
 
-function Tracers.show(from: Vector3, to: Vector3, color: Color3, width: number?, seconds: number?)
-	local len = (to - from).Magnitude
-	if len < 0.5 then
-		return
-	end
-	local p = Instance.new("Part")
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Color = color
-	p.Size = Vector3.new(width or 0.05, width or 0.05, len)
-	p.CFrame = CFrame.lookAt((from + to) / 2, to)
-	p.Parent = workspace
-	task.spawn(function()
-		for i = 1, 6 do
-			p.Transparency = i / 6
-			task.wait((seconds or 0.1) / 6)
+-- Every frame: they fade out.
+function Tracers.step(now: number)
+	for i = #lines, 1, -1 do
+		local l = lines[i]
+		local t = (now - l.start) / l.time
+		if t < 1 then
+			l.part.Transparency = math.max(0, t)
+			continue
 		end
-		p:Destroy()
-	end)
+		lines[i] = lines[#lines]
+		lines[#lines] = nil
+		if #spare < SPARE then
+			l.part.CFrame = AWAY
+			table.insert(spare, l.part)
+		else
+			l.part:Destroy()
+		end
+	end
 end
 
 return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="77">
+        <Item class="ModuleScript" referent="82">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -11807,6 +13073,7 @@ local throwStart = -math.huge
 local fireStart = -math.huge
 local slashStart, slashSide = -math.huge, -1
 local lungeUntil = 0 -- the blade stays cocked while you fly at someone
+local spin = 0 -- how hard the Arc Repeater is shaking
 local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
@@ -11903,6 +13170,11 @@ function ViewModel.setLoaded(on: boolean)
 	loaded = on
 end
 
+-- How far the Arc Repeater has spun up, 0 to 1.
+function ViewModel.setSpin(to: number)
+	spin = to
+end
+
 -- Strikes with the gun. `lunge`: seconds you may be flying at someone first, with the gun drawn back.
 function ViewModel.melee(lunge: number)
 	meleeStart = os.clock()
@@ -11983,6 +13255,9 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 		end
 	end
 	place *= Effects.jolt()
+	if spin > 0 then
+		place *= GunAnim.shiver(spin)
+	end
 	place *= gun:GetAttribute("Turn") or CFrame.identity
 	local root = camera.CFrame * place
 	local to = table.create(#parts)
@@ -12017,7 +13292,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="78">
+        <Item class="ModuleScript" referent="83">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -12180,7 +13455,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="79">
+        <Item class="ModuleScript" referent="84">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -12196,6 +13471,7 @@ local T = require(Shared.Tuning)
 local bladeLock = require(Shared.BladeLock)
 local Flight = require(Shared.Projectiles)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
@@ -12216,6 +13492,8 @@ local ammo = {} -- [id] = { mag, reserve }, predicted here, corrected by the ser
 local firing = false
 local triggerFresh = false
 local nextShot = 0
+local spin = 0 -- how far the Arc Repeater has spun up, 0 to 1
+local lastStep = 0
 local burstLeft = 0
 local reloadingUntil = 0
 local zoomed = false
@@ -12434,7 +13712,10 @@ function Weapons.melee()
 	end
 	nextMelee = now + T.meleeCooldown
 	Weapons.used.melee += 1
-	burstLeft = 0
+	if burstLeft > 0 then
+		burstLeft = 0
+		nextShot += weapon().cooldown - weapon().burstGap -- as on the server (Units.endBurst)
+	end
 	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
 	send("Melee", who)
 	Weapons.setZoom(false)
@@ -12544,6 +13825,9 @@ function Weapons.step(now: number)
 	end
 	findTarget()
 	local d = weapon()
+	spin = Spin.after(d, spin, now - lastStep, firing and ammo[d.id].mag > 0 and now >= reloadingUntil)
+	lastStep = now
+	ViewModel.setSpin(spin)
 	if d.kind == "blade" then
 		if firing and triggerFresh and now >= nextShot then
 			triggerFresh = false
@@ -12564,7 +13848,9 @@ function Weapons.step(now: number)
 			Weapons.reload()
 		elseif shoot() then
 			burstLeft = d.burst - 1
-			nextShot = now + (if burstLeft > 0 then d.burstGap else d.cooldown)
+			-- held down, count from when the shot was due: otherwise fast guns fire slower on slow screens
+			local due = if d.mode == "auto" then math.max(nextShot, now - 0.04) else now
+			nextShot = due + (if burstLeft > 0 then d.burstGap else Spin.cooldown(d, spin))
 		end
 	end
 end
