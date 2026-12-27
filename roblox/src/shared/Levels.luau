@@ -86,7 +86,7 @@ local WEEKLY: { { Challenge } } = {
 	{
 		{ id = "w_power25", count = "power", goal = 25, text = "Get 25 power weapon kills" },
 		{ id = "w_melee20", count = "melee", goal = 20, text = "Get 20 melee kills" },
-		{ id = "w_hill180", count = "hill", goal = 180, text = "Score 3 minutes in Hill Hop" },
+		{ id = "w_hill180", count = "hill", goal = 180, text = "Hold a hill or core 3 minutes" },
 		{ id = "w_grenade12", count = "grenade", goal = 12, text = "Get 12 grenade kills" },
 		{ id = "w_streak10", count = "streak", goal = 10, text = "3 kills in one life, 10 times" },
 	},

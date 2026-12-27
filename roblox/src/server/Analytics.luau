@@ -132,7 +132,7 @@ local function useOf(p: Player, how: string): Use?
 end
 
 local function sendGuns(p: Player, r: Record)
-	local mode = Modes.now.name
+	local mode = Modes.title(Modes.id) -- with its party rules
 	for name, use in r.guns do
 		for event, n in { WeaponShots = use.shots, WeaponHits = use.hits, WeaponKills = use.kills } do
 			if n > 0 then
@@ -147,7 +147,7 @@ end
 -- "Match" has two steps, started and finished, so the drop between them is the players who left before the end. Matches in
 -- private servers are left out, since their owner can cut one short.
 local function step(p: Player, id: string, n: number, name: string)
-	local mode, map = Modes.now.name, World.map.title
+	local mode, map = Modes.title(Modes.id), World.map.title
 	if not Host.isPrivate() then
 		whenReady(p, function(device)
 			deliver("LogFunnelStepEvent", p, "Match", id, n, name, fields(device, mode, map))

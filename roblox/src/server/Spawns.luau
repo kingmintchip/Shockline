@@ -7,7 +7,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Armor = require(Shared.Characters.Armor)
+local BigParts = require(Shared.Characters.BigParts)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Cosmetics = require(script.Parent.Cosmetics)
@@ -85,7 +87,7 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	local hum = char:WaitForChild("Humanoid") :: Humanoid
 	hum.WalkSpeed = T.walkSpeed
 	hum.UseJumpPower = true
-	hum.JumpPower = T.jumpVel
+	hum.JumpPower = Party.jumpVel()
 	hum.MaxHealth = 100
 	hum.Health = 100
 	-- Clients drop a ragdoll and hide this body (client Ragdolls.luau). Breaking the joints would break the welds that hold
@@ -130,6 +132,7 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 		singleCollider(char)
 	end
+	BigParts.scale(char, (Party.head()), Party.handScale())
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)

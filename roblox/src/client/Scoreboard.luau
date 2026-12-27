@@ -82,7 +82,7 @@ local function draw()
 	local grey, white = Color3.fromRGB(170, 176, 200), Color3.new(1, 1, 1)
 	local n = 1
 	local hill = board[1] ~= nil and board[1].hill ~= nil
-	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then "Hill" else "", "Kills", "Deaths", grey)
+	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then (if string.find(workspace:GetAttribute("Mode") or "", T.Modes.wire.name, 1, true) then "Core" else "Hill") else "", "Kills", "Deaths", grey)
 	local function addUnit(s, place: number)
 		n += 1
 		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)

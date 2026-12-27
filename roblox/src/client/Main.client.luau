@@ -14,6 +14,8 @@
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
+--   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
+--   Funhouse   wobbling heads, popped heads and confetti
 --   Menus      the menu buttons and the panel they open
 --   Settings   sensitivity, field of view, volume and button places, and saving them
 --   SettingsMenu  the menu to change them
@@ -42,6 +44,7 @@ local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
+local Funhouse = require(script.Parent.Funhouse)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
@@ -66,6 +69,7 @@ local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
+local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
 
@@ -85,6 +89,7 @@ Progress.start()
 Device.start()
 Locker.start()
 Range.start()
+Funhouse.start()
 Onboarding.start()
 
 RunService.RenderStepped:Connect(function(dt)
@@ -108,9 +113,11 @@ RunService.RenderStepped:Connect(function(dt)
 	Tracers.step(now)
 	Frost.step(dt)
 	Ragdolls.step(now)
+	Funhouse.step(dt)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Audio.step(now, if armed then char else nil, hum, hrp)
 	Hill.step(now, char)
+	Wire.step(now)
 	Hud.step(dt, now, char)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
@@ -120,6 +127,7 @@ end)
 
 RunService.PreSimulation:Connect(function(dt)
 	HeldGuns.step(dt, os.clock())
+	Funhouse.pose(dt)
 end)
 
 -- Tell the others how far up or down we look, ten times a second when it changes.

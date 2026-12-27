@@ -79,7 +79,7 @@ local function newServer(o: any?)
 		Cosmetics = { grant = function(p, id) s.granted[p] = s.granted[p] or {}; s.granted[p][id] = true; return true end },
 		Profile = { get = function(p) return s.data[p] end, onLoaded = function(f) loaded = f end },
 		Units = { state = s.state, isPlayer = function(u) return not u.IsBot end, teamIndex = function(u) return s.team[u] end },
-		Config = { analyticsLog = options.log == true }, Host = Host, Modes = { now = T.Modes.slayer }, World = { map = { title = "Confetti" } },
+		Config = { analyticsLog = options.log == true }, Host = Host, Modes = { id = "slayer", now = T.Modes.slayer, title = function() return T.Modes.slayer.name end }, World = { map = { title = "Confetti" } },
 		Remotes = { Device = "Device" }, Suspicion = { listen = function(_, f) remote = f end },
 	}
 	local names = setmetatable({}, { __index = function(_, k) return k end })

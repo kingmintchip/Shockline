@@ -4,7 +4,7 @@
 --   shot      (unit, gun id)              one shot of a burst counts as one
 --   hurt      (victim, attacker, how, kind)   kind: "shield", "pop" (that broke the shield) or "body"
 --   killed    (victim, killer or nil, how)    how: as in the kill feed, such as "Mag Pistol (headshot)"
---   hill      (unit, seconds)             they scored on the hill for that long
+--   hill      (unit, seconds)             they scored for that long, on the hill or with the Live Wire
 --   finished  (winner)                    the match is over; a unit, a team's number or nil, as in Match.onFinish
 --   skipped   ()                          it was cut short
 --   level     (player, level)             they reached it

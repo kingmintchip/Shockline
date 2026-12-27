@@ -55,7 +55,8 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 
 local env, loaded = nil, {}
-local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig" }
+local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
+	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers" }
 local function load(path)
 	if not loaded[path] then
 		local e = table.clone(env)
@@ -413,9 +414,11 @@ for _, shape in SHAPES do
 	char:FindFirstChildOfClass("Humanoid").Health = 100
 	arena = { char }
 	assert(HeldGuns.fire(char) == nil, "no gun yet")
-	for _, id in GUN_IDS do
+	local held = table.clone(GUN_IDS)
+	table.insert(held, "core") -- Live Wire
+	for _, id in held do
 		char:SetAttribute("Gun", id)
-		for _, act in if id == "blade" then { "none", "slash", "throw" } else { "none", "reload", "melee", "throw" } do
+		for _, act in if id == "core" then { "none", "melee" } elseif id == "blade" then { "none", "slash", "throw" } else { "none", "reload", "melee", "throw" } do
 			HeldGuns.act(char, act, 1)
 			for t = 0, 1, 0.1 do
 				HeldGuns.step(1 / 60, 10 + t)
@@ -454,9 +457,10 @@ for _, shape in SHAPES do
 	char.Parent, arena = nil, {}
 	HeldGuns.step(1 / 60, 21) -- forgets a character that has gone
 end
-print("ok: every shape holds, reloads, strikes, slashes and throws with all eleven weapons, and shots start at the barrel")
+print("ok: every shape holds, reloads, strikes, slashes and throws with all eleven weapons and the Live Wire core, and shots start at the barrel")
 -- ---------------------------------------------------------------- 5. ragdolls: a limp body starts exactly as it stood
 TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
+TREE.Funhouse = "client/Funhouse"
 loaded["client/Round"] = { watch = function() end }
 services.CollectionService.GetTags = function() return {} end
 env.PhysicalProperties = roblox.PhysicalProperties
@@ -516,6 +520,62 @@ for i, shape in SHAPES do
 	end
 end
 print("ok: every shape goes limp, blows apart and melts from the pose it died in")
+-- ---------------------------------------------------------------- 6. Funhouse: big heads and hands, and heads that pop off
+env.workspace, env.math = ws, math
+env.next = next
+local BigParts, Funhouse = load("Characters/BigParts"), load("client/Funhouse")
+local function span(char, names) -- the box round some armor pieces, seen from the part that wears them, and the lowest point
+	local lo, hi = V3.one * math.huge, V3.one * -math.huge
+	for _, d in char.Armor:GetChildren() do
+		local w = d:FindFirstChildOfClass("Weld")
+		if names[w.Part0.Name] then
+			local half = d.Size / 2
+			for k = 0, 7 do
+				local at = w.C0 * Vector3.new(if k % 2 == 0 then half.X else -half.X, if k // 2 % 2 == 0 then half.Y else -half.Y, if k // 4 == 0 then half.Z else -half.Z)
+				lo, hi = lo:Min(at), hi:Max(at)
+			end
+		end
+	end
+	return hi - lo, lo.Y
+end
+for _, shape in SHAPES do
+	local plain, big = avatar(shape), avatar(shape)
+	Armor.dress(plain, Color3.fromRGB(255, 106, 31))
+	Armor.dress(big, Color3.fromRGB(255, 106, 31))
+	local pieces = #big.Armor:GetChildren()
+	BigParts.scale(big, 3, 2.6)
+	assert(#big.Armor:GetChildren() == pieces, "every piece is still there")
+	for _, part in { { "Head", 3 }, { "LeftHand", 2.6 }, { "RightHand", 2.6 } } do
+		local was, now = span(plain, { [part[1]] = true }), span(big, { [part[1]] = true })
+		near(now, was * part[2], `{shape.name}'s big {part[1]}`, 0.001)
+	end
+	near(span(big, { UpperTorso = true }), span(plain, { UpperTorso = true }), "the chest stays as it was")
+	-- the helmet still sits on the neck
+	local neck = big.Head.NeckRigAttachment.CFrame.Position.Y
+	local _, bottom = span(big, { Head = true })
+	local _, before = span(plain, { Head = true })
+	assert(math.abs((bottom - neck) - (before - neck) * 3) < 0.01, "grows from the neck")
+
+	ws:SetAttribute("Rules", "bighead")
+	Hitbox.attach(big)
+	big:FindFirstChild("HumanoidRootPart").AssemblyLinearVelocity = Vector3.new()
+	big.Parent = ws
+	Ragdolls.fall(big, big.HumanoidRootPart.CFrame.Position + Vector3.new(0, 0, 10), 14, nil)
+	local loose, helmet = ws:FindFirstChild("LooseHead"), 0
+	for _, d in loose:GetChildren() do
+		helmet += if string.find(d.Name, "^helmet__") then 1 else 0
+	end
+	assert(helmet == 5 and #loose:GetChildren() == 6, `the helmet flies off whole: {helmet}`)
+	for _, d in ws.Body.Armor:GetChildren() do
+		assert((d.Transparency == 1) == (string.find(d.Name, "^helmet__") ~= nil), `{d.Name} on the body left behind`)
+	end
+	Ragdolls.clear()
+	Funhouse.clear()
+	assert(not ws:FindFirstChild("LooseHead"), "swept up")
+	ws:SetAttribute("Rules", nil)
+	big.Parent = nil
+end
+print("ok: big heads and hands grow from the joint on every shape, and a popped head takes the whole helmet")
 if outDir then
 	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
 end

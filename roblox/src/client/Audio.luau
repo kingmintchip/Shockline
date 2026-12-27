@@ -337,11 +337,11 @@ function Audio.hurt(victim: Model, byMe: boolean, known: boolean, kind: string, 
 	end
 end
 
--- From the server: someone died. `special` is "explode", "melt" or nil.
+-- From the server: someone died. `special` is "explode", "melt", "confetti" or nil.
 function Audio.died(char: Model?, special: string?)
 	Audio.from("death", char)
 	if special then
-		Audio.from(if special == "explode" then "gib" else "melt", char)
+		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
 	end
 end
 

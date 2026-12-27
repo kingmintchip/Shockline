@@ -10,6 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
+local Party = require(script.Parent.Party)
 local S = T.S
 
 local MapBuilder = {}
@@ -210,7 +211,7 @@ function MapBuilder.applyLighting(map)
 	-- The defaults here are Confetti's; a map changes them with its `lighting` table (LIGHTING in export_map.py).
 	-- Tuned by eye in Studio against the browser build: Roblox's defaults wash Confetti's whites out.
 	local look = map.look or {}
-	workspace.Gravity = T.gravity
+	workspace.Gravity = Party.gravity()
 	Lighting.ClockTime = 13
 	Lighting.Brightness = 2
 	Lighting.ExposureCompensation = -0.4

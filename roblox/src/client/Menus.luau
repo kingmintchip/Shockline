@@ -129,6 +129,13 @@ function Menus.makeButton(id: string, text: string, on: boolean, press: () -> ()
 	b.TextColor3 = if on then NAVY else WHITE
 	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Text = text
+	if #text > 24 then -- party modes have long names: shrink them to fit
+		b.TextScaled = true
+		b.TextWrapped = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 15
+		limit.Parent = b
+	end
 	Menus.round(b)
 	b.Activated:Connect(press)
 	return b

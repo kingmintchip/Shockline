@@ -7,7 +7,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Cosmetics = require(Shared.Cosmetics)
+local Party = require(Shared.Party)
 local Guns = require(Shared.Weapons.Guns)
+local CoreLook = require(script.Parent.CoreLook)
 local Effects = require(script.Parent.Effects)
 local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
@@ -42,11 +44,54 @@ local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
 local shownSkin: string?, shownTrim: string? = nil, nil
 
+-- The core over an open right hand (the Carbine's), for Live Wire.
+local function makeCore(models: Instance?): Model
+	local m = CoreLook.make(0.17, Vector3.new(0, 0.07, -0.2) * S, false)
+	local src = models and models:FindFirstChild("carbine") :: Model?
+	local from = src and src.PrimaryPart
+	if src and from then
+		for _, d in src:GetChildren() do
+			if d:GetAttribute("Piece") == "HandR" then
+				local c = d:Clone() :: BasePart
+				c:ClearAllChildren() -- its weld to the gun
+				c.CFrame = from.CFrame:ToObjectSpace((d :: BasePart).CFrame)
+				c.Parent = m
+			end
+		end
+		m:SetAttribute("View", src:GetAttribute("View"))
+	end
+	return m
+end
+
+-- Big Hands: grows each glove about its own middle.
+local function growHands(m: Model)
+	local by = Party.handScale() * 0.6 -- less than on the body, or they would hide the arena
+	if by <= 1 then
+		return
+	end
+	for _, name in { "HandL", "HandR" } do
+		local glove, middle = {}, Vector3.zero
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") and d:GetAttribute("Piece") == name then
+				table.insert(glove, d)
+				middle += d.Position
+			end
+		end
+		for _, p in glove do
+			local at = middle / #glove
+			p.Size *= by
+			p.CFrame = p.CFrame.Rotation + at + (p.Position - at) * by
+		end
+	end
+end
+
 local function makeGun(id: string): Model
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
 	local src = models and models:FindFirstChild(id)
 	local m: Model
-	if src and src:IsA("Model") then
+	if id == "core" then
+		m = makeCore(models)
+	elseif src and src:IsA("Model") then
 		m = src:Clone()
 	else
 		m = Instance.new("Model")
@@ -75,6 +120,7 @@ local function makeGun(id: string): Model
 			d.CastShadow = false
 		end
 	end
+	growHands(m)
 	m.Parent = camera
 	return m
 end

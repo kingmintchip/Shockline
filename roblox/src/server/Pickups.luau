@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local PickupPads = require(Shared.PickupPads)
 local Projectiles = require(Shared.Projectiles)
 local Guard = require(script.Parent.Guard)
@@ -31,6 +32,7 @@ type Pickup = {
 	mag: number,
 	reserve: number,
 	expires: number?, -- only on dropped guns
+	off: boolean?, -- a gun on its pad, which stays away in Grab Bag
 }
 local all: { Pickup } = {}
 local byPart: { [Instance]: Pickup } = {}
@@ -82,6 +84,12 @@ local function remove(p: Pickup)
 	p.part:Destroy()
 end
 
+-- Puts a pad's gun away for Grab Bag, or back.
+local function setOff(p: Pickup)
+	p.off = p.kind == "weapon" and not p.expires and Party.has("grabbag")
+	p.part.Parent = if p.off then nil else folder
+end
+
 -- Fills the pads of the map in play. The old map took its pickups with it.
 local function place()
 	table.clear(all)
@@ -94,7 +102,7 @@ local function place()
 	for _, pad in PickupPads.list(World.map) do
 		local p = add(pad.kind, pad.pos, pad.items, pad.respawn)
 		fill(p)
-		p.part.Parent = folder
+		setOff(p)
 		health += if pad.kind == "health" then 1 else 0
 	end
 	workspace:SetAttribute("HealthPacks", health)
@@ -114,6 +122,7 @@ function Pickups.reset()
 		else
 			p.turn = 1
 			fill(p)
+			setOff(p)
 		end
 	end
 end
@@ -205,7 +214,7 @@ local function touch(u, p: Pickup, feet: Vector3)
 			Units.sendGrenades(u)
 			Units.hud(u, "got", `{T.Projectiles[kind].name} grenades`)
 		end
-	else
+	elseif not st.core then
 		local id = item(p)
 		local d, have = T.Weapons[id], st.weapons[id]
 		if have then
@@ -238,7 +247,7 @@ function Pickups.take(u, part: Instance?)
 	local p = if typeof(part) == "Instance" then byPart[part] else nil
 	local st = Units.state[u]
 	local feet = st and st.alive and feetOf(u)
-	if p and feet and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
+	if p and feet and not p.off and not st.core and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
 		swapFor(u, p, st.slot, feet)
 	end
 end
@@ -253,9 +262,9 @@ function Pickups.wanted(u): Vector3?
 	local best, bestD = nil, math.huge
 	for _, p in all do
 		local id = item(p)
-		local want = p.ready and (if p.kind == "health" then st.health < T.maxHealth * 0.7
+		local want = p.ready and not p.off and (if p.kind == "health" then st.health < T.maxHealth * 0.7
 			elseif p.kind == "grenade" then st.grenades[id] == 0
-			else not st.weapons[id] and T.Weapons[id].priority > low)
+			else not st.core and not st.weapons[id] and T.Weapons[id].priority > low)
 		local d = (p.pos - feet).Magnitude
 		if want and d < bestD then
 			best, bestD = p.pos, d
@@ -279,7 +288,7 @@ function Pickups.step(now: number)
 		if feet then
 			for i = #all, 1, -1 do
 				local p = all[i]
-				if p and p.ready and inReach(p, feet, 0) then
+				if p and p.ready and not p.off and inReach(p, feet, 0) then
 					touch(u, p, feet)
 				end
 			end

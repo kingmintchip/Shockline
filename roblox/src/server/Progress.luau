@@ -24,7 +24,7 @@ local STREAK = 3 -- kills in one life
 -- What a kill counts towards, by how it was made (as the kill feed says it, without what is in brackets).
 local KINDS: { [string]: string } = { Melee = "melee" }
 for id, d in T.Weapons do
-	KINDS[d.name] = if d.power then "power" elseif table.find(T.Loadout, id) then id else "field"
+	KINDS[d.name] = if d.kind == "core" then "melee" elseif d.power then "power" elseif table.find(T.Loadout, id) then id else "field"
 end
 for kind in T.Grenades.max do
 	KINDS[T.Projectiles[kind].name] = "grenade"

@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
 local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
@@ -23,7 +24,8 @@ local function sendDeath(victim, killer, how: string, from: Vector3?)
 	local D = T.Deaths
 	local kc = killer and killer ~= victim and killer.Character
 	local weapon = string.gsub(how, " %(headshot%)$", "")
-	local special = if math.random() < (D.melt[weapon] or 0) then "melt"
+	local special = if Party.has("confetti") then "confetti" -- in place of all the others
+		elseif math.random() < (D.melt[weapon] or 0) then "melt"
 		elseif math.random() < (D.explode[weapon] or 0) then "explode"
 		else nil
 	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special)

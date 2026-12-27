@@ -244,8 +244,8 @@ function Hud.feed(killer: string, victim: string, how: string, killerTeam: numbe
 	Debris:AddItem(l, 6)
 end
 
--- reserve is nil for a gun that has none, like the Ion Cleaver and its battery.
-function Hud.ammo(weaponName: string, mag: number, reserve: number?, reloading: boolean)
+-- reserve is nil for a gun that has none, like the Ion Cleaver and its battery. mag is "" for the core in Live Wire.
+function Hud.ammo(weaponName: string, mag: number | string, reserve: number?, reloading: boolean)
 	ammoText.Text = if reloading then "RELOADING" elseif reserve then `{mag}  /  {reserve}` else tostring(mag)
 	weaponText.Text = weaponName
 end
