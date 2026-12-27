@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Cosmetics = require(Shared.Cosmetics)
 local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
 local S = T.S
@@ -21,6 +22,8 @@ local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
 
 type Held = {
 	id: string?,
+	owner: Player?, -- nil for bots
+	skin: string?, -- what the gun is painted
 	rig: any,
 	gun: Model?,
 	muzzle: Attachment?,
@@ -65,7 +68,7 @@ local function drop(h: Held)
 	if h.gun then
 		h.gun:Destroy()
 	end
-	h.gun, h.muzzle, h.id, h.act = nil, nil, nil, nil
+	h.gun, h.muzzle, h.id, h.act, h.skin = nil, nil, nil, nil, nil
 	h.mags = {}
 end
 
@@ -136,7 +139,7 @@ function HeldGuns.step(dt: number, now: number)
 			if not rig then
 				continue -- still loading
 			end
-			h = { rig = rig, mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
+			h = { rig = rig, owner = Players:GetPlayerFromCharacter(char), mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
@@ -145,6 +148,11 @@ function HeldGuns.step(dt: number, now: number)
 		end
 		if id ~= h.id then
 			take(char, h, id)
+		end
+		local skin = Cosmetics.worn(h.owner, id)
+		if skin ~= h.skin and h.gun then
+			h.skin = skin
+			Guns.wear(h.gun, Cosmetics.paints(skin))
 		end
 		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
 			continue

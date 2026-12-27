@@ -3,6 +3,7 @@
 Runs the real Armor, Hitbox, GunPose, Guns and HeldGuns modules in lune (https://github.com/lune-org/lune) on R15 rigs
 built from the classic avatar's part sizes, stretched into other shapes. Checks that:
   * the armor lines up whatever scale and turn Studio's importer gave it
+  * helmets and trims go on and come off again, and never touch the team or shield colours
   * every avatar ends with its neck at the same height and gets the identical hitbox
   * a character in the arena gets a gun, and its shots start at that gun's barrel, also while it reloads and strikes
   * a ragdoll starts in the pose its owner died in, with every limb still attached
@@ -11,7 +12,7 @@ Usage: python3 tools/roblox/test_armor.py [path to lune] [folder to write each p
 """
 import json, os, subprocess, sys, tempfile
 
-from export_armor import OUT_GLB
+from export_armor import HELMETS_GLB, OUT_GLB
 from export_guns import OUT_GLB as GUNS_GLB
 from export_guns import ROOT
 from export_map import read_glb
@@ -54,7 +55,7 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 
 local env, loaded = nil, {}
-local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig" }
+local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig" }
 local function load(path)
 	if not loaded[path] then
 		local e = table.clone(env)
@@ -180,6 +181,7 @@ local function settle(char, transforms)
 	end
 end
 
+services.HttpService = {}
 local Armor, Hitbox, GunPose, Guns = load("Characters/Armor"), load("Characters/Hitbox"), load("Characters/GunPose"), load("Weapons/Guns")
 local ARMOR, GUNS = load("Characters/ArmorRig"), load("Weapons/GunRig")
 local worst = 0
@@ -192,6 +194,7 @@ end
 -- ---------------------------------------------------------------- 1. any import gives the same armor
 import(data.guns, "shockline_guns", 1, 2, false)
 assert(Guns.install())
+import(data.helmets, "shockline_helmets", 0.1, 1, true)
 local reference = nil
 for _, scale in { 1, S, 0.1 } do
 	for quarter = 0, 3 do
@@ -223,6 +226,66 @@ for _, scale in { 1, S, 0.1 } do
 	end
 end
 print("ok: the armor comes out the same over 24 import variations")
+
+-- ---------------------------------------------------------------- cosmetics
+local function look(char)
+	local out = {}
+	for _, p in char:FindFirstChild("Armor"):GetChildren() do
+		local w = p:FindFirstChildOfClass("Weld")
+		local c = p.Color
+		out[p.Name .. w.Part0.Name] = string.format("%d %d %d %s %.2f", c.R * 255 + 0.5, c.G * 255 + 0.5, c.B * 255 + 0.5, p.Material.Name, p.Transparency)
+	end
+	return out
+end
+local function same(a, b, but)
+	for k, v in a do assert(b[k] == v or (but and but(k)), `{k}: {v} became {b[k]}`) end
+	for k in b do assert(a[k] or (but and but(k)), `{k} is new`) end
+end
+local ITEMS = load("Cosmetics").items
+for _, shape in SHAPES do
+	local char = avatar(shape)
+	local ember = Color3.fromRGB(255, 106, 31)
+	Armor.dress(char, ember)
+	char:SetAttribute("Color", ember)
+	Armor.showShield(char, 0.5)
+	settle(char, {})
+	local head = char:FindFirstChild("Head")
+	local before = look(char)
+	Armor.wear(char, {})
+	same(before, look(char))
+	for id, item in ITEMS do
+		if item.slot == "helmet" then
+			Armor.wear(char, { model = item.model, helmet = item.paints })
+			settle(char, {})
+			same(before, look(char), function(k) return k:sub(-4) == "Head" end)
+			local n = 0
+			for _, p in char:FindFirstChild("Armor"):GetChildren() do
+				if p:GetAttribute("Slot") == "helmet" then
+					n += 1
+					local rig = if item.model then ARMOR.helmets[item.model] else ARMOR.slots.helmet
+					for _, pc in rig.pieces do
+						if pc.name == p.Name then
+							local at = head.CFrame * (head:FindFirstChild("NeckRigAttachment").CFrame.Position + Vector3.new(pc.center[1], pc.center[2], pc.center[3]) * S)
+							near(p.CFrame.Position, at, `{shape.name}'s {pc.name}`)
+						end
+					end
+					if p:GetAttribute("Mat") == "Team" then
+						assert(math.abs(p.Color.R - ember.R) < 0.01 and math.abs(p.Color.B - ember.B) < 0.01, id .. " hides the team")
+					end
+				end
+			end
+			assert(n == #(if item.model then ARMOR.helmets[item.model] else ARMOR.slots.helmet).pieces, `{id}: {n} pieces`)
+		elseif item.slot == "trim" then
+			Armor.wear(char, { trim = item.paints })
+			local now, changed = look(char), 0
+			same(before, now, function(k) changed += 1; return k:find("Shell") ~= nil end)
+			assert(changed > 5, id .. " changes nothing")
+		end
+	end
+	Armor.wear(char, { model = "nonsense" })
+	same(before, look(char))
+end
+print("ok: every helmet and trim fits every shape, comes off again, and leaves the team and shield colours alone")
 
 -- ---------------------------------------------------------------- 2. every shape: one height, one hitbox; 3. poses
 local POSES = {
@@ -331,7 +394,9 @@ end
 -- ---------------------------------------------------------------- 4. HeldGuns, as a client runs it
 local arena = {}
 services.CollectionService.GetTagged = function() return arena end
-services.Players = { LocalPlayer = {} }
+local worn = {} -- what the player in the arena has equipped
+local someone = { GetAttribute = function(_, name) return worn[name] end }
+services.Players = { LocalPlayer = {}, GetPlayerFromCharacter = function() return someone end }
 local modules = setmetatable({}, { __index = function(self, k) return TREE[k] or self end })
 services.ReplicatedStorage = {
 	WaitForChild = function() return modules end,
@@ -368,6 +433,20 @@ for _, shape in SHAPES do
 				assert(reach > 0.1 and reach < 1.3, `{shape.name} {id} {act}: shots start {reach} m from the hand`)
 			end
 		end
+	end
+	for _, id in { "carbine", "pistol" } do
+		char:SetAttribute("Gun", id)
+		local function shell()
+			HeldGuns.step(1 / 60, 15)
+			for _, d in char:FindFirstChild("HeldGun"):GetChildren() do
+				if d:GetAttribute("Mat") == "GunCeramic" then return d.Color end
+			end
+		end
+		local standard = shell()
+		worn = { ["Equipped_" .. id] = id .. "_mint" }
+		assert(shell() ~= standard, "others see the skin, also when it changes in your hands")
+		worn = {}
+		assert(shell() == standard, "and the standard look again")
 	end
 	char:FindFirstChildOfClass("Humanoid").Health = 0
 	HeldGuns.step(1 / 60, 20)
@@ -462,7 +541,7 @@ def main():
         with open(script, "w") as f:
             f.write(LUAU)
         with open(data, "w") as f:
-            json.dump({"armor": pieces(OUT_GLB), "guns": pieces(GUNS_GLB)}, f)
+            json.dump({"armor": pieces(OUT_GLB), "helmets": pieces(HELMETS_GLB), "guns": pieces(GUNS_GLB)}, f)
         sys.exit(subprocess.run([lune, "run", script, ROOT, data, *out]).returncode)
 
 

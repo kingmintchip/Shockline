@@ -20,9 +20,10 @@ local Profile = {}
 local VERSION = 1
 local START = {
 	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
-	-- Not used yet: room for levels, the shop and the locker.
+	-- Not used yet: room for levels and the shop.
 	xp = 0,
 	currency = 0,
+	-- Cosmetics.luau
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
 }
@@ -52,6 +53,13 @@ local blankOnly = false
 
 -- Called once as a player leaves (or the server shuts down), just before their last save.
 Profile.onClose = function(_: Player) end
+
+-- Calls `fn` each time a player's data has arrived: once after joining, and again if it had to be loaded afresh. Call this
+-- before players join.
+local onLoaded: { (Player) -> () } = {}
+function Profile.onLoaded(fn: (Player) -> ())
+	table.insert(onLoaded, fn)
+end
 
 local function copy(t)
 	if type(t) ~= "table" then
@@ -99,6 +107,11 @@ local function loaded(s: Session, data)
 		s.player:SetAttribute("NewPlayer", data.stats.matches == 0)
 	end
 	s.player:SetAttribute("MatchesPlayed", data.stats.matches)
+	if not s.closing then
+		for _, fn in onLoaded do
+			task.spawn(fn, s.player)
+		end
+	end
 end
 
 -- One try at taking the lock and reading the data: "ok", "locked", "refused" (we can't read this) or "error".

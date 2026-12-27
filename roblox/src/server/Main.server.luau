@@ -15,6 +15,7 @@
 --   Roster    joining and leaving, bots in the empty slots, even teams
 --   Profile   each player's saved data
 --   Career    what a match adds to it
+--   Cosmetics  the skins, helmets and trims they own and wear
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
@@ -48,6 +49,7 @@ local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
 local Profile = require(script.Parent.Profile)
 local Career = require(script.Parent.Career)
+local Cosmetics = require(script.Parent.Cosmetics)
 local Vote = require(script.Parent.Vote)
 
 Match.onLobby = function()
@@ -64,6 +66,7 @@ Match.onNewMatch = function()
 end
 Profile.start()
 Career.start()
+Cosmetics.start()
 Weapons.start()
 Cleaver.start()
 Bots.init({

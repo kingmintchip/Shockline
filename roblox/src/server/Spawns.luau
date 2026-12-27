@@ -10,6 +10,7 @@ local Armor = require(Shared.Characters.Armor)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
+local Cosmetics = require(script.Parent.Cosmetics)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Units = require(script.Parent.Units)
@@ -131,6 +132,9 @@ function Spawns.paint(u, char: Model)
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
+	if Units.isPlayer(u) then
+		Cosmetics.dress(u, char)
+	end
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
