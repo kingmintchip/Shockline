@@ -11047,7 +11047,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Party = require(Shared.Party)
 local T = require(Shared.Tuning)
 local Quality = require(script.Parent.Quality)
 local Recordings = require(script.Parent.Recordings)
@@ -11399,8 +11398,6 @@ function Audio.died(char: Model?, special: string?)
 	Audio.from("death", char)
 	if special then
 		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
-	elseif Party.has("bighead") or Party.has("bobble") then
-		Audio.from("boing", char) -- their helmet springs off (Ragdolls.luau: only where a body is left)
 	end
 end
 
@@ -12068,6 +12065,7 @@ function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
 	table.insert(helmets, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
+	Audio.at("boing", middle)
 	while #helmets > math.max(4, MOST_HELMETS * Quality.level()) do
 		(table.remove(helmets, 1) :: Loose).model:Destroy()
 	end

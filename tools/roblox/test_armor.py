@@ -54,9 +54,9 @@ roblox.implementProperty("Humanoid", "Died", function() return { Once = function
 roblox.implementProperty("Model", "ChildAdded", function() return { Connect = function() end } end, function() end)
 
 
-local env, loaded = nil, { ["client/Audio"] = { at = function() end } } -- no sound here
+local env, loaded = nil, {}
 local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
-	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
+	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers" }
 local function load(path)
 	if not loaded[path] then
 		local e = table.clone(env)
@@ -462,6 +462,8 @@ print("ok: every shape holds, reloads, strikes, slashes and throws with all elev
 TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
 TREE.Funhouse = "client/Funhouse"
 loaded["client/Round"] = { watch = function() end }
+TREE.Audio = "client/Audio"
+loaded["client/Audio"] = { at = function() end }
 TREE.Impacts = "client/Impacts"
 local bursts = 0
 loaded["client/Impacts"] = { burst = function() bursts += 1 end }

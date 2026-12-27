@@ -191,6 +191,7 @@ function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
 	table.insert(helmets, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
+	Audio.at("boing", middle)
 	while #helmets > math.max(4, MOST_HELMETS * Quality.level()) do
 		(table.remove(helmets, 1) :: Loose).model:Destroy()
 	end
