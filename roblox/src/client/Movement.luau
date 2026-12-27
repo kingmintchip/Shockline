@@ -95,7 +95,7 @@ local function stepLunge(hum: Humanoid, hrp: BasePart)
 	hrp.AssemblyLinearVelocity = off.Unit * rule.lungeSpeed + Vector3.new(0, up, 0)
 end
 
--- Every frame while alive.
+-- Before every physics step while alive (RunService.PreSimulation).
 function Movement.step(hum: Humanoid, hrp: BasePart)
 	pace(hum)
 	Pads.steady(hum, hrp)

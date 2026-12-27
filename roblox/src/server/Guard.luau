@@ -45,10 +45,14 @@ type Track = {
 local tracks: { [Player]: Track } = {}
 
 local mapParams: RaycastParams
+local touchParams = OverlapParams.new()
+touchParams.FilterType = Enum.RaycastFilterType.Include
+touchParams.MaxParts = 1
 local pads: { Pads.Pad } = {}
 local lanes: { BasePart } = {}
 World.onLoad(function()
 	mapParams = Flight.mapParams(World.root)
+	touchParams.FilterDescendantsInstances = mapParams.FilterDescendantsInstances
 	pads = Pads.list(World.root)
 	local folder = World.root:FindFirstChild("Lanes")
 	lanes = {}
@@ -88,6 +92,12 @@ local function grounded(p: Player, pos: Vector3, height: number): boolean
 		end
 	end
 	return false
+end
+
+-- Against a wall or the edge of a ledge, with any part of the body.
+local function touching(pos: Vector3, height: number): boolean
+	local size = Vector3.new(F.touchWidth, height + F.footLift, F.touchWidth)
+	return #workspace:GetPartBoundsInBox(CFrame.new(pos + Vector3.new(0, (F.footLift - height) / 2, 0)), size, touchParams) > 0
 end
 
 -- The fastest upward speed they can have from a pad at `feet`, or 0. If their connection stalled, `was` is where they were
@@ -210,6 +220,9 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	else
 		t.top += t.rise * dt
 		t.rise -= gravity * dt
+		if t.rise < -F.slideFall and touching(pos, height) then
+			t.rise = -F.slideFall -- rubbing down a wall, or caught on an edge for a moment, they fall slower than through air
+		end
 	end
 	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
 	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)

@@ -235,6 +235,7 @@ T.FairPlay = {
 	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
 	padSlack = 1 * S,
 	footWidth = 3, footSlack = 1.5, footLift = 2, -- a little wider than a body
+	touchWidth = 3.5, slideFall = 4, -- someone touching a wall may fall as slowly as this, in studs a second
 	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
 	-- shots
 	fireSlack = 0.25, -- how early a shot may arrive. The rate over time stays exact.

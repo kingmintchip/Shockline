@@ -75,14 +75,10 @@ RunService.RenderStepped:Connect(function(dt)
 	Quality.step(dt)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local alive = hum ~= nil and hum.Health > 0
 	local armed = alive and Round.isArmed()
 	if alive then
 		Weapons.step(now)
-		if hrp then
-			Movement.step(hum :: Humanoid, hrp)
-		end
 	end
 	Pickups.step(dt, now, if alive and not Round.inLobby() then char else nil)
 	Projectiles.step(dt)
@@ -103,6 +99,13 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 RunService.PreSimulation:Connect(function(dt)
+	-- movement sets speeds, so it runs right before the physics, which goes on even while nothing is drawn
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if hum and hrp and hum.Health > 0 then
+		Movement.step(hum, hrp)
+	end
 	HeldGuns.step(dt, os.clock())
 	Funhouse.pose(dt)
 end)
@@ -185,7 +188,8 @@ end)
 -- ---------------------------------------------------------------- each new life
 local function onCharacter(char: Model)
 	Weapons.reset()
-	char:WaitForChild("Humanoid")
+	local hum = char:WaitForChild("Humanoid") :: Humanoid
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- your own machine moves you, so the server can't turn this off
 	Movement.setCrouch(false)
 	Weapons.equip()
 	Movement.reset()
