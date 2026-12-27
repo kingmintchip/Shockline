@@ -118,7 +118,7 @@ In Studio, check:
 - It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
   (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
   echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
-  is) and the set to upload, 89 files. Run it again when the browser game's sounds change, and upload what changed.
+  is) and the set to upload, 91 files. Run it again when the browser game's sounds change, and upload what changed.
 - `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
   but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
   bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.

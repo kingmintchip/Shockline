@@ -25,6 +25,7 @@ export const OWN = {
   explosion: 1.2, bounce: 0.7, orbBounce: 1, ricochet: 1, discHit: 1,
   hit: 0.7, head: 0.7, shieldPop: 1, shieldCharge: 0.8, beep: 1, kill: 0.8, death: 0.8, gib: 1, melt: 1,
   pickup: 1, land: 0.6, lanesOn: 1, lanesOff: 1,
+  partyHorn: 1, boing: 1, // party modes
 };
 
 // How loud it plays everyone else's, right beside you, where that isn't 1 (roblox/src/client/Sounds.luau has the same).
@@ -72,9 +73,10 @@ function trim(x) {
   return y;
 }
 
+// The same sound always gives the same file, so git shows which ones need uploading again.
 export function encode(x, gain, path, args) {
   const y = x.map((v) => v * gain);
-  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', '-', ...args, path], { input: Buffer.from(y.buffer) });
+  const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', '-', ...args, '-fflags', '+bitexact', '-flags', '+bitexact', path], { input: Buffer.from(y.buffer) });
   if (r.status !== 0) throw new Error(String(r.stderr));
 }
 
