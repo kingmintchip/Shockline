@@ -20,7 +20,6 @@ local Host = require(script.Parent.Host)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
-local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 
 local Analytics = {}
