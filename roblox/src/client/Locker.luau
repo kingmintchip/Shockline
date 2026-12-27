@@ -24,6 +24,10 @@ local WIDTH, HEIGHT = 440, 214 -- of the panel, and of the preview, which leaves
 local ON_BODY = { helmet = true, trim = true, emote = true, kill = true } -- the rest are guns
 local TABS = 4 -- to a line
 local ROW, GAP = 38, 6
+-- On a phone there is width to spare but no height, so the tabs share one line, which scrolls if they don't fit, and everything
+-- is tall enough for a thumb.
+local THUMB = 44
+local TAB, WIDEST = 86, 640
 
 local slot = "carbine" -- the one on screen
 
@@ -34,11 +38,13 @@ local function drawPreview()
 end
 
 -- ---------------------------------------------------------------- the choices
--- The colour that says most about an item.
-local function swatch(id: string?): Color3
+-- The colour that says most about an item, if one does.
+local function swatch(id: string?): Color3?
 	local effect = id and KillFx.effects[id]
 	if effect then
 		return effect.make(0).color
+	elseif slot == "emote" or slot == "kill" then
+		return nil
 	end
 	local paints: any = Cosmetics.paints(id) or {}
 	local c = if ON_BODY[slot] then paints.Shell or ArmorRig.paints.Shell else paints.GunCeramic or GunRig.paints.GunCeramic
@@ -57,16 +63,23 @@ local function perform(id: string?)
 	end
 end
 
-local function choice(id: string?, name: string, list: Instance, n: number)
+local function choice(id: string?, name: string, list: Instance, n: number, row: number)
 	local b = Menus.makeButton("item_" .. (id or "standard"), name, Cosmetics.worn(player, slot) == id, function()
 		Remotes.Equip:FireServer(slot, id)
 		perform(id)
 	end)
+	b.Size = UDim2.new(1, -8, 0, row) -- clear of the scroll bar
+	b.Position = UDim2.fromOffset(0, n * (row + GAP))
+	b.Parent = list
+	local color = swatch(id)
+	if not color then
+		return
+	end
 	local dot = Instance.new("Frame")
 	dot.AnchorPoint = Vector2.new(0, 0.5)
 	dot.Position = UDim2.new(0, 10, 0.5, 0)
 	dot.Size = UDim2.fromOffset(18, 18)
-	dot.BackgroundColor3 = swatch(id)
+	dot.BackgroundColor3 = color
 	Menus.round(dot)
 	local char = player.Character
 	local team = char and char:GetAttribute("Color")
@@ -78,14 +91,65 @@ local function choice(id: string?, name: string, list: Instance, n: number)
 		dot.BackgroundColor3 = team :: Color3
 	end
 	dot.Parent = b
-	b.Size = UDim2.new(1, -8, 0, ROW) -- clear of the scroll bar
-	b.Position = UDim2.fromOffset(0, n * (ROW + GAP))
-	b.Parent = list
 end
 
 local scrolledSlot, scrolled = "", 0
+local along = 0 -- how far the line of tabs has been scrolled
+
+local function tabButton(s: any, bar: Instance): TextButton
+	local b = Menus.makeButton("slot_" .. s.id, s.name, s.id == slot, function()
+		slot = s.id
+		Menus.draw("locker")
+	end)
+	b.Parent = bar
+	return b
+end
+
+local function drawTabs(tabs: { any })
+	local bar
+	for i, s in tabs do
+		local line = (i - 1) // TABS
+		local across = math.min(TABS, #tabs - line * TABS)
+		local x = (i - 1) % TABS
+		if x == 0 then
+			bar = Menus.row(ROW)
+		end
+		local b = tabButton(s, bar)
+		b.Size = UDim2.new(1 / across, if x < across - 1 then -GAP else 0, 1, 0)
+		b.Position = UDim2.fromScale(x / across, 0)
+	end
+end
+
+local function drawPhoneTabs(tabs: { any }, width: number)
+	local each = math.max(TAB, (width + GAP) / #tabs - GAP)
+	local bar = Instance.new("ScrollingFrame")
+	bar.Name = "Tabs"
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.BackgroundTransparency = 1
+	bar.BorderSizePixel = 0
+	bar.ScrollBarThickness = 0 -- the last tab in view is cut off, which shows that there are more
+	bar.ScrollingDirection = Enum.ScrollingDirection.X
+	bar.Selectable = false
+	bar.CanvasSize = UDim2.fromOffset(#tabs * (each + GAP) - GAP, 0)
+	for i, s in tabs do
+		local b = tabButton(s, bar)
+		b.TextSize = 13
+		b.Size = UDim2.new(0, each, 1, 0)
+		b.Position = UDim2.fromOffset((i - 1) * (each + GAP), 0)
+	end
+	bar.CanvasPosition = Vector2.new(along, 0)
+	bar:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		along = bar.CanvasPosition.X
+	end)
+	bar.Parent = Menus.row(THUMB)
+end
+
 local function draw(page: Menus.Page)
-	page.width = WIDTH
+	local room = Menus.room()
+	local phone = room.Y < HEIGHT + 2 * (ROW + GAP) + GAP
+	local row = if phone then THUMB else ROW
+	local height = if phone then math.max(2 * (THUMB + GAP), room.Y - THUMB - 2 * GAP) else HEIGHT
+	page.width = if phone then math.clamp(room.X, 300, WIDEST) else WIDTH
 	local tabs, choices, standard = {}, nil, ""
 	for _, s in Cosmetics.slots do
 		local list = Cosmetics.choices(player, s.id)
@@ -104,24 +168,14 @@ local function draw(page: Menus.Page)
 		slot, standard = first.id, first.standard
 		choices = Cosmetics.choices(player, slot) :: { string }
 	end
-	local bar
-	for i, s in tabs do
-		local line = (i - 1) // TABS
-		local across = math.min(TABS, #tabs - line * TABS)
-		local x = (i - 1) % TABS
-		if x == 0 then
-			bar = Menus.row(ROW)
-		end
-		local b = Menus.makeButton("slot_" .. s.id, s.name, s.id == slot, function()
-			slot = s.id
-			Menus.draw("locker")
-		end)
-		b.Size = UDim2.new(1 / across, if x < across - 1 then -GAP else 0, 1, 0)
-		b.Position = UDim2.fromScale(x / across, 0)
-		b.Parent = bar
+	if phone then
+		drawPhoneTabs(tabs, page.width)
+	else
+		drawTabs(tabs)
 	end
 	local top = page.y
 	drawPreview()
+	preview.view.Size = UDim2.fromOffset((page.width - GAP) / 2, height)
 	Menus.mount(preview.view)
 	page.y = top
 	local list = Instance.new("ScrollingFrame")
@@ -133,17 +187,17 @@ local function draw(page: Menus.Page)
 	list.ScrollBarImageColor3 = Menus.GREY
 	list.ScrollingDirection = Enum.ScrollingDirection.Y
 	list.Selectable = false
-	choice(nil, standard, list, 0)
+	choice(nil, standard, list, 0, row)
 	for i, id in choices do
-		choice(id, Cosmetics.items[id].name, list, i)
+		choice(id, Cosmetics.items[id].name, list, i, row)
 	end
-	list.CanvasSize = UDim2.fromOffset(0, (#choices + 1) * (ROW + GAP) - GAP)
+	list.CanvasSize = UDim2.fromOffset(0, (#choices + 1) * (row + GAP) - GAP)
 	list.CanvasPosition = Vector2.new(0, if slot == scrolledSlot then scrolled else 0)
 	scrolledSlot = slot
 	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 		scrolled = list.CanvasPosition.Y -- it stays where it is when you pick something
 	end)
-	list.Parent = Menus.row(HEIGHT, 2)
+	list.Parent = Menus.row(height, 2)
 end
 
 Menus.add("locker", {

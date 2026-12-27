@@ -187,9 +187,20 @@ local function placeAll(height: number, lobby: boolean)
 	panel.Position = if right then UDim2.new(1, -EDGE, 0, y) else UDim2.fromOffset(x, y)
 end
 
+local function inLobby(): boolean
+	return player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
+end
+
+-- The width and height a page can have before the panel is shrunk to fit: clear of the buttons, and in the lobby of the vote
+-- cards. page.y ends one GAP below the last row.
+function Menus.room(): Vector2
+	local view = camera.ViewportSize
+	return Vector2.new(view.X - 240 - 2 * EDGE, (view.Y - 100) * (if inLobby() then 0.72 else 1) - 14)
+end
+
 -- Draws the open menu again, and the buttons. With an id, only bothers if that is the menu on screen.
 function Menus.draw(id: string?)
-	local lobby = player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
+	local lobby = inLobby()
 	local m = current and menus[current]
 	panel.Visible = m ~= nil
 	if not m then
@@ -212,9 +223,8 @@ function Menus.draw(id: string?)
 	rows.Size = UDim2.fromOffset(page.width, page.y)
 	local width, height = page.width + 2 * EDGE, page.y + 14
 	panel.Size = UDim2.fromOffset(width, height)
-	-- fit phones; in the lobby, stay above the vote cards
-	local view = camera.ViewportSize
-	scale.Scale = math.min(1, (view.Y - 100) * (if lobby then 0.72 else 1) / height, (view.X - 240) / width)
+	local room = Menus.room() -- fit phones
+	scale.Scale = math.min(1, (room.Y + 14) / height, (room.X + 2 * EDGE) / width)
 	placeAll(height * scale.Scale, lobby)
 	if keep then
 		GuiService.SelectedObject = rows:FindFirstChild(keep, true) :: GuiObject?
