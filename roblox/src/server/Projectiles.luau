@@ -7,6 +7,7 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Flight = require(Shared.Projectiles)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Remotes = require(script.Parent.Remotes)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
@@ -43,6 +44,7 @@ end
 -- Throws a character. Players move their own, so they are told; the server moves the bots.
 function Projectiles.push(u, velocity: Vector3)
 	if Units.isPlayer(u) then
+		Guard.push(u, velocity)
 		Remotes.Push:FireClient(u, velocity)
 		return
 	end

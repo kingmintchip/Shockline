@@ -17,6 +17,10 @@ export type UState = {
 	carry: { string }, -- the two guns, by id
 	grenades: { [string]: number },
 	nextThrow: number,
+	lastGun: string?, -- the gun last fired, and when (Weapons.takeShot)
+	lastShot: number,
+	ahead: number, -- how far their shots run ahead of the gun's rate, in seconds, and when that was worked out
+	aheadAt: number,
 	weapons: { [string]: WeaponState },
 	shield: number,
 	health: number,
@@ -66,6 +70,8 @@ function Units.arm(st)
 	end
 	st.grenades = table.clone(T.Grenades.start)
 	st.nextThrow = 0
+	st.lastGun, st.lastShot = nil, 0
+	st.ahead, st.aheadAt = 0, 0
 	st.chill, st.chillAt = 0, 0
 end
 
@@ -76,14 +82,22 @@ function Units.held(u): (any, WeaponState)
 	return T.Weapons[id], st.weapons[id]
 end
 
+-- Cuts a burst short. The rest of it is lost, and the full wait still applies: otherwise swapping or striking after every
+-- shot would fire faster than the gun allows.
+function Units.endBurst(def, w: WeaponState)
+	if w.burstLeft > 0 then
+		w.burstLeft = 0
+		w.nextShot += def.cooldown - def.burstGap
+	end
+end
+
 -- Puts another gun in hand. A reload that was under way is lost.
 function Units.setSlot(u, slot: number)
 	local st = state[u]
-	local _, old = Units.held(u)
-	old.reloadDone, old.burstLeft = 0, 0
+	local def, old = Units.held(u)
+	Units.endBurst(def, old)
+	old.reloadDone = 0
 	st.slot = slot
-	local _, new = Units.held(u)
-	new.burstLeft = 0
 	Units.showGun(u)
 end
 

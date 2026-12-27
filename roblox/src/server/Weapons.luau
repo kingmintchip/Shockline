@@ -10,13 +10,17 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
+local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
 local Remotes = require(script.Parent.Remotes)
+local Rewind = require(script.Parent.Rewind)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 local World = require(script.Parent.World)
 local state = Units.state
 local S = T.S
+local F = T.FairPlay
 
 local Weapons = {}
 
@@ -33,9 +37,29 @@ local function headOf(u): Vector3?
 end
 
 -- ---------------------------------------------------------------- rules shared by players and bots
--- Shots sent evenly arrive bunched up, so one may come this many seconds early. What it gains, the next one has to wait:
--- over a few shots nobody fires faster than the gun does.
-local EARLY = 0.1
+-- The rate check. A player's shots may arrive a little early or bunched up, but each is booked at the time it was due, so
+-- over a few shots nobody fires faster than the gun does. A connection that catches up can lose a shot or two, so only
+-- shots that keep coming too fast count as a strike.
+local function inTime(u, st, def, w, now: number): boolean
+	if not Units.isPlayer(u) then
+		return now >= w.nextShot
+	end
+	st.ahead = math.max(0, st.ahead - (now - st.aheadAt)) + (def.burstGap * (def.burst - 1) + Spin.cooldown(def, w.spin)) / def.burst
+	st.aheadAt = now
+	if w.burstLeft > 0 and now > w.nextShot + def.cooldown * 0.8 then
+		w.burstLeft = 0 -- too late to be the rest of the last burst
+	end
+	if st.lastGun and st.lastGun ~= def.id then
+		w.nextShot = math.max(w.nextShot, st.lastShot + F.swapTime)
+	end
+	if now >= w.nextShot - F.fireSlack then
+		return true
+	end
+	if st.ahead > F.fireAhead then
+		Suspicion.strike(u, "rate", def.id)
+	end
+	return false
+end
 
 -- Every shot uses the same rate and ammo rules. Returns the weapon def if the shot is allowed.
 function Weapons.takeShot(u)
@@ -45,18 +69,19 @@ function Weapons.takeShot(u)
 	end
 	local def, w = Units.held(u)
 	local now = os.clock()
-	local early = if Units.isPlayer(u) then EARLY else 0
-	if now < w.reloadDone or w.mag <= 0 or now < w.nextShot - early then
+	if now < w.reloadDone or w.mag <= 0 or not inTime(u, st, def, w, now) then
 		return nil
 	end
+	local due = math.max(now, w.nextShot)
 	-- A burst gets burstGap between shots, then the cooldown.
 	w.burstLeft = if w.burstLeft > 0 then w.burstLeft - 1 else def.burst - 1
-	-- the trigger counts as held for as long as the shots keep coming
-	local since = now - w.lastShot
-	w.spin = Spin.after(def, w.spin, since, since < def.cooldown + 2 * EARLY)
-	w.lastShot = now
-	w.nextShot = math.max(now, w.nextShot) + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
+	-- the trigger counts as held for as long as the shots keep coming, through a short stall of the connection too
+	local since = due - w.lastShot
+	w.spin = Spin.after(def, w.spin, since, since < def.cooldown + (if Units.isPlayer(u) then 0.6 else 0.2))
+	w.lastShot = due
+	w.nextShot = due + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
+	st.lastGun, st.lastShot = def.id, due
 	return def
 end
 
@@ -71,7 +96,7 @@ function Weapons.reload(u)
 	end
 	local done = os.clock() + def.reload
 	w.reloadDone = done
-	w.burstLeft = 0
+	Units.endBurst(def, w)
 	Remotes.Act:FireAllClients(u.Character, "reload", def.reload)
 	task.delay(def.reload, function()
 		if w.reloadDone ~= done then
@@ -143,10 +168,18 @@ end
 function Weapons.melee(u, char: any)
 	local st = state[u]
 	local now = os.clock()
-	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee then
+	local early = if Units.isPlayer(u) then 0.15 else 0 -- some slack for network jitter
+	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee - early then
 		return
 	end
-	st.nextMelee = now + T.meleeCooldown * (if Units.isPlayer(u) then 0.9 else 1) -- some slack for network jitter
+	st.nextMelee = math.max(now, st.nextMelee) + T.meleeCooldown
+	if Units.isPlayer(u) then
+		Units.endBurst(Units.held(u))
+		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, LUNGE)
+		if Guard.held(u) then
+			return
+		end
+	end
 	Remotes.Act:FireAllClients(u.Character, "melee")
 	local target = if Units.isPlayer(u) then checkTarget(u, char) else botTarget(u)
 	if target then
@@ -257,10 +290,11 @@ end
 function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: number?): boolean
 	local st = state[u]
 	local now = os.clock()
-	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow then
+	local early = if Units.isPlayer(u) then 0.15 else 0
+	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
 		return false
 	end
-	st.nextThrow = now + T.Grenades.cooldown
+	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
 	st.grenades[kind] -= 1
 	Projectiles.launch(u, kind, eye, dir, token)
 	Remotes.Act:FireAllClients(u.Character, "throw", 0.5)
@@ -273,29 +307,79 @@ local function isDirection(v: any): boolean
 	return typeof(v) == "Vector3" and math.abs(v.Magnitude - 1) < 0.01
 end
 
--- Is this where the server thinks the player's eyes are?
+-- Could the player's eyes have been here, on this side of any wall?
 local function goodOrigin(p: Player, origin: any): boolean
 	local head = headOf(p)
-	return typeof(origin) == "Vector3" and head ~= nil and (origin - head).Magnitude <= 6
+	if typeof(origin) ~= "Vector3" or not head or not state[p] or not state[p].alive or Guard.held(p) then
+		return false
+	end
+	local off = origin - head
+	if not Rewind.nearEyes(p, origin) or (off.Magnitude > 3.5 and workspace:Raycast(head, off, solidParams)) then
+		Suspicion.strike(p, "eyes")
+		return false
+	end
+	return true
 end
 
--- A reported hit, if it stands up: near where the victim really is (lag slack), in range, and not through a wall.
-local function checkHit(p: Player, def, origin: Vector3, hitPart: any, hitPos: any)
+-- A reported hit, if it stands up: on the line of the shot, on the victim's body (now or just before, which is what a slow
+-- connection sees), in range, and not through a wall. Comparisons are written so that a NaN position fails.
+local function checkHit(p: Player, def, origin: Vector3, dir: Vector3, hitPart: any, hitPos: any)
 	if typeof(hitPart) ~= "Instance" or typeof(hitPos) ~= "Vector3" then
 		return nil
 	end
-	local victim = Units.fromPart(hitPart)
+	local owner = Hitbox.ownerOf(hitPart)
+	local victim = owner and Units.byChar[owner]
 	if not victim or not Units.isFoe(p, victim) or not state[victim] or not state[victim].alive then
 		return nil
 	end
-	local vc = victim.Character
-	if not vc or (vc:GetPivot().Position - hitPos).Magnitude > 10 + 0.25 * T.walkSpeed then
+	local off = hitPos - origin
+	local along = math.max(0, off:Dot(dir))
+	if not (off.Magnitude <= def.range + 1) then
 		return nil
 	end
-	if (hitPos - origin).Magnitude > def.range or workspace:Raycast(origin, (hitPos - origin) * 0.98, solidParams) then
+	if not ((off - dir * along).Magnitude <= F.lineSlack + along * 0.005) then
+		Suspicion.strike(p, "line", def.id)
 		return nil
 	end
-	return { victim = victim, pos = hitPos, head = hitPart.Name == "Head" }
+	if not Rewind.onBody(victim, hitPart, hitPos, F.bodySlack) then
+		Suspicion.strike(p, "body", def.id)
+		return nil
+	end
+	if workspace:Raycast(origin, off * 0.98, solidParams) then
+		return nil
+	end
+	return { victim = victim, pos = hitPos, head = hitPart.Name == "Head" and Rewind.onBody(victim, hitPart, hitPos, F.headSlack) }
+end
+
+-- Aim that no person has: hits while the body faces elsewhere, or hardly a miss over many shots at a distance.
+local aims: { [Player]: { shots: number, hits: number, heads: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function watchAim(p: Player, def, origin: Vector3, dir: Vector3, hit)
+	if hit then
+		local fired, char = os.clock(), p.Character
+		task.delay(0.5, function() -- by then the turn that went with the shot has arrived
+			if p.Character == char and state[p] and state[p].alive and not Rewind.faced(p, dir, fired - 0.4) then
+				Suspicion.strike(p, "facing", def.id)
+			end
+		end)
+		if (hit.pos - origin).Magnitude < F.aimRange then
+			return -- up close anyone can do it
+		end
+	end
+	if not def.headMult and not def.headInstakill then
+		return -- beams and sprayers are meant to stay on people
+	end
+	local a = aims[p] or { shots = 0, hits = 0, heads = 0 }
+	aims[p] = a
+	a.shots += 1
+	a.hits += if hit then 1 else 0
+	a.heads += if hit and hit.head then 1 else 0
+	if a.shots >= F.aimShots then
+		aims[p] = nil
+		if a.hits >= F.aimHits * a.shots or a.heads >= F.aimHeads * a.shots then
+			Suspicion.strike(p, "aim", `{a.hits} hits and {a.heads} headshots in {a.shots} shots`)
+		end
+	end
 end
 
 local function holds(p: Player, kind: string?): boolean
@@ -311,7 +395,8 @@ local function onFire(p: Player, origin: Vector3, dir: Vector3, hitPart: BasePar
 		return
 	end
 	Remotes.ShotFx:FireAllClients(p.Character, origin, if typeof(hitPos) == "Vector3" then hitPos else origin + dir * def.range, def.id)
-	local hit = checkHit(p, def, origin, hitPart, hitPos)
+	local hit = checkHit(p, def, origin, dir, hitPart, hitPos)
+	watchAim(p, def, origin, dir, hit)
 	if hit then
 		applyHits(p, def, origin, { hit })
 	end
@@ -333,7 +418,7 @@ local function onPellets(p: Player, origin: Vector3, aim: Vector3, pellets: any)
 		-- every pellet has to be inside the cone
 		if typeof(at) == "Vector3" and (at - origin).Magnitude > 0.01 and (at - origin).Unit:Dot(aim) > math.cos(def.spread * 1.3) then
 			table.insert(ends, at)
-			local hit = checkHit(p, def, origin, pellet[2], at)
+			local hit = checkHit(p, def, origin, (at - origin).Unit, pellet[2], at)
 			if hit then
 				table.insert(hits, hit)
 			end
@@ -377,14 +462,14 @@ end
 
 -- Starts listening to clients.
 function Weapons.start()
-	Remotes.Fire.OnServerEvent:Connect(onFire)
-	Remotes.Pellets.OnServerEvent:Connect(onPellets)
-	Remotes.Launch.OnServerEvent:Connect(onLaunch)
-	Remotes.Throw.OnServerEvent:Connect(onThrow)
-	Remotes.Reload.OnServerEvent:Connect(Weapons.reload)
-	Remotes.Swap.OnServerEvent:Connect(onSwap)
-	Remotes.Melee.OnServerEvent:Connect(Weapons.melee)
-	Remotes.Look.OnServerEvent:Connect(onLook)
+	Suspicion.listen(Remotes.Fire, onFire)
+	Suspicion.listen(Remotes.Pellets, onPellets)
+	Suspicion.listen(Remotes.Launch, onLaunch)
+	Suspicion.listen(Remotes.Throw, onThrow)
+	Suspicion.listen(Remotes.Reload, Weapons.reload)
+	Suspicion.listen(Remotes.Swap, onSwap)
+	Suspicion.listen(Remotes.Melee, Weapons.melee)
+	Suspicion.listen(Remotes.Look, onLook)
 end
 
 return Weapons

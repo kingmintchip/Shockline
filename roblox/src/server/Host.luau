@@ -12,6 +12,7 @@ local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
 
 local Host = {}
@@ -102,7 +103,7 @@ function Host.start()
 	if not private then
 		return
 	end
-	Remotes.Host.OnServerEvent:Connect(ask)
+	Suspicion.listen(Remotes.Host, ask)
 	Players.PlayerAdded:Connect(show)
 	Players.PlayerRemoving:Connect(function()
 		task.defer(function() -- once they are gone from the list

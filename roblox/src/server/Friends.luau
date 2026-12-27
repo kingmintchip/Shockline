@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 
 local Remotes = require(script.Parent.Remotes)
+local Suspicion = require(script.Parent.Suspicion)
 local Units = require(script.Parent.Units)
 
 local Friends = {}
@@ -97,7 +98,7 @@ local function join(p: Player, userId: any)
 end
 
 function Friends.start()
-	Remotes.JoinFriend.OnServerEvent:Connect(join)
+	Suspicion.listen(Remotes.JoinFriend, join)
 	TeleportService.TeleportInitFailed:Connect(function(p: Player, why: Enum.TeleportResult)
 		Units.hud(p, "center", if why == Enum.TeleportResult.GameFull then "Your friend's match is full." else "Couldn't join your friend. Try again.", 4)
 	end)

@@ -20,6 +20,9 @@
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
 --   Cleaver   the Ion Cleaver's slashes and lunges
 --   Pickups   power weapons, grenades, health packs and dropped guns
+--   Guard     players who move impossibly
+--   Rewind    where everyone was in the last second, to check hits fairly
+--   Suspicion counts and logs what looks like cheating
 --   Bots      how bots think
 local RunService = game:GetService("RunService")
 
@@ -35,6 +38,8 @@ local Weapons = require(script.Parent.Weapons)
 local Projectiles = require(script.Parent.Projectiles)
 local Cleaver = require(script.Parent.Cleaver)
 local Pickups = require(script.Parent.Pickups)
+local Guard = require(script.Parent.Guard)
+local Rewind = require(script.Parent.Rewind)
 local Friends = require(script.Parent.Friends)
 local Hill = require(script.Parent.Hill)
 local Host = require(script.Parent.Host)
@@ -92,6 +97,8 @@ Hill.start()
 
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
+	Rewind.step(now)
+	Guard.step(now, dt)
 	Combat.step(now, dt)
 	Pickups.step(now)
 	Projectiles.step(dt)
