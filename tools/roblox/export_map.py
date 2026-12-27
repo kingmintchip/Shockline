@@ -56,10 +56,10 @@ LIGHTING = {
         ],
     },
     # Y2K launch pavilion: cool daylight, and a lilac haze that goes peach near the sun, for the browser's painted sky.
-    # Nearly everything is white, so it keeps Confetti's low exposure (the default). Lamps are the browser's three: team
-    # glow over each base, lilac under the dome. First values, not yet seen in Studio.
+    # Nearly everything is white, so the exposure is even lower than Confetti's: at its -0.4, sunlit floors blew out in
+    # Studio. Lamps are the browser's three: team glow over each base, lilac under the dome.
     "halcyon": {
-        "lighting": {"ClockTime": 14.5, "Ambient": [70, 68, 84], "OutdoorAmbient": [142, 142, 162],
+        "lighting": {"ClockTime": 14.5, "ExposureCompensation": -0.8, "Ambient": [70, 68, 84], "OutdoorAmbient": [142, 142, 162],
                      "EnvironmentSpecularScale": 0.6},
         "atmosphere": {"Density": 0.22, "Haze": 1, "Color": [206, 196, 240], "Decay": [255, 194, 138]},
         "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},

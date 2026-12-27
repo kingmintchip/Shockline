@@ -7,7 +7,7 @@ return {
 	-- bounding box of halcyon_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-29, -2, -21}, visualMax = {29, 16.2699, 21},
 	look = { sky = 16055039, ground = 13161700, sun = 16055039, fog = {15003386, 70, 200}, skyGrad = {5223398, 12100844, 16761482} },
-	lighting = { lighting = { ClockTime = 14.5, Ambient = {70, 68, 84}, OutdoorAmbient = {142, 142, 162}, EnvironmentSpecularScale = 0.6 }, atmosphere = { Density = 0.22, Haze = 1, Color = {206, 196, 240}, Decay = {255, 194, 138} }, lights = {{ pos = {-24.5, 6.4, 0}, range = 14, color = {255, 138, 31}, brightness = 1 }, { pos = {24.5, 6.4, 0}, range = 14, color = {47, 164, 217}, brightness = 1 }, { pos = {0, 6.4, 0}, range = 16, color = {234, 223, 247}, brightness = 0.8 }} },
+	lighting = { lighting = { ClockTime = 14.5, ExposureCompensation = -0.8, Ambient = {70, 68, 84}, OutdoorAmbient = {142, 142, 162}, EnvironmentSpecularScale = 0.6 }, atmosphere = { Density = 0.22, Haze = 1, Color = {206, 196, 240}, Decay = {255, 194, 138} }, lights = {{ pos = {-24.5, 6.4, 0}, range = 14, color = {255, 138, 31}, brightness = 1 }, { pos = {24.5, 6.4, 0}, range = 14, color = {47, 164, 217}, brightness = 1 }, { pos = {0, 6.4, 0}, range = 16, color = {234, 223, 247}, brightness = 0.8 }} },
 	probes = {{ name = "Tower-col", center = {12.25, 1.0, -10.25} }, { name = "Tower-col2", center = {-12.25, 1.0, 10.25} }},
 	zones = {{ name = "Hill", min = {-7.0, -1.5, -6.0}, max = {7.0, 9.0, 6.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)

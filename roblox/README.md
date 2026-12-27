@@ -304,7 +304,7 @@ Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
 - The frosted dome shows from inside. The exporter turns it to face in (`INWARD`), in case Studio draws one side only.
 - The frosted walls let you see shapes through them, but stop bodies and shots. Look through two at once for flicker.
 - Whites aren't blown out, and an enemy in white armor stands out against the walls. `LIGHTING` in
-  `tools/roblox/export_map.py` holds first values, not yet seen in Studio.
+  `tools/roblox/export_map.py` has the values; the low exposure is what keeps the sunlit floor from washing out.
 - Both jump pads land you on the catwalks, and bots use them.
 - Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
 - It has no ambience yet: its loop has to be uploaded first.
