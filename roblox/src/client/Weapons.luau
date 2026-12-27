@@ -286,6 +286,7 @@ function Weapons.melee()
 		local body = (who :: Model):FindFirstChild("UpperTorso") :: BasePart?
 		if core and body then
 			Tracers.shot(T.Weapons.arc, ViewModel.muzzle(), body.Position) -- lightning from the core to them
+			Audio.zap()
 		end
 	end
 	local far = who ~= nil and Movement.lunge(who, lunge, function(reached)
@@ -294,7 +295,7 @@ function Weapons.melee()
 			hit()
 		end
 	end)
-	Audio.swing(false, far)
+	Audio.swing(false, far, core)
 	ViewModel.melee(if far then lunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()

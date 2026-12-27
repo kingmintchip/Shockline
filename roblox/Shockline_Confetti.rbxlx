@@ -62,8 +62,6 @@ end
 --      very wide ones, whose arms would stick out far past the hitbox.
 --   3. Stretches each piece of armor to fit the avatar's own limbs (ArmorRig.luau says what each one fits).
 --   4. Paints the trim in the player's colour.
--- Armor.wear then puts on the player's own helmet and trim (Cosmetics.luau). Helmets other than the Slot come from
--- roblox/assets/shockline_helmets.glb, a second import.
 -- Hitbox.luau is separate, and the same for everyone.
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -97,9 +95,6 @@ local COLOR_SHIELD = Color3.fromRGB(SHIELD[1], SHIELD[2], SHIELD[3])
 local COLOR_BROKEN = Color3.fromRGB(255, 63, 90)
 local COLOR_OFF = Color3.fromRGB(28, 26, 34)
 
--- Materials that show the team or the shield, whose colours change during a fight
-local KEEP = { [RIG.team] = true, ShieldGlow = true, PackLight1 = true, PackLight2 = true, PackLight3 = true }
-
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
@@ -111,12 +106,11 @@ end
 -- ---------------------------------------------------------------- the import
 type Piece = { part: BasePart, turn: CFrame, mat: string, center: Vector3 }
 local templates: { [string]: { Piece } }? = nil -- slot -> pieces, once installed
-local helmets: { [string]: { Piece } } = {} -- the same for every helmet but the Slot
 
-local function findImport(name: string): Instance?
+local function findImport(): Instance?
 	for _, place in { workspace :: Instance, ServerStorage } do
 		for _, d in place:GetDescendants() do
-			if d:IsA("Model") and string.lower(d.Name) == name then
+			if d:IsA("Model") and string.lower(d.Name) == "shockline_armor" then
 				return d
 			end
 		end
@@ -124,12 +118,12 @@ local function findImport(name: string): Instance?
 	return nil
 end
 
--- Reads an import, undoes the scale and turn the importer gave it, and paints it. `without`: what happens if it isn't there.
-local function read(name: string, slots, without: string): { [string]: { Piece } }?
-	local import = findImport(name)
+-- Reads the import, undoes the scale and turn the importer gave it, and paints it. Call once on the server.
+function Armor.install(): boolean
+	local import = findImport()
 	if not import then
-		warn(`[Shockline] No "{name}" model found. Import roblox/assets/{name}.glb with File > Import 3D. {without}`)
-		return nil
+		warn("[Shockline] No \"shockline_armor\" model found. Import roblox/assets/shockline_armor.glb with File > Import 3D. Players go without armor.")
+		return false
 	end
 	local byName: { [string]: BasePart } = {}
 	for _, d in import:GetDescendants() do
@@ -138,23 +132,23 @@ local function read(name: string, slots, without: string): { [string]: { Piece }
 		end
 	end
 	local matches = {}
-	for _, slot in slots do
+	for _, slot in RIG.slots do
 		for _, pc in slot.pieces do
 			local part = byName[pc.name]
 			if not part then
-				warn(`[Shockline] {name} has no piece "{pc.name}". Import roblox/assets/{name}.glb again.`)
-				return nil
+				warn(`[Shockline] shockline_armor has no piece "{pc.name}". Import roblox/assets/shockline_armor.glb again.`)
+				return false
 			end
 			table.insert(matches, { part = part, want = (v3(pc.center) + v3(slot.layout)) * S })
 		end
 	end
 	local scale, turn, err = Guns.solveImport(matches)
 	if err > 0.01 * S then
-		warn(`[Shockline] {name} doesn't match ArmorRig.luau (off by {err / S} m). Run export_armor.py and import again.`)
-		return nil
+		warn(`[Shockline] shockline_armor doesn't match ArmorRig.luau (off by {err / S} m). Run export_armor.py and import again.`)
+		return false
 	end
 	local out = {}
-	for id, slot in slots do
+	for id, slot in RIG.slots do
 		out[id] = {}
 		for _, pc in slot.pieces do
 			local src = byName[pc.name]
@@ -169,25 +163,16 @@ local function read(name: string, slots, without: string): { [string]: { Piece }
 			p.CanTouch = false
 			p.Massless = true
 			p.CastShadow = true
-			Guns.coat(p, paint)
-			p.Transparency = if paint.alpha then 1 - paint.alpha else 0
+			p.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
+			p.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 			p:SetAttribute("Mat", pc.mat)
 			table.insert(out[id], { part = p, turn = turn * src.CFrame.Rotation, mat = pc.mat, center = v3(pc.center) * S })
 		end
 	end
+	templates = out
 	if import:IsDescendantOf(workspace) then
 		import.Parent = ServerStorage
 	end
-	return out
-end
-
--- Call once on the server.
-function Armor.install(): boolean
-	templates = read("shockline_armor", RIG.slots, "Players go without armor.")
-	if not templates then
-		return false
-	end
-	helmets = read("shockline_helmets", RIG.helmets, "Everyone wears the Slot helmet.") or {}
 	return true
 end
 
@@ -271,7 +256,7 @@ local function stretch(slot, limb: Vector3): Vector3
 	return Vector3.new(out[1], out[2], out[3])
 end
 
-local function fit(folder: Instance, body: BasePart, id: string, slot, pieces: { Piece })
+local function wear(folder: Folder, body: BasePart, slot, pieces: { Piece })
 	local by = stretch(slot, body.Size)
 	local origin: Vector3
 	if type(slot.anchor) == "string" then
@@ -285,7 +270,6 @@ local function fit(folder: Instance, body: BasePart, id: string, slot, pieces: {
 		p.Size = pc.part.Size * abs(pc.turn:Inverse() * by)
 		local at = CFrame.new(origin + pc.center * by) * pc.turn
 		p.CFrame = body.CFrame * at
-		p:SetAttribute("Slot", id)
 		p.Parent = folder
 		local w = Instance.new("Weld")
 		w.Part0, w.Part1 = body, p
@@ -361,7 +345,7 @@ function Armor.dress(char: Model, color: Color3): boolean
 		for _, name in slot.parts do
 			local body = char:FindFirstChild(name)
 			if body then
-				fit(folder, body :: BasePart, id, slot, templates[id])
+				wear(folder, body :: BasePart, slot, templates[id])
 			end
 		end
 	end
@@ -376,37 +360,6 @@ function Armor.paint(char: Model, color: Color3)
 	for _, d in if folder then folder:GetChildren() else {} do
 		if d:GetAttribute("Mat") == RIG.team then
 			(d :: BasePart).Color = color
-		end
-	end
-end
-
--- Changes the helmet and colours of someone who has their armor on. Call it again after any change: what isn't given goes back
--- to the standard look. The team's colour always stays.
---   model    a helmet's shape, from ArmorRig.helmets; nil for the Slot
---   helmet   colours for the helmet, by material
---   trim     colours for everything, by material; the helmet's own win
-function Armor.wear(char: Model, look: { model: string?, helmet: any, trim: any })
-	local folder, head = char:FindFirstChild("Armor"), char:FindFirstChild("Head") :: BasePart?
-	if not folder or not head or not templates then
-		return
-	end
-	local id = if look.model and helmets[look.model] then look.model else nil
-	if folder:GetAttribute("Helmet") ~= id then
-		folder:SetAttribute("Helmet", id)
-		for _, d in folder:GetChildren() do
-			if d:GetAttribute("Slot") == "helmet" then
-				d:Destroy()
-			end
-		end
-		fit(folder, head, "helmet", if id then RIG.helmets[id] else RIG.slots.helmet, if id then helmets[id] else templates.helmet)
-		Armor.paint(char, char:GetAttribute("Color") :: Color3)
-	end
-	for _, d in folder:GetChildren() do
-		local mat = d:GetAttribute("Mat")
-		local own = look.helmet and d:GetAttribute("Slot") == "helmet" and look.helmet[mat]
-		local new = own or (look.trim and look.trim[mat])
-		if not KEEP[mat] then
-			Guns.coat(d :: BasePart, new or RIG.paints[mat])
 		end
 	end
 end
@@ -562,34 +515,7 @@ return {
 			},
 		},
 	},
-	-- what can replace the helmet slot, from shockline_helmets.glb
-	helmets = {
-		dome = {
-			parts = {"Head"},
-			anchor = "NeckRigAttachment",
-			layout = {0.0, 1.42, 0.0},
-			pieces = {
-				{ name = "dome__Glass", mat = "Glass", center = {0.0, 0.2232, 0.0} },
-				{ name = "dome__Metal", mat = "Metal", center = {0.0, 0.1023, 0.0} },
-				{ name = "dome__Shell", mat = "Shell", center = {0.0, 0.1116, 0.0} },
-				{ name = "dome__Team", mat = "Team", center = {0.0, 0.1674, 0.0} },
-				{ name = "dome__Visor", mat = "Visor", center = {0.0, 0.2325, -0.1069} },
-			},
-		},
-		porthole = {
-			parts = {"Head"},
-			anchor = "NeckRigAttachment",
-			layout = {0.7, 1.42, 0.0},
-			pieces = {
-				{ name = "porthole__Brass", mat = "Brass", center = {0.0, 0.2395, -0.0684} },
-				{ name = "porthole__Glass", mat = "Glass", center = {0.0, 0.1953, -0.1813} },
-				{ name = "porthole__Shell", mat = "Shell", center = {0.0, 0.1953, 0.0} },
-				{ name = "porthole__Team", mat = "Team", center = {0.0, 0.1953, 0.0} },
-				{ name = "porthole__Visor", mat = "Visor", center = {0.0, 0.1953, -0.186} },
-			},
-		},
-	},
-	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: glass.
+	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.
 	paints = {
 		Shell = { color = {238, 227, 204}, neon = false, metal = false },
 		Suit = { color = {42, 39, 49}, neon = false, metal = false },
@@ -601,8 +527,6 @@ return {
 		PackLight1 = { color = {63, 246, 255}, neon = true, metal = false },
 		PackLight2 = { color = {63, 246, 255}, neon = true, metal = false },
 		PackLight3 = { color = {63, 246, 255}, neon = true, metal = false },
-		Glass = { color = {159, 232, 255}, neon = false, metal = false, alpha = 0.35 },
-		Brass = { color = {201, 160, 80}, neon = false, metal = true },
 	},
 	team = "Team", -- the material that takes the player's colour
 }
@@ -1075,99 +999,6 @@ return {
       </Item>
       <Item class="ModuleScript" referent="11">
         <Properties>
-          <string name="Name">Cosmetics</string>
-          <string name="Source"><![CDATA[-- Everything a player can wear: gun skins, helmets and armor trims. None of it changes a fight.
--- The server says what each player owns and wears (server Cosmetics.luau), in attributes on the Player:
---   Owned              the ids they own, as JSON; nil until their saved data is in. Free items are not listed.
---   Equipped_<slot>    the id worn in that slot, or nil for the standard look
--- Guns are painted by each client (ViewModel and HeldGuns), armor by the server (Characters/Armor.luau).
---
--- To add an item, add a line to `items`. Its id is saved in players' data, so never rename or reuse one.
---   paints   new colours by material name. Guns: GunCeramic (the shell), GunOrange (accents), GunDark, GunChrome.
---            Armor: Shell (the cream pieces), Metal, Brass. What isn't named keeps its standard colour.
---   model    helmets only: the shape, from ArmorRig.helmets
---   free     everyone has it
--- Rules, checked by tools/roblox/test_cosmetics.luau: never paint Team (it shows whose side you're on), or anything cyan or
--- red that glows (shields up, shields broken), and never use a colour close to either team's.
-local HttpService = game:GetService("HttpService")
-
-export type Paint = { color: { number }, neon: boolean?, metal: boolean? }
-export type Item = { name: string, slot: string, free: boolean?, model: string?, paints: { [string]: Paint }? }
-
-local Cosmetics = {}
-
-Cosmetics.slots = {
-	{ id = "carbine", name = "Carbine", standard = "Standard" },
-	{ id = "pistol", name = "Pistol", standard = "Standard" },
-	{ id = "helmet", name = "Helmet", standard = "Slot" },
-	{ id = "trim", name = "Trim", standard = "Cream" },
-}
-
--- Placeholders until the launch cosmetics are made (roadmap R31).
-local SLATE = { GunCeramic = { color = { 82, 88, 104 } }, GunOrange = { color = { 238, 206, 84 } } }
-local MINT = { GunCeramic = { color = { 150, 214, 172 } }, GunOrange = { color = { 246, 240, 226 } } }
-local GOLD = { color = { 214, 172, 62 }, metal = true }
-
-Cosmetics.items = {
-	carbine_slate = { name = "Slate", slot = "carbine", free = true, paints = SLATE },
-	carbine_mint = { name = "Mint", slot = "carbine", free = true, paints = MINT },
-	pistol_slate = { name = "Slate", slot = "pistol", free = true, paints = SLATE },
-	pistol_mint = { name = "Mint", slot = "pistol", free = true, paints = MINT },
-	helmet_night = { name = "Night Slot", slot = "helmet", free = true, paints = { Shell = { color = { 44, 46, 60 } }, Metal = GOLD } },
-	helmet_dome = { name = "Dome", slot = "helmet", model = "dome" },
-	helmet_porthole = { name = "Porthole", slot = "helmet", model = "porthole" },
-	trim_gold = { name = "Gold", slot = "trim", paints = { Shell = GOLD } },
-	trim_mint = { name = "Mint", slot = "trim", paints = { Shell = { color = { 150, 214, 172 } } } },
-	trim_violet = { name = "Violet", slot = "trim", paints = { Shell = { color = { 132, 96, 190 } } } },
-	trim_pearl = { name = "Pearl", slot = "trim", paints = { Shell = { color = { 236, 226, 240 }, metal = true } } },
-} :: { [string]: Item }
-
-local ATTRIBUTE = {}
-for _, slot in Cosmetics.slots do
-	ATTRIBUTE[slot.id] = "Equipped_" .. slot.id
-end
-Cosmetics.attribute = ATTRIBUTE
-
--- The id a player wears in a slot, or nil for the standard look (and for bots, and slots that don't exist).
-function Cosmetics.worn(p: Player?, slot: string): string?
-	local name = ATTRIBUTE[slot]
-	return if p and name then p:GetAttribute(name) :: string? else nil
-end
-
--- What an item paints, or nil.
-function Cosmetics.paints(id: string?): { [string]: Paint }?
-	local item = if id then Cosmetics.items[id] else nil
-	return item and item.paints
-end
-
--- What a player may wear in a slot, by name. nil until their saved data is in.
-function Cosmetics.choices(p: Player, slot: string): { string }?
-	local json = p:GetAttribute("Owned")
-	if not json then
-		return nil
-	end
-	local owned = {}
-	for _, id in HttpService:JSONDecode(json :: string) do
-		owned[id] = true
-	end
-	local list = {}
-	for id, item in Cosmetics.items do
-		if item.slot == slot and (item.free or owned[id]) then
-			table.insert(list, id)
-		end
-	end
-	table.sort(list, function(a, b)
-		return Cosmetics.items[a].name < Cosmetics.items[b].name
-	end)
-	return list
-end
-
-return Cosmetics
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="12">
-        <Properties>
           <string name="Name">Lanes</string>
           <string name="Source"><![CDATA[-- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them.
 -- Each lane is a thin anchored part with a velocity, which is how Roblox conveyors work, so players, bots and loose
@@ -1270,140 +1101,7 @@ return Lanes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="13">
-        <Properties>
-          <string name="Name">Levels</string>
-          <string name="Source"><![CDATA[-- Levels and challenges: what earns XP, how much each level takes, what levels give, and what there is to do each day and
--- week. The server counts (server Progress.luau); clients only show it (client Progress.luau).
--- Everything here is for show. Nothing earned may change a fight.
-local Levels = {}
-
-Levels.XP = {
-	kill = 5,
-	match = 100, -- finishing one you took part in
-	win = 50, -- on top of that
-	daily = 100, -- for each daily challenge
-	weekly = 400,
-}
-
--- XP from level n to n + 1: 200 at first, 50 more each time, and never more than 600. A match gives about 150 to 200, so
--- level 5 is one evening and level 20 about fifty matches, fewer with challenges.
-function Levels.needed(level: number): number
-	return math.min(600, 150 + 50 * level)
-end
-
--- The level this much XP makes, how far into it you are, and what the next one takes.
-function Levels.of(xp: number): (number, number, number)
-	local level, left = 1, xp
-	while left >= Levels.needed(level) do
-		left -= Levels.needed(level)
-		level += 1
-	end
-	return level, left, Levels.needed(level)
-end
-
--- [level] = what it gives, by its id in Cosmetics.luau
-Levels.REWARDS = {
-	[3] = "trim_gold",
-	[5] = "helmet_dome",
-	[8] = "trim_mint",
-	[12] = "trim_violet",
-	[15] = "helmet_porthole",
-	[20] = "trim_pearl",
-}
-
--- The next level above this one that gives something, and what. nil after the last.
-function Levels.nextReward(level: number): (number?, string?)
-	local best: number? = nil
-	for at in Levels.REWARDS do
-		if at > level and (not best or at < best) then
-			best = at
-		end
-	end
-	return best, if best then Levels.REWARDS[best] else nil
-end
-
--- `count` is what the server counts towards it (server Progress.luau). Ids are saved, so don't reuse one for something else.
-export type Challenge = { id: string, count: string, goal: number, text: string }
-
--- Each day has one challenge from each of these lists, the same for everyone, and each week likewise. The lists have
--- different lengths on purpose, so the same three rarely meet twice.
-local DAILY: { { Challenge } } = {
-	{
-		{ id = "d_match3", count = "match", goal = 3, text = "Finish 3 matches" },
-		{ id = "d_win1", count = "win", goal = 1, text = "Win a match" },
-		{ id = "d_kill25", count = "kill", goal = 25, text = "Get 25 kills" },
-	},
-	{
-		{ id = "d_carbine10", count = "carbine", goal = 10, text = "Get 10 Carbine kills" },
-		{ id = "d_melee5", count = "melee", goal = 5, text = "Get 5 melee kills" },
-		{ id = "d_power5", count = "power", goal = 5, text = "Get 5 power weapon kills" },
-		{ id = "d_pistol8", count = "pistol", goal = 8, text = "Get 8 Mag Pistol kills" },
-		{ id = "d_grenade3", count = "grenade", goal = 3, text = "Get 3 grenade kills" },
-	},
-	{
-		{ id = "d_shield20", count = "shield", goal = 20, text = "Break 20 shields" },
-		{ id = "d_head5", count = "head", goal = 5, text = "Get 5 headshot kills" },
-		{ id = "d_streak2", count = "streak", goal = 2, text = "3 kills in one life, twice" },
-		{ id = "d_field5", count = "field", goal = 5, text = "Get 5 field weapon kills" },
-	},
-}
-local WEEKLY: { { Challenge } } = {
-	{
-		{ id = "w_match12", count = "match", goal = 12, text = "Finish 12 matches" },
-		{ id = "w_win6", count = "win", goal = 6, text = "Win 6 matches" },
-	},
-	{
-		{ id = "w_kill120", count = "kill", goal = 120, text = "Get 120 kills" },
-		{ id = "w_shield100", count = "shield", goal = 100, text = "Break 100 shields" },
-		{ id = "w_head30", count = "head", goal = 30, text = "Get 30 headshot kills" },
-	},
-	{
-		{ id = "w_power25", count = "power", goal = 25, text = "Get 25 power weapon kills" },
-		{ id = "w_melee20", count = "melee", goal = 20, text = "Get 20 melee kills" },
-		{ id = "w_hill180", count = "hill", goal = 180, text = "Hold a hill or core 3 minutes" },
-		{ id = "w_grenade12", count = "grenade", goal = 12, text = "Get 12 grenade kills" },
-		{ id = "w_streak10", count = "streak", goal = 10, text = "3 kills in one life, 10 times" },
-	},
-}
-
-local DAY = 86400
-
--- Days and weeks change at midnight UTC, weeks on Mondays (day 0, in 1970, was a Thursday).
-function Levels.day(time: number): number
-	return time // DAY
-end
-
-function Levels.week(time: number): number
-	return (time // DAY + 3) // 7
-end
-
--- Seconds until the next day, and until the next week.
-function Levels.resets(time: number): (number, number)
-	return DAY - time % DAY, 7 * DAY - (time + 3 * DAY) % (7 * DAY)
-end
-
-local function pick(lists: { { Challenge } }, turn: number): { Challenge }
-	local out = {}
-	for i, list in lists do
-		out[i] = list[turn % #list + 1]
-	end
-	return out
-end
-
-function Levels.daily(day: number): { Challenge }
-	return pick(DAILY, day)
-end
-
-function Levels.weekly(week: number): { Challenge }
-	return pick(WEEKLY, week)
-end
-
-return Levels
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">MapBuilder</string>
           <string name="Source"><![CDATA[-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
@@ -1778,11 +1476,11 @@ return MapBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="15">
+      <Item class="Folder" referent="13">
         <Properties>
           <string name="Name">Maps</string>
         </Properties>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Confetti</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (confetti). Do not edit by hand.
@@ -2004,7 +1702,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Gunmetal</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (gunmetal). Do not edit by hand.
@@ -2245,7 +1943,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">StarliteMotorCourt</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (starlite). Do not edit by hand.
@@ -2466,7 +2164,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Pads</string>
           <string name="Source"><![CDATA[-- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
@@ -2606,7 +2304,7 @@ return Pads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Party</string>
           <string name="Source"><![CDATA[-- The party rules that are on (T.Party in Tuning.luau): Grab Bag, Low Orbit, and Funhouse's Big Head, Big Hands, Bobblehead
@@ -2692,7 +2390,7 @@ return Party
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">PickupPads</string>
           <string name="Source"><![CDATA[-- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
@@ -2802,7 +2500,7 @@ return PickupPads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
@@ -2921,77 +2619,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
-        <Properties>
-          <string name="Name">Settings</string>
-          <string name="Source"><![CDATA[-- The settings players can change and save, and what each may be. The client uses this for its sliders, the server to check
--- what it is asked to store.
-local Settings = {}
-
-export type Range = { normal: number, min: number, max: number, step: number }
-
--- Speeds multiply the player's own Roblox sensitivity.
-Settings.numbers = {
-	mouse = { normal = 1, min = 0.2, max = 3, step = 0.05 },
-	stick = { normal = 1, min = 0.2, max = 3, step = 0.05 },
-	touch = { normal = 1, min = 0.2, max = 3, step = 0.05 },
-	zoomed = { normal = 1, min = 0.2, max = 3, step = 0.05 }, -- on top of those, while zoomed
-	fov = { normal = 78, min = 60, max = 105, step = 1 }, -- up and down, in degrees; `normal` is Tuning.fov
-	volume = { normal = 1, min = 0, max = 1, step = 0.05 }, -- 1 is as loud as the browser game
-} :: { [string]: Range }
-
--- The on-screen buttons, and how far they can go: from the jump button's middle, and wide, both in jump button widths.
-Settings.buttons = { "Fire", "Zoom", "Swap", "Melee", "Reload", "Throw", "Kind", "Crouch" }
-Settings.buttonReach = 30
-Settings.buttonSize = { normal = 1, min = 0.5, max = 2.2, step = 0.1 } :: Range
-
--- The nearest value a setting can have, or nil if `v` isn't a number.
-function Settings.fit(range: Range, v: any): number?
-	if type(v) ~= "number" or v ~= v then
-		return nil
-	end
-	local steps = math.round((math.clamp(v, range.min, range.max) - range.min) / range.step)
-	return math.min(range.max, math.round((range.min + steps * range.step) * 100) / 100)
-end
-
-local function place(v: any): number?
-	return if type(v) == "number" and v == v
-		then math.round(math.clamp(v, -Settings.buttonReach, Settings.buttonReach) * 100) / 100
-		else nil
-end
-
--- A copy with only what we know, all of it within limits. Safe on anything a client sends.
-function Settings.clean(from: any): { [string]: any }
-	local to = {}
-	if type(from) ~= "table" then
-		return to
-	end
-	for name, range in Settings.numbers do
-		to[name] = Settings.fit(range, from[name])
-	end
-	if type(from.buttons) == "table" then
-		local buttons = {}
-		for _, name in Settings.buttons do
-			local b = from.buttons[name]
-			if type(b) == "table" then
-				local x, y, size = place(b.x), place(b.y), Settings.fit(Settings.buttonSize, b.size)
-				if x and y and size then
-					buttons[name] = { x = x, y = y, size = size }
-				end
-			end
-		end
-		if next(buttons) then
-			to.buttons = buttons
-		end
-	end
-	return to
-end
-
-return Settings
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Spaceman</string>
           <string name="Source"><![CDATA[-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
@@ -3184,7 +2812,7 @@ return Spaceman
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Tuning</string>
           <string name="Source"><![CDATA[-- Shockline tuning for the Roblox test, copied from src/config.js in the browser game.
@@ -3533,11 +3161,11 @@ return T
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="26">
+      <Item class="Folder" referent="23">
         <Properties>
           <string name="Name">Weapons</string>
         </Properties>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">GunRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
@@ -3936,7 +3564,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">Guns</string>
             <string name="Source"><![CDATA[-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
@@ -4004,16 +3632,11 @@ function Guns.solveImport(matches: { Match }): (number, CFrame, number)
 	return scale, best, bestErr
 end
 
--- Colour and shine, from a line of GunRig.paints, ArmorRig.paints or Cosmetics.luau.
-function Guns.coat(p: BasePart, c)
-	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
-	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
-end
-
 local function paint(p: BasePart, mat: string)
 	local c = RIG.paints[mat]
-	Guns.coat(p, c)
+	p.Color = Color3.fromRGB(c.color[1], c.color[2], c.color[3])
 	p.Transparency = if c.alpha then 1 - c.alpha else 0
+	p.Material = if c.neon then Enum.Material.Neon elseif c.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 end
 
 -- Builds every gun that the import has. An older import without the newer guns still gives the ones it has.
@@ -4155,17 +3778,6 @@ function Guns.paintTeam(model: Model, color: Color3)
 	end
 end
 
--- Paints a gun and its sleeves in the given colours, by material (Cosmetics.luau). Every other piece goes back to its
--- standard look, except the team bands. Block guns have no materials and stay as they are.
-function Guns.wear(model: Model, skin, trim)
-	for _, d in model:GetChildren() do
-		local mat = d:GetAttribute("Mat")
-		if mat and mat ~= RIG.team then
-			Guns.coat(d :: BasePart, (skin and skin[mat]) or (trim and trim[mat]) or RIG.paints[mat])
-		end
-	end
-end
-
 -- A copy without the first-person hands, for a gun carried by a character or lying on a pad.
 function Guns.withoutHands(model: Model): Model
 	local copy = model:Clone()
@@ -4182,7 +3794,7 @@ return Guns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">Spin</string>
             <string name="Source"><![CDATA[-- Guns that fire faster the longer you hold the trigger (the Arc Repeater). Spin runs from 0 to 1. Your client and the
@@ -4206,7 +3818,7 @@ return Spin
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="30">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">Spread</string>
             <string name="Source"><![CDATA[-- Random spread, for players (client) and bots (server).
@@ -4226,299 +3838,15 @@ return Spread
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="31">
+  <Item class="ServerScriptService" referent="28">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="32">
+    <Item class="Folder" referent="29">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="33">
-        <Properties>
-          <string name="Name">Analytics</string>
-          <string name="Source"><![CDATA[-- Player analytics: sends what players do to Roblox, to read in the Creator Hub under Analytics. README.md says which
--- question each event answers. Roblox only takes events from the published game. Set the AnalyticsLog attribute on the
--- Main script to print them to the server log instead, in Studio too.
---
--- Roblox allows 120 events a minute plus 20 for each player online, over all servers. So nothing is sent as it happens
--- in a fight: guns are added up and sent once per player per match.
--- Every event says what the player is on (phone, tablet, computer or console). Their client tells us (client Device.luau), so
--- events wait for that, but never longer than WAIT.
-local AnalyticsService = game:GetService("AnalyticsService")
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local T = require(Shared.Tuning)
-local Config = require(script.Parent.Config)
-local Events = require(script.Parent.Events)
-local Host = require(script.Parent.Host)
-local Modes = require(script.Parent.Modes)
-local Remotes = require(script.Parent.Remotes)
-local Suspicion = require(script.Parent.Suspicion)
-local World = require(script.Parent.World)
-
-local Analytics = {}
-
-local WAIT = 10 -- seconds
-local DEVICES = { phone = true, tablet = true, computer = true, console = true }
--- How far someone got, in order. New players' first visits make the funnel "Onboarding" out of these; for everyone, the last
--- one reached goes with the event for leaving.
-local STAGES = { "Joined", "Landed on a map", "Fired", "Hit someone", "Finished a match", "Started another match" }
-local SHOP = { "Opened", "Looked at an item", "Asked to buy", "Bought" }
-
-type Use = { shots: number, hits: number, kills: number }
-type Record = {
-	joined: number, -- os.clock
-	device: string?,
-	ready: boolean, -- events may go out
-	waiting: { () -> () },
-	stage: number,
-	match: string?, -- the id of the match they are in
-	guns: { [string]: Use }, -- in this match, by the weapon's name
-	shop: string?, -- the id of this visit to the shop
-}
-local records: { [Player]: Record } = {}
-local live = not RunService:IsStudio()
-local warned = false
-
-local function deliver(method: string, p: Player, ...)
-	if Config.analyticsLog then
-		local words = {}
-		for i = 1, select("#", ...) do
-			local v = select(i, ...)
-			table.insert(words, if type(v) == "table" then HttpService:JSONEncode(v) else tostring(v))
-		end
-		print(`[Analytics] {method} {p.Name}: {table.concat(words, ", ")}`)
-	elseif live then
-		local ok, err = pcall((AnalyticsService :: any)[method], AnalyticsService, p, ...)
-		if not ok and not warned then -- say it once, not at every event
-			warned = true
-			warn(`[Shockline] Roblox didn't take an analytics event: {err}`)
-		end
-	end
-end
-
-local function fields(a: string?, b: string?, c: string?): { [string]: string }
-	local K = Enum.AnalyticsCustomFieldKeys
-	return { [K.CustomField01.Name] = a, [K.CustomField02.Name] = b, [K.CustomField03.Name] = c } :: any
-end
-
-local function flush(r: Record)
-	r.ready = true
-	for _, fn in r.waiting do
-		fn()
-	end
-	r.waiting = {}
-end
-
--- Runs `fn` with their device once we know it.
-local function whenReady(p: Player, fn: (device: string) -> ())
-	local r = records[p]
-	if not r then
-		return
-	end
-	local function go()
-		fn(r.device or "unknown")
-	end
-	if r.ready then
-		go()
-	else
-		table.insert(r.waiting, go)
-	end
-end
-
--- Until their data says otherwise, as in the rest of the game.
-local function isNew(p: Player): boolean
-	return p:GetAttribute("NewPlayer") ~= false
-end
-
-local function reach(p: Player, stage: number)
-	local r = records[p]
-	if not r or stage <= r.stage then
-		return
-	end
-	r.stage = stage
-	whenReady(p, function(device)
-		if isNew(p) then
-			deliver("LogOnboardingFunnelStepEvent", p, stage, STAGES[stage], fields(device))
-		end
-	end)
-end
-
-local function custom(p: Player, name: string, value: number, b: string?, c: string?)
-	whenReady(p, function(device)
-		deliver("LogCustomEvent", p, name, value, fields(device, b, c))
-	end)
-end
-
--- ---------------------------------------------------------------- guns
-local function useOf(p: Player, how: string): Use?
-	local r = records[p]
-	if not r then
-		return nil
-	end
-	local name = string.match(how, "^(.-) %(") or how -- without "(headshot)" and the like
-	local use = r.guns[name]
-	if not use then
-		use = { shots = 0, hits = 0, kills = 0 }
-		r.guns[name] = use
-	end
-	return use
-end
-
-local function sendGuns(p: Player, r: Record)
-	local mode = Modes.title(Modes.id) -- with its party rules
-	for name, use in r.guns do
-		for event, n in { WeaponShots = use.shots, WeaponHits = use.hits, WeaponKills = use.kills } do
-			if n > 0 then
-				custom(p, event, n, name, mode)
-			end
-		end
-	end
-	r.guns = {}
-end
-
--- ---------------------------------------------------------------- matches
--- "Match" has two steps, started and finished, so the drop between them is the players who left before the end. Matches in
--- private servers are left out, since their owner can cut one short.
-local function step(p: Player, id: string, n: number, name: string)
-	local mode, map = Modes.title(Modes.id), World.map.title
-	if not Host.isPrivate() then
-		whenReady(p, function(device)
-			deliver("LogFunnelStepEvent", p, "Match", id, n, name, fields(device, mode, map))
-		end)
-	end
-end
-
-local function onLanded(u)
-	local r = records[u]
-	if r and not r.match then
-		local id = HttpService:GenerateGUID(false)
-		r.match = id
-		reach(u, if r.stage >= 5 then 6 else 2)
-		step(u, id, 1, "Started")
-	end
-end
-
-local function onOver(finished: boolean)
-	for p, r in records do
-		if r.match then
-			if finished then
-				step(p, r.match, 2, "Finished")
-				reach(p, 5)
-			end
-			sendGuns(p, r)
-			r.match = nil
-		end
-	end
-end
-
--- ---------------------------------------------------------------- the shop
--- For the shop to call: 1 opened, 2 looked at an item, 3 asked to buy it, 4 bought it. Makes the funnel "Shop", and an
--- event for each item.
-function Analytics.shop(p: Player, n: number, item: string?)
-	local r = records[p]
-	if not r then
-		return
-	end
-	if n == 1 or not r.shop then
-		r.shop = HttpService:GenerateGUID(false)
-	end
-	local id = r.shop
-	whenReady(p, function(device)
-		deliver("LogFunnelStepEvent", p, "Shop", id, n, SHOP[n], fields(device))
-	end)
-	if item then
-		custom(p, "ShopItem", 1, SHOP[n], item)
-	end
-end
-
--- ---------------------------------------------------------------- coming and going
-local function join(p: Player)
-	if records[p] then
-		return
-	end
-	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil }
-	records[p] = r
-	reach(p, 1)
-	task.spawn(function()
-		local giveUp = os.clock() + WAIT
-		while not r.ready and os.clock() < giveUp and not (r.device and p:GetAttribute("NewPlayer") ~= nil) do
-			task.wait(0.25)
-		end
-		if not r.ready then
-			flush(r)
-		end
-	end)
-end
-
-local function leave(p: Player)
-	local r = records[p]
-	if not r then
-		return
-	end
-	flush(r) -- there is no more time to wait
-	sendGuns(p, r)
-	custom(p, "Left", math.floor(os.clock() - r.joined), if isNew(p) then "new" else "returning", STAGES[r.stage])
-	records[p] = nil
-end
-
-function Analytics.start()
-	Suspicion.listen(Remotes.Device, function(p: Player, device: any)
-		local r = records[p]
-		if r and not r.device and type(device) == "string" and DEVICES[device] then
-			r.device = device
-		end
-	end)
-	Events.on("landed", onLanded)
-	Events.on("shot", function(u, id: string)
-		local use = useOf(u, (T.Weapons[id] or T.Projectiles[id]).name)
-		if use then
-			use.shots += 1
-			reach(u, 3)
-		end
-	end)
-	Events.on("hurt", function(victim, attacker, how: string)
-		local use = if attacker ~= victim then useOf(attacker, how) else nil
-		if use then
-			use.hits += 1
-			reach(attacker, 4)
-		end
-	end)
-	Events.on("killed", function(victim, killer, how: string)
-		local use = if killer and killer ~= victim then useOf(killer, how) else nil
-		if use then
-			use.kills += 1
-		end
-	end)
-	Events.on("finished", function()
-		onOver(true)
-	end)
-	Events.on("skipped", function()
-		onOver(false)
-	end)
-	Events.on("level", function(p: Player, level: number)
-		custom(p, "LevelReached", level, tostring(level))
-	end)
-	Events.on("challenge", function(p: Player, id: string)
-		custom(p, "ChallengeDone", 1, id)
-	end)
-	Players.PlayerAdded:Connect(join)
-	Players.PlayerRemoving:Connect(leave)
-	for _, p in Players:GetPlayers() do
-		join(p)
-	end
-end
-
-return Analytics
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -5205,11 +4533,10 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Career</string>
           <string name="Source"><![CDATA[-- What a match adds to a player's saved stats: matches, wins, kills and deaths.
-local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Profile = require(script.Parent.Profile)
 local Units = require(script.Parent.Units)
@@ -5226,7 +4553,6 @@ end
 
 -- The match is over. `winner` is the winning player or bot, or the winning team's number, or nil for a draw.
 function Career.finished(winner)
-	Events.tell("finished", winner) -- first, so that the saves below include what it earns them
 	for u in Units.state do
 		if Units.isPlayer(u) then
 			addScore(u)
@@ -5241,7 +4567,6 @@ end
 
 -- The owner of a private server cut the match short: the kills and deaths so far count, but not the match.
 function Career.skipped()
-	Events.tell("skipped")
 	for u in Units.state do
 		if Units.isPlayer(u) then
 			addScore(u)
@@ -5264,7 +4589,7 @@ return Career
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Cleaver</string>
           <string name="Source"><![CDATA[-- The Ion Cleaver: a slash cocks the blade, then cuts. In reach, the cut lands then; at someone further off that you
@@ -5410,7 +4735,7 @@ return Cleaver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -5421,7 +4746,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
-local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Pickups = require(script.Parent.Pickups)
@@ -5475,7 +4799,6 @@ function Combat.kill(victim, killer, how: string, from: Vector3?)
 		Match.addKill(killer)
 		Newcomers.scored(killer)
 	end
-	Events.tell("killed", victim, killer, how)
 	Units.syncStats(victim)
 	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how, killer and Units.teamIndex(killer), Units.teamIndex(victim))
 	if killer and state[killer] then
@@ -5528,7 +4851,6 @@ function Combat.damage(victim, attacker, amount: number, head: boolean, headMult
 	local kind = if not wasShielded then "body" elseif st.shield > 0 then "shield" else "pop"
 	if wasShielded or not rules.shieldOnly then
 		Remotes.HitFx:FireAllClients(victim.Character, attacker and attacker.Character, kind, rules.at, rules.heavy)
-		Events.tell("hurt", victim, attacker, how, kind)
 	end
 	if attacker ~= victim then
 		Units.hud(attacker, "hit", st.health <= 0, head)
@@ -5583,7 +4905,7 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
@@ -5601,8 +4923,6 @@ return Combat
 --   CheatChecks: on (the default) sends players who move impossibly back and logs it; log only logs movement; off for
 --     neither. Shots that break the rules never count, whatever this says.
 --   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
---   AnalyticsLog: true to print what would go to Roblox's analytics to the server log instead (default false)
---   UnlockAll: true to own every skin, helmet and trim. Ignored outside Studio.
 local RunService = game:GetService("RunService")
 
 local main = script.Parent:WaitForChild("Main")
@@ -5619,159 +4939,12 @@ return {
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,
 	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
-	analyticsLog = main:GetAttribute("AnalyticsLog") == true,
 	cheatKicks = main:GetAttribute("CheatKicks") == true,
-	unlockAll = main:GetAttribute("UnlockAll") == true and RunService:IsStudio(),
 }
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
-        <Properties>
-          <string name="Name">Cosmetics</string>
-          <string name="Source"><![CDATA[-- What each player owns and wears. The catalogue, and the attributes that show it to clients, are in shared/Cosmetics.luau.
--- To hand something out (levels, codes, the shop):
---   if Cosmetics.grant(p, "helmet_dome") then ... end
--- It changes the saved data but doesn't save. For a purchase, call Profile.save after it and confirm only if that is true.
-local HttpService = game:GetService("HttpService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Armor = require(Shared.Characters.Armor)
-local Catalogue = require(Shared.Cosmetics)
-local Config = require(script.Parent.Config)
-local Profile = require(script.Parent.Profile)
-local Remotes = require(script.Parent.Remotes)
-local Suspicion = require(script.Parent.Suspicion)
-
-local Cosmetics = {}
-
-function Cosmetics.owns(p: Player, id: string): boolean
-	local item, data = Catalogue.items[id], Profile.get(p)
-	return item ~= nil and data ~= nil and (item.free or Config.unlockAll or data.owned[id]) == true
-end
-
--- Puts a player's helmet and trim on a body that already has its armor and its Color.
-function Cosmetics.dress(p: Player, char: Model)
-	local helmet = Catalogue.worn(p, "helmet")
-	Armor.wear(char, {
-		model = if helmet then Catalogue.items[helmet].model else nil,
-		helmet = Catalogue.paints(helmet),
-		trim = Catalogue.paints(Catalogue.worn(p, "trim")),
-	})
-end
-
-local function showOwned(p: Player)
-	local list = {}
-	for id in Catalogue.items do
-		if Cosmetics.owns(p, id) then
-			table.insert(list, id)
-		end
-	end
-	table.sort(list)
-	p:SetAttribute("Owned", HttpService:JSONEncode(list))
-end
-
-local function redress(p: Player)
-	local char = p.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if char and hum and hum.Health > 0 then -- the dead have left a ragdoll, and their own body is hidden
-		Cosmetics.dress(p, char)
-	end
-end
-
--- Their data has arrived, perhaps after they came in. Items that are gone or no longer theirs show as the standard look, but
--- stay in the saved data in case they come back.
-local function loaded(p: Player)
-	local data = Profile.get(p)
-	for slot, attribute in Catalogue.attribute do
-		local id = data.equipped[slot]
-		local ok = type(id) == "string" and Cosmetics.owns(p, id) and Catalogue.items[id].slot == slot
-		p:SetAttribute(attribute, if ok then id else nil)
-	end
-	showOwned(p)
-	redress(p)
-end
-
--- Gives a player an item. True if they have it now, also if they had it already. False if their data isn't in yet or there
--- is no such item.
-function Cosmetics.grant(p: Player, id: string): boolean
-	local data = Profile.get(p)
-	if not data or not Catalogue.items[id] then
-		return false
-	end
-	if not data.owned[id] then
-		data.owned[id] = true
-		showOwned(p)
-	end
-	return true
-end
-
--- Wears an item, or the standard look if `id` is nil. Takes anything, since clients send it.
-function Cosmetics.equip(p: Player, slot: any, id: any): boolean
-	local attribute = if type(slot) == "string" then Catalogue.attribute[slot] else nil
-	local data = Profile.get(p)
-	if not attribute or not data then
-		return false
-	end
-	if id ~= nil and not (type(id) == "string" and Cosmetics.owns(p, id) and Catalogue.items[id].slot == slot) then
-		return false
-	end
-	data.equipped[slot] = id
-	if p:GetAttribute(attribute) ~= id then
-		p:SetAttribute(attribute, id)
-		if slot == "helmet" or slot == "trim" then
-			redress(p) -- clients paint the guns
-		end
-	end
-	return true
-end
-
-function Cosmetics.start()
-	Profile.onLoaded(loaded)
-	Suspicion.listen(Remotes.Equip, Cosmetics.equip)
-end
-
-return Cosmetics
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="40">
-        <Properties>
-          <string name="Name">Events</string>
-          <string name="Source"><![CDATA[-- What happens in a match, for modules that only want to know: Progress (levels, challenges) and Analytics.
--- The modules that run the match call Events.tell and never wait for, or break on, whoever is listening.
---   landed    (unit)                      they are on the map, at the start of a life
---   shot      (unit, gun id)              one shot of a burst counts as one
---   hurt      (victim, attacker, how, kind)   kind: "shield", "pop" (that broke the shield) or "body"
---   killed    (victim, killer or nil, how)    how: as in the kill feed, such as "Mag Pistol (headshot)"
---   hill      (unit, seconds)             they scored for that long, on the hill or with the Live Wire
---   finished  (winner)                    the match is over; a unit, a team's number or nil, as in Match.onFinish
---   skipped   ()                          it was cut short
---   level     (player, level)             they reached it
---   challenge (player, challenge id)      they completed it
-local Events = {}
-
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "level" | "challenge"
-
-local listeners: { [string]: { (...any) -> () } } = {}
-
-function Events.on(name: Name, fn: (...any) -> ())
-	listeners[name] = listeners[name] or {}
-	table.insert(listeners[name], fn)
-end
-
-function Events.tell(name: Name, ...)
-	for _, fn in listeners[name] or {} do
-		task.spawn(fn, ...)
-	end
-end
-
-return Events
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -5887,7 +5060,7 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
@@ -6191,7 +5364,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
@@ -6203,7 +5376,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
-local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Units = require(script.Parent.Units)
@@ -6358,7 +5530,6 @@ function Hill.step(now: number, dt: number)
 	if owner == 1 or owner == 2 then
 		for _, u in inside do
 			Units.state[u].hill += dt
-			Events.tell("hill", u, dt)
 		end
 		if now >= syncAt then
 			syncAt = now + 1
@@ -6372,7 +5543,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -6511,7 +5682,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -6651,7 +5822,7 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="46">
+      <Item class="Script" referent="40">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -6673,12 +5844,7 @@ return Lobby
 --   Lobby     the room players wait in between matches
 --   Roster    joining and leaving, bots in the empty slots, even teams
 --   Profile   each player's saved data
---   Settings  keeping each player's settings with it
 --   Career    what a match adds to it
---   Cosmetics  the skins, helmets and trims they own and wear
---   Events    tells the next two what happens in a match
---   Progress  levels, and the daily and weekly challenges
---   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
 --   Projectiles  Comets, Bounce Orbs and grenades in the air, and their blasts
@@ -6714,11 +5880,7 @@ local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
 local Playlist = require(script.Parent.Playlist)
 local Profile = require(script.Parent.Profile)
-local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
-local Cosmetics = require(script.Parent.Cosmetics)
-local Progress = require(script.Parent.Progress)
-local Analytics = require(script.Parent.Analytics)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
 
@@ -6737,10 +5899,6 @@ Match.onNewMatch = function()
 end
 Profile.start()
 Career.start()
-Cosmetics.start()
-Progress.start()
-Analytics.start()
-Settings.start()
 Weapons.start()
 Cleaver.start()
 Bots.init({
@@ -6806,7 +5964,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -6972,7 +6130,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes), and which party rules are on top of it
@@ -7062,7 +6220,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -7118,7 +6276,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -7423,7 +6581,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Playlist</string>
           <string name="Source"><![CDATA[-- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
@@ -7555,7 +6713,7 @@ return Playlist
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -7580,13 +6738,11 @@ local Profile = {}
 local VERSION = 1
 local START = {
 	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
+	-- Not used yet: room for levels, the shop and the locker.
 	xp = 0,
-	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
-	currency = 0, -- not used yet
-	-- Cosmetics.luau
+	currency = 0,
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
-	settings = {}, -- what they changed from normal (shared Settings.luau)
 }
 local UPGRADES: { [number]: (any) -> () } = {} -- [n] turns version n's data into version n + 1's
 
@@ -7614,13 +6770,6 @@ local blankOnly = false
 
 -- Called once as a player leaves (or the server shuts down), just before their last save.
 Profile.onClose = function(_: Player) end
-
--- Calls `fn` each time a player's data has arrived: once after joining, and again if it had to be loaded afresh. Call this
--- before players join.
-local onLoaded: { (Player) -> () } = {}
-function Profile.onLoaded(fn: (Player) -> ())
-	table.insert(onLoaded, fn)
-end
 
 local function copy(t)
 	if type(t) ~= "table" then
@@ -7668,11 +6817,6 @@ local function loaded(s: Session, data)
 		s.player:SetAttribute("NewPlayer", data.stats.matches == 0)
 	end
 	s.player:SetAttribute("MatchesPlayed", data.stats.matches)
-	if not s.closing then
-		for _, fn in onLoaded do
-			task.spawn(fn, s.player)
-		end
-	end
 end
 
 -- One try at taking the lock and reading the data: "ok", "locked", "refused" (we can't read this) or "error".
@@ -7906,238 +7050,7 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
-        <Properties>
-          <string name="Name">Progress</string>
-          <string name="Source"><![CDATA[-- Levels and challenges on the server: XP for playing, three challenges a day and three a week, and cosmetics at some levels.
--- The numbers and texts are in shared/Levels.luau. Bots count as opponents, so an empty server still gets you somewhere.
--- Saved as `xp` and `challenges` (server Profile.luau). Clients read two attributes on the player, nil until loaded:
---   Level     anyone's
---   Progress  JSON: { xp, day, week, daily = { [challenge id] = count }, weekly = the same }
--- A match that is under way keeps its players' counts here, so what they earn before their data arrives is added then.
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local T = require(Shared.Tuning)
-local Levels = require(Shared.Levels)
-local Cosmetics = require(script.Parent.Cosmetics)
-local Events = require(script.Parent.Events)
-local Profile = require(script.Parent.Profile)
-local Units = require(script.Parent.Units)
-
-local Progress = {}
-
-local SHOW_EVERY = 1 -- seconds between two updates to a player's screen
-local STREAK = 3 -- kills in one life
-
--- What a kill counts towards, by how it was made (as the kill feed says it, without what is in brackets).
-local KINDS: { [string]: string } = { Melee = "melee" }
-for id, d in T.Weapons do
-	KINDS[d.name] = if d.kind == "core" then "melee" elseif d.power then "power" elseif table.find(T.Loadout, id) then id else "field"
-end
-for kind in T.Grenades.max do
-	KINDS[T.Projectiles[kind].name] = "grenade"
-end
-
-type Early = { xp: number, counts: { [string]: number } }
-local early: { [Player]: Early } = {} -- earned before the data came
-type Life = { kills: number, hill: number, fought: boolean }
-local lives: { [Player]: Life } = {} -- kills since they last died, part of a second on the hill, and whether they took part in this match
-local stale: { [Player]: boolean } = {} -- their screen is out of date
-
-local function lifeOf(p: Player): Life
-	local l = lives[p]
-	if not l then
-		l = { kills = 0, hill = 0, fought = false }
-		lives[p] = l
-	end
-	return l
-end
-
--- Today's and this week's counts. Yesterday's are dropped.
-local function current(data)
-	local c, now = data.challenges, os.time()
-	local day, week = Levels.day(now), Levels.week(now)
-	if c.day ~= day then
-		c.day, c.daily = day, {}
-	end
-	if c.week ~= week then
-		c.week, c.weekly = week, {}
-	end
-	return c
-end
-
-local function show(p: Player, data)
-	local c = current(data)
-	p:SetAttribute("Level", (Levels.of(data.xp)))
-	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
-end
-
--- Everything up to this level. Granting twice does no harm, so rewards added to a level later reach those already past it.
-local function reward(p: Player, level: number)
-	for at, item in Levels.REWARDS do
-		if at <= level then
-			Cosmetics.grant(p, item)
-		end
-	end
-end
-
--- Adds XP and whatever it was counted for. `counts` are in the names that Levels.luau's challenges use.
-local function add(p: Player, xp: number, counts: { [string]: number })
-	local data = Profile.get(p)
-	if not data then
-		local e = early[p] or { xp = 0, counts = {} }
-		early[p] = e
-		e.xp += xp
-		for what, n in counts do
-			e.counts[what] = (e.counts[what] or 0) + n
-		end
-		return
-	end
-	local before = Levels.of(data.xp)
-	local c = current(data)
-	for _, term in {
-		{ list = Levels.daily(c.day), done = c.daily, xp = Levels.XP.daily },
-		{ list = Levels.weekly(c.week), done = c.weekly, xp = Levels.XP.weekly },
-	} do
-		for _, ch in term.list do
-			local had, n = term.done[ch.id] or 0, counts[ch.count]
-			if n and had < ch.goal then
-				term.done[ch.id] = math.min(ch.goal, had + n)
-				if had + n >= ch.goal then
-					xp += term.xp
-					Events.tell("challenge", p, ch.id)
-				end
-			end
-		end
-	end
-	data.xp += xp
-	local level = Levels.of(data.xp)
-	if level > before then
-		reward(p, level)
-		Events.tell("level", p, level)
-	end
-	stale[p] = true
-end
-
-local function onLoaded(p: Player)
-	local data = Profile.get(p)
-	reward(p, (Levels.of(data.xp)))
-	local e = early[p]
-	early[p] = nil
-	if e then
-		add(p, e.xp, e.counts)
-	end
-	show(p, data)
-end
-
-local function onKilled(victim, killer, how: string)
-	if Units.isPlayer(victim) then
-		lifeOf(victim).kills = 0
-	end
-	if not killer or killer == victim or not Units.isPlayer(killer) then
-		return
-	end
-	local counts = { kill = 1 }
-	local by, note = string.match(how, "^(.-) %((.+)%)$")
-	local kind = KINDS[by or how]
-	if kind then
-		counts[kind] = 1
-	end
-	if note == "headshot" then
-		counts.head = 1
-	end
-	local life = lifeOf(killer)
-	life.kills += 1
-	if life.kills == STREAK then
-		counts.streak = 1
-	end
-	add(killer, Levels.XP.kill, counts)
-end
-
-local function onHurt(victim, attacker, _how: string, kind: string)
-	if attacker and attacker ~= victim and Units.isPlayer(attacker) then
-		lifeOf(attacker).fought = true
-		if kind == "pop" then
-			add(attacker, 0, { shield = 1 })
-		end
-	end
-end
-
-local function onHill(u, seconds: number)
-	if not Units.isPlayer(u) then
-		return
-	end
-	local life = lifeOf(u)
-	life.fought = true
-	life.hill += seconds
-	if life.hill >= 1 then
-		local whole = math.floor(life.hill)
-		life.hill -= whole
-		add(u, 0, { hill = whole })
-	end
-end
-
-local function clear()
-	for _, l in lives do
-		l.kills, l.hill, l.fought = 0, 0, false
-	end
-end
-
--- Only for those who did something in it, so standing idle earns nothing.
-local function onFinished(winner)
-	for u in Units.state do
-		if Units.isPlayer(u) and lifeOf(u).fought then
-			local won = winner ~= nil and (u == winner or Units.teamIndex(u) == winner)
-			add(u, Levels.XP.match + (if won then Levels.XP.win else 0), { match = 1, win = if won then 1 else nil })
-		end
-	end
-	clear()
-end
-
-function Progress.start()
-	Profile.onLoaded(onLoaded)
-	Events.on("killed", onKilled)
-	Events.on("hurt", onHurt)
-	Events.on("hill", onHill)
-	Events.on("finished", onFinished)
-	Events.on("skipped", clear)
-	Players.PlayerRemoving:Connect(function(p)
-		lives[p] = nil
-		stale[p] = nil
-		task.delay(300, function() -- their data may still be on its way
-			early[p] = nil
-		end)
-	end)
-	task.spawn(function()
-		local day = Levels.day(os.time())
-		while true do
-			task.wait(SHOW_EVERY)
-			local today = Levels.day(os.time())
-			if today ~= day then -- new challenges for everyone
-				day = today
-				for _, p in Players:GetPlayers() do
-					stale[p] = true
-				end
-			end
-			for p in stale do
-				local data = Profile.get(p)
-				if data then
-					show(p, data)
-				end
-			end
-			table.clear(stale)
-		end
-	end)
-end
-
-return Progress
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -8340,7 +7253,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -8370,9 +7283,6 @@ local Remotes = {
 	Vote = remote("Vote"), -- client -> server: which of the choices for the next match
 	JoinFriend = remote("JoinFriend"), -- client -> server: take me to this friend's match
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
-	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
-	Equip = remote("Equip"), -- client -> server: wear this in that slot
-	Settings = remote("Settings"), -- client -> server: this player's settings, to save
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
 	Act = remote("Act"), -- server -> everyone: a character started a "reload", "melee", "slash" or "throw"
 	Projectile = remote("Projectile"), -- server -> everyone: something started flying
@@ -8389,7 +7299,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -8521,7 +7431,7 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -8832,55 +7742,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
-        <Properties>
-          <string name="Name">Settings</string>
-          <string name="Source"><![CDATA[-- Keeps each player's settings with their saved data. The client gets them once, as JSON in the player attribute Settings,
--- when the data has loaded, and sends the whole lot back when something changes (client Settings.luau).
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Rules = require(ReplicatedStorage:WaitForChild("Shockline").Settings)
-local Profile = require(script.Parent.Profile)
-local Remotes = require(script.Parent.Remotes)
-local Suspicion = require(script.Parent.Suspicion)
-
-local Settings = {}
-
-local function tell(p: Player)
-	local data = Profile.get(p)
-	if data and p:GetAttribute("Settings") == nil then
-		p:SetAttribute("Settings", HttpService:JSONEncode(Rules.clean(data.settings)))
-	end
-end
-
-local function joined(p: Player)
-	p:GetAttributeChangedSignal("MatchesPlayed"):Connect(function() -- set when their data loads
-		tell(p)
-	end)
-	tell(p)
-end
-
-function Settings.start()
-	-- Before their data has loaded there is nowhere to put this; the client sends it again once it has.
-	Suspicion.listen(Remotes.Settings, function(p: Player, new: any)
-		local data = Profile.get(p)
-		if data then
-			data.settings = Rules.clean(new)
-		end
-	end)
-	Players.PlayerAdded:Connect(joined)
-	for _, p in Players:GetPlayers() do
-		joined(p)
-	end
-end
-
-return Settings
-]]></string>
-        </Properties>
-      </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -8897,8 +7759,6 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Party = require(Shared.Party)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
-local Cosmetics = require(script.Parent.Cosmetics)
-local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
 local Units = require(script.Parent.Units)
@@ -9021,9 +7881,6 @@ function Spawns.paint(u, char: Model)
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
-	if Units.isPlayer(u) then
-		Cosmetics.dress(u, char)
-	end
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 
@@ -9076,7 +7933,6 @@ function Spawns.spawn(u)
 	Units.setVitals(u)
 	Units.sendCarry(u)
 	Units.sendGrenades(u)
-	Events.tell("landed", u)
 end
 
 -- Everyone at once, for the start of a match.
@@ -9090,7 +7946,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -9209,7 +8065,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -9577,7 +8433,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -9747,7 +8603,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -9763,7 +8619,6 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Combat = require(script.Parent.Combat)
-local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Projectiles = require(script.Parent.Projectiles)
@@ -9836,7 +8691,6 @@ function Weapons.takeShot(u)
 	w.nextShot = due + (if w.burstLeft > 0 then def.burstGap else Spin.cooldown(def, w.spin))
 	w.mag -= 1
 	st.lastGun, st.lastShot = def.id, due
-	Events.tell("shot", u, def.id)
 	return def
 end
 
@@ -9955,9 +8809,8 @@ local function land(u, target, off: Vector3)
 	end
 	Projectiles.push(target, (dir * 5 * S + Vector3.new(0, 2 * S, 0)) * Party.shove())
 	Combat.damage(target, u, if core then core.damage else T.meleeDamage, false, nil,
-		if core then core.name elseif behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = at,
-	})
+		if core then core.name elseif behind then "Melee (from behind)" else "Melee",
+		{ bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = at })
 end
 
 -- Every frame: strikes that are due, and bots in mid lunge.
@@ -10059,7 +8912,6 @@ function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: numbe
 	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
 	st.grenades[kind] -= 1
 	Projectiles.launch(u, kind, eye, dir, token)
-	Events.tell("shot", u, kind)
 	Remotes.Act:FireAllClients(u.Character, "throw", 0.5)
 	Units.sendGrenades(u)
 	return true
@@ -10239,7 +9091,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">Wire</string>
           <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
@@ -10254,7 +9106,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Flight = require(Shared.Projectiles)
-local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
@@ -10435,7 +9286,6 @@ function Wire.step(now: number, dt: number)
 	core:SetAttribute("ReturnsIn", if returnAt < math.huge then math.max(0, math.ceil(returnAt - now)) else nil)
 	if carrier and team then
 		Units.state[carrier].hill += dt
-		Events.tell("hill", carrier, dt)
 		if now >= syncAt then
 			syncAt = now + 1
 			Units.syncBoard()
@@ -10448,7 +9298,7 @@ return Wire
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -10535,15 +9385,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="66">
+  <Item class="StarterPlayer" referent="58">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="67">
+    <Item class="StarterCharacterScripts" referent="59">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="68">
+      <Item class="Script" referent="60">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -10553,15 +9403,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="69">
+    <Item class="StarterPlayerScripts" referent="61">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="70">
+      <Item class="Folder" referent="62">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="71">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -10569,8 +9419,8 @@ return World
 --   * Bend: a shot that would miss an enemy by about 2 degrees or less goes to them instead.
 -- Both come from the browser game's controller aiming (aimOverEnemy and magnetize in src/game.js). Neither moves your aim
 -- by itself or sees through walls.
--- Roblox's own camera does the turning, so each player's sensitivity and invert settings there keep working. This only scales
--- how far it turned since the last frame. The look speeds in our own settings go in here too.
+-- Roblox's own camera does the turning, so each player's sensitivity and invert settings keep working. This only scales
+-- how far it turned since the last frame.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -10579,7 +9429,6 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
-local Settings = require(script.Parent.Settings)
 local Weapons = require(script.Parent.Weapons)
 local S = T.S
 
@@ -10588,7 +9437,6 @@ local camera = workspace.CurrentCamera
 
 local Aim = {}
 
-local MOST_TILT = math.rad(80) -- as Roblox's camera
 local JUMP_CUT = 0.6 -- radians in one frame: more than this is a camera reset (a new life), not a turn
 
 local solid = RaycastParams.new()
@@ -10676,7 +9524,7 @@ end
 
 local lastLook: Vector3? = nil
 
--- Just after Roblox's camera has turned: give back part of the turn, or add to it.
+-- Just after Roblox's camera has turned: give back part of the turn.
 local function step()
 	local cf = camera.CFrame
 	local look = cf.LookVector
@@ -10685,16 +9533,15 @@ local function step()
 	if not last or not assisted() or camera.CameraType ~= Enum.CameraType.Custom or player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
 		return
 	end
-	local speed = Settings.get(if UserInputService.PreferredInput == Enum.PreferredInput.Touch then "touch" else "stick")
-	local keep = speed * Weapons.zoomFactor() * (if overEnemy() then T.Assist.slow else 1)
-	if keep == 1 or look:Angle(last) < 1e-5 or look:Angle(last) > JUMP_CUT then
+	local keep = Weapons.zoomFactor() * (if overEnemy() then T.Assist.slow else 1)
+	if keep >= 1 or look:Angle(last) < 1e-5 or look:Angle(last) > JUMP_CUT then
 		return
 	end
 	-- Turn and tilt are scaled apart, so the view never rolls.
 	local yaw0, yaw1 = math.atan2(-last.X, -last.Z), math.atan2(-look.X, -look.Z)
 	local pitch0, pitch1 = math.asin(math.clamp(last.Y, -1, 1)), math.asin(math.clamp(look.Y, -1, 1))
 	local turn = (yaw1 - yaw0 + math.pi) % (2 * math.pi) - math.pi
-	local to = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(math.clamp(pitch0 + (pitch1 - pitch0) * keep, -MOST_TILT, MOST_TILT), yaw0 + turn * keep, 0)
+	local to = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(pitch0 + (pitch1 - pitch0) * keep, yaw0 + turn * keep, 0)
 	camera.CFrame = to
 	lastLook = to.LookVector
 end
@@ -10708,25 +9555,25 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="72">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
 --   Audio.own    you did it, or it happened to you: no direction
 --   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
 -- The files were recorded from the browser game's own mixer (src/audio.js) with its echo and compressor in them, so nothing
--- is added here: your own sounds, and what your camera hears, go through a limiter and
--- the volume setting to your speakers.
+-- is added here: your own sounds, and what your camera hears, go through a limiter to your speakers.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local Party = require(Shared.Party)
+local T = require(Shared.Tuning)
 local Quality = require(script.Parent.Quality)
 local Recordings = require(script.Parent.Recordings)
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
-local Settings = require(script.Parent.Settings)
 local Sounds = require(script.Parent.Sounds)
 local S = T.S
 
@@ -10764,18 +9611,12 @@ end
 
 local output = stage("AudioDeviceOutput", "Output")
 output.Player = player
-local loudness = stage("AudioFader", "Volume", output) -- the player's own setting
-local limiter = stage("AudioLimiter", "Limiter", loudness) -- big moments stay big without crackling
+local limiter = stage("AudioLimiter", "Limiter", output) -- big moments stay big without crackling
+limiter.MaxLevel = -1 -- dB: a little room for the peaks between samples
 local ears = Instance.new("AudioListener")
 ears.AudioInteractionGroup = GROUP
 ears.Parent = workspace.CurrentCamera
 wire(ears, limiter)
-
-local function setVolume()
-	loudness.Volume = Settings.get("volume")
-end
-Settings.onChange(setVolume)
-setVolume()
 
 -- ---------------------------------------------------------------- voices: a recording being played
 type Voice = { player: AudioPlayer, spot: Attachment?, filter: AudioFilter?, emitter: AudioEmitter?, started: number, turn: number }
@@ -10947,6 +9788,7 @@ end
 -- ---------------------------------------------------------------- guns
 local shots: { [any]: { last: number, count: number } } = {} -- the Carbine bursts being fired
 local lastArc = 0
+local SPUN = 1.22 -- how much faster the Arc Repeater sounds at full spin, and the Live Wire always
 
 -- A shot. `barrel` is where, or nil for your own. `spin`: how far your Arc Repeater has spun up, which raises its pitch.
 function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
@@ -10960,11 +9802,16 @@ function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
 	if not Recordings[id] then
 		return
 	end
+	if barrel and char and char:GetAttribute("Gun") == "core" then -- the Live Wire has hit someone
+		Audio.at("arc", barrel, 1, SPUN)
+		Audio.at("arcEnd", barrel, 0.7)
+		return
+	end
 	local now = os.clock()
 	if id == "chill" then
 		sound(id, 0.9 + math.random() * 0.2) -- its shimmer is never quite the same note
 	elseif id == "arc" then
-		sound(id, 1 + (spin or 0) * 0.22)
+		sound(id, 1 + (spin or 0) * (SPUN - 1))
 	else
 		sound(id)
 	end
@@ -10997,7 +9844,9 @@ function Audio.act(char: Model?, what: string)
 	if not char or char == player.Character then
 		return
 	end
-	if what == "throw" then
+	if what == "melee" and char:GetAttribute("Gun") == "core" then
+		Audio.at("arc", char:GetPivot().Position, 0.5, SPUN)
+	elseif what == "throw" then
 		Audio.from("throw", char)
 	elseif what == "slash" then
 		Audio.from("bladeWind", char)
@@ -11005,9 +9854,12 @@ function Audio.act(char: Model?, what: string)
 	end
 end
 
--- Your slash or strike, and the lunge if it has further to go. The cut itself comes when the lunge ends (Audio.cut).
-function Audio.swing(blade: boolean, far_: boolean)
+-- Your slash or strike, with the Live Wire (`core`) or without, and the lunge if it has further to go. The cut itself comes when the lunge ends (Audio.cut).
+function Audio.swing(blade: boolean, far_: boolean, core: boolean?)
 	Audio.own(if blade then "bladeWind" else "whoosh")
+	if core then
+		Audio.own("arc", 0.67, SPUN)
+	end
 	if far_ then
 		Audio.own("lunge")
 		if blade then
@@ -11016,6 +9868,12 @@ function Audio.swing(blade: boolean, far_: boolean)
 	elseif blade then
 		task.delay(T.Weapons.blade.cock, Audio.cut)
 	end
+end
+
+-- Your Live Wire has hit someone.
+function Audio.zap()
+	Audio.own("arc", 1.1, SPUN)
+	Audio.own("arcEnd")
 end
 
 function Audio.cut()
@@ -11055,6 +9913,9 @@ function Audio.died(char: Model?, special: string?)
 	Audio.from("death", char)
 	if special then
 		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
+	end
+	if Party.has("bighead") or Party.has("bobble") then
+		Audio.from("boing", char) -- their head springs off
 	end
 end
 
@@ -11218,7 +10079,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="73">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">CoreLook</string>
             <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
@@ -11293,44 +10154,7 @@ return CoreLook
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="74">
-          <Properties>
-            <string name="Name">Device</string>
-            <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
-local GuiService = game:GetService("GuiService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
-
-local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
-
-local Device = {}
-
-local TABLET = 600 -- the short side of the screen, in Roblox's pixels; phones are well below it
-
-local function kind(): string
-	if GuiService:IsTenFootInterface() then
-		return "console"
-	elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
-		local view = workspace.CurrentCamera.ViewportSize
-		return if math.min(view.X, view.Y) < TABLET then "phone" else "tablet"
-	end
-	return "computer"
-end
-
-function Device.start()
-	task.spawn(function()
-		while workspace.CurrentCamera.ViewportSize.X < 2 do -- not known in the first moments
-			task.wait(0.1)
-		end
-		Remotes.Device:FireServer(kind())
-	end)
-end
-
-return Device
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="75">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -11427,7 +10251,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="76">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -11525,7 +10349,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="77">
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -11540,6 +10364,7 @@ local T = require(Shared.Tuning)
 local GunPose = require(Shared.Characters.GunPose)
 local Party = require(Shared.Party)
 local Flight = require(Shared.Projectiles)
+local Audio = require(script.Parent.Audio)
 local Quality = require(script.Parent.Quality)
 local S = T.S
 local B = T.Party.bobble
@@ -11637,7 +10462,7 @@ end
 
 -- ---------------------------------------------------------------- heads that pop off
 local MOST_HEADS = 40
-type Loose = { model: Model, ball: BasePart?, still: number }
+type Loose = { model: Model, ball: BasePart?, still: number, fall: number, bounces: number }
 local heads: { Loose } = {}
 
 -- What a body's head is made of: the helmet over an avatar's, the robot's own pieces, or the plain head if it has neither.
@@ -11713,7 +10538,7 @@ function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
 	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
-	table.insert(heads, { model = model, ball = ball, still = 0 })
+	table.insert(heads, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
 	while #heads > math.max(4, MOST_HEADS * Quality.level()) do
 		(table.remove(heads, 1) :: Loose).model:Destroy()
 	end
@@ -11739,6 +10564,16 @@ local function stepHeads(dt: number)
 			h.model:Destroy()
 			table.remove(heads, i)
 			continue
+		end
+		local up = h.ball.AssemblyLinearVelocity.Y
+		if up < 0 then
+			h.fall = math.min(h.fall, up)
+		else
+			if h.fall < -2.5 * S and h.bounces < 6 then -- it has just come off the floor
+				h.bounces += 1
+				Audio.at("boing", h.ball.Position, 0.8)
+			end
+			h.fall = 0
 		end
 		h.still = if h.ball.AssemblyLinearVelocity.Magnitude < 0.45 * S then h.still + dt else 0
 		if h.still > 0.5 then
@@ -11874,7 +10709,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="78">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -12245,7 +11080,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="79">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -12258,7 +11093,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
-local Cosmetics = require(Shared.Cosmetics)
 local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
@@ -12273,8 +11107,6 @@ local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
 
 type Held = {
 	id: string?,
-	owner: Player?, -- nil for bots
-	skin: string?, -- what the gun is painted
 	rig: any,
 	gun: Model?,
 	muzzle: Attachment?,
@@ -12319,7 +11151,7 @@ local function drop(h: Held)
 	if h.gun then
 		h.gun:Destroy()
 	end
-	h.gun, h.muzzle, h.id, h.act, h.skin = nil, nil, nil, nil, nil
+	h.gun, h.muzzle, h.id, h.act = nil, nil, nil, nil
 	h.mags = {}
 end
 
@@ -12391,7 +11223,7 @@ function HeldGuns.step(dt: number, now: number)
 			if not rig then
 				continue -- still loading
 			end
-			h = { rig = rig, owner = Players:GetPlayerFromCharacter(char), mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
+			h = { rig = rig, mags = {}, pitch = 0, kick = 0, flinch = 0, side = 1, actStart = 0, actTime = 1 } :: any
 			held[char] = h
 		end
 		local id = char:GetAttribute("Gun")
@@ -12400,11 +11232,6 @@ function HeldGuns.step(dt: number, now: number)
 		end
 		if id ~= h.id then
 			take(char, h, id)
-		end
-		local skin = Cosmetics.worn(h.owner, id)
-		if skin ~= h.skin and h.gun then
-			h.skin = skin
-			Guns.wear(h.gun, Cosmetics.paints(skin))
 		end
 		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
 			continue
@@ -12475,7 +11302,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="80">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -12602,7 +11429,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="81">
+        <Item class="ModuleScript" referent="72">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -12620,7 +11447,7 @@ local Hud = {}
 local gui = Instance.new("ScreenGui")
 gui.Name = "ShocklineHud"
 gui.ResetOnSpawn = false
-gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets -- nothing under Roblox's top bar or the notch
+gui.IgnoreGuiInset = true
 gui.Parent = player:WaitForChild("PlayerGui")
 
 -- The crosshair and the red flash ignore the notch: the crosshair must sit exactly where shots go, the middle of the view.
@@ -12660,15 +11487,15 @@ local function bar(y: number, color: Color3): (Frame, Frame)
 	fill.Parent = back
 	return back, fill
 end
-local shieldBar, shieldFill = bar(6, Color3.fromRGB(80, 230, 255))
-local healthBar, healthFill = bar(22, Color3.fromRGB(255, 120, 90))
+local shieldBar, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
+local healthBar, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
 
 local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -20), Size = UDim2.fromOffset(300, 40), TextSize = 34, TextXAlignment = Enum.TextXAlignment.Right })
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
-local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 4), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, RichText = true })
+local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, RichText = true })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
 -- Between matches, in place of the bars: who won, or when the next match starts.
-local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
+local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
 -- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
 local function placeAmmo()
@@ -12678,9 +11505,6 @@ local function placeAmmo()
 		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
 		l.Position = at - UDim2.fromOffset(0, up)
 		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
-	end
-	for _, b in { shieldBar, healthBar } do
-		b.Size = UDim2.fromOffset(if touch then 260 else 320, 12) -- clear of the menu buttons on a small phone
 	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
@@ -12718,12 +11542,12 @@ end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placePrompt)
 placePrompt()
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
-local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
+local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
 -- Under the score: Roblox's chat has the top left corner.
 feed.AnchorPoint = Vector2.new(1, 0)
-feed.Position = UDim2.new(1, -24, 0, 54)
+feed.Position = UDim2.new(1, -24, 0, 66)
 feed.Size = UDim2.fromOffset(420, 200)
 feed.Parent = gui
 local list = Instance.new("UIListLayout")
@@ -12942,7 +11766,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="82">
+        <Item class="ModuleScript" referent="73">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -13183,7 +12007,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="83">
+        <Item class="ModuleScript" referent="74">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -13192,14 +12016,14 @@ return Impacts
 --
 -- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
 -- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
--- flips it), View for the scoreboard, down on the D-pad for the menus.
+-- flips it), View for the scoreboard, down on the D-pad for the friends panel.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
-local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Social = require(script.Parent.Social)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
@@ -13238,7 +12062,7 @@ local ACTIONS: { [string]: Action } = {
 	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
 	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
 	Melee = { keys = { K.F, K.ButtonB }, button = "Melee", press = Weapons.melee },
-	Menu = { keys = { K.DPadDown }, press = function() Menus.toggle() end }, -- and a key for each menu, added below
+	Friends = { keys = { K.P, K.DPadDown }, press = Social.toggle },
 	Zoom = {
 		keys = { K.MouseRightButton },
 		press = function() Weapons.setZoom(true) end,
@@ -13256,14 +12080,6 @@ local ACTIONS: { [string]: Action } = {
 local function makeContext(): InputContext
 	local context = Instance.new("InputContext")
 	context.Name = "ShocklineFight"
-	for id, menu in Menus.all() do
-		ACTIONS["Menu_" .. id] = {
-			keys = { menu.key },
-			press = function()
-				Menus.toggle(id)
-			end,
-		}
-	end
 	for name, a in ACTIONS do
 		local action = Instance.new("InputAction")
 		action.Name = name
@@ -13334,213 +12150,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="84">
-          <Properties>
-            <string name="Name">Locker</string>
-            <string name="Source"><![CDATA[-- The locker: choose your Carbine and Pistol skins, helmet and trim, and see them on the gun or on yourself. A choice is worn
--- at once, by you and for everyone (server Cosmetics.luau). Slots you own nothing for aren't shown. Menus.luau does the
--- panel itself, and shared/Cosmetics.luau lists the items.
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Cosmetics = require(Shared.Cosmetics)
-local Guns = require(Shared.Weapons.Guns)
-local GunRig = require(Shared.Weapons.GunRig)
-local ArmorRig = require(Shared.Characters.ArmorRig)
-local Remotes = Shared:WaitForChild("Remotes")
-local Menus = require(script.Parent.Menus)
-
-local player = Players.LocalPlayer
-
-local Locker = {}
-
-local WIDTH, HEIGHT = 440, 214 -- of the panel, and of the preview, which leaves room for five choices beside it
-local FOV = 30
-local MANNEQUIN = Color3.fromRGB(74, 80, 104)
-
-local slot = "carbine" -- the one on screen
-
--- ---------------------------------------------------------------- the preview
-local preview = Instance.new("ViewportFrame")
-preview.Name = "Preview"
-preview.Size = UDim2.fromOffset((WIDTH - 6) / 2, HEIGHT)
-preview.BackgroundColor3 = Menus.BUTTON
-preview.BackgroundTransparency = 0.5
-preview.Ambient = Color3.fromRGB(170, 170, 180)
-preview.LightDirection = Vector3.new(-1, -1.5, 0.6)
-Menus.round(preview)
-local camera = Instance.new("Camera")
-camera.FieldOfView = FOV
-camera.Parent = preview
-preview.CurrentCamera = camera
-
--- Looks at `middle` from a direction, just far enough away to fit something `size` wide or high.
-local function frame(middle: Vector3, from: Vector3, size: number)
-	local away = size / 2 / math.tan(math.rad(FOV / 2)) * 1.15
-	camera.CFrame = CFrame.lookAt(middle + from.Unit * away, middle)
-end
-
-local function showGun(id: string): Instance?
-	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
-	local src = models and models:FindFirstChild(id)
-	if not src then
-		return nil
-	end
-	local gun = Guns.withoutHands(src :: Model)
-	Guns.wear(gun, Cosmetics.paints(Cosmetics.worn(player, id)))
-	local at, size = gun:GetBoundingBox()
-	frame(at.Position, Vector3.new(1, 0.35, -0.35), size.Z) -- from its right side, with the barrel pointing right
-	return gun
-end
-
--- Your armor on a plain figure, from your own character: it already wears what you chose.
-local function showArmor(close: boolean): Instance?
-	local char = player.Character
-	local armor, hum = char and char:FindFirstChild("Armor"), char and char:FindFirstChildOfClass("Humanoid")
-	local head, chest = char and char:FindFirstChild("Head"), char and char:FindFirstChild("UpperTorso")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not armor or not hum or not head or not chest or not root or hum.Health <= 0 then
-		return nil
-	end
-	local figure = Instance.new("Model")
-	local function add(d: Instance, body: boolean)
-		if d:IsA("BasePart") and d.Transparency < 1 then
-			local p = d:Clone()
-			p:ClearAllChildren()
-			p.LocalTransparencyModifier = 0 -- your own body is hidden in first person
-			if body then
-				p.Color, p.Material = MANNEQUIN, Enum.Material.SmoothPlastic
-				if p:IsA("MeshPart") then
-					p.TextureID = ""
-				end
-			end
-			p.Parent = figure
-		end
-	end
-	for _, d in char:GetChildren() do
-		add(d, true)
-	end
-	for _, d in armor:GetChildren() do
-		add(d, false)
-	end
-	local facing = (root :: BasePart).CFrame
-	local front = facing:VectorToWorldSpace(Vector3.new(0.5, 0.15, -1))
-	if close then
-		frame((head :: BasePart).Position + Vector3.new(0, 0.2, 0), front, 2.6)
-	else
-		frame(facing.Position, front, 6.6)
-	end
-	return figure
-end
-
-local shown: Instance? = nil
-local function drawPreview()
-	local new = if slot == "helmet" or slot == "trim" then showArmor(slot == "helmet") else showGun(slot)
-	if shown then
-		shown:Destroy()
-	end
-	shown = new
-	if new then
-		new.Parent = preview
-	end
-end
-
--- ---------------------------------------------------------------- the choices
--- The colour that says most about an item.
-local function swatch(id: string?): Color3
-	local paints: any = Cosmetics.paints(id) or {}
-	local c = if slot == "helmet" or slot == "trim" then paints.Shell or ArmorRig.paints.Shell else paints.GunCeramic or GunRig.paints.GunCeramic
-	return Color3.fromRGB(c.color[1], c.color[2], c.color[3])
-end
-
-local function choice(id: string?, name: string)
-	local b = Menus.makeButton("item_" .. (id or "standard"), name, Cosmetics.worn(player, slot) == id, function()
-		Remotes.Equip:FireServer(slot, id)
-	end)
-	local dot = Instance.new("Frame")
-	dot.AnchorPoint = Vector2.new(0, 0.5)
-	dot.Position = UDim2.new(0, 10, 0.5, 0)
-	dot.Size = UDim2.fromOffset(18, 18)
-	dot.BackgroundColor3 = swatch(id)
-	Menus.round(dot)
-	dot.Parent = b
-	b.Parent = Menus.row(38, 2)
-end
-
-local function draw(page: Menus.Page)
-	page.width = WIDTH
-	local tabs, choices, standard = {}, nil, ""
-	for _, s in Cosmetics.slots do
-		local list = Cosmetics.choices(player, s.id)
-		if not list then
-			Menus.heading("Getting your items...")
-			return
-		elseif #list > 0 then
-			table.insert(tabs, s)
-			if s.id == slot then
-				choices, standard = list, s.standard
-			end
-		end
-	end
-	if not choices then
-		slot = "carbine" -- there are free skins for it
-		choices, standard = Cosmetics.choices(player, slot) :: { string }, Cosmetics.slots[1].standard
-	end
-	local bar = Menus.row(38)
-	for i, s in tabs do
-		local b = Menus.makeButton("slot_" .. s.id, s.name, s.id == slot, function()
-			slot = s.id
-			Menus.draw("locker")
-		end)
-		b.Size = UDim2.new(1 / #tabs, if i < #tabs then -6 else 0, 1, 0)
-		b.Position = UDim2.fromScale((i - 1) / #tabs, 0)
-		b.Parent = bar
-	end
-	local top = page.y
-	drawPreview()
-	Menus.mount(preview)
-	local bottom = page.y
-	page.y = top
-	choice(nil, standard)
-	for _, id in choices do
-		choice(id, Cosmetics.items[id].name)
-	end
-	page.y = math.max(page.y, bottom)
-end
-
-Menus.add("locker", {
-	title = "Locker",
-	key = Enum.KeyCode.L,
-	order = 3,
-	draw = draw,
-	right = true,
-	toggled = function(open: boolean)
-		if not open and shown then
-			shown:Destroy()
-			shown = nil
-		end
-	end,
-})
-
-function Locker.start()
-	local function redraw()
-		Menus.draw("locker")
-	end
-	player:GetAttributeChangedSignal("Owned"):Connect(redraw)
-	for _, attribute in Cosmetics.attribute do
-		player:GetAttributeChangedSignal(attribute):Connect(function()
-			redraw()
-			task.delay(0.3, redraw) -- the new helmet or trim may reach your character a moment later
-		end)
-	end
-end
-
-return Locker
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="LocalScript" referent="85">
+        <Item class="LocalScript" referent="75">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -13561,18 +12171,11 @@ return Locker
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped heads and confetti
---   Menus      the menu buttons and the panel they open
---   Settings   sensitivity, field of view, volume and button places, and saving them
---   SettingsMenu  the menu to change them
---   TouchEditor  moving and resizing the on-screen buttons
---   Progress   your level and challenges: a menu, and messages when you complete one
---   Social     the friends menu: inviting, joining, and a private server's settings
---   Locker     the menu for skins, helmets and trims
+--   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
---   Device     tells the server what you play on
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -13585,7 +12188,6 @@ local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Audio = require(script.Parent.Audio)
-local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
@@ -13594,20 +12196,15 @@ local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
-local Locker = require(script.Parent.Locker)
-local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Onboarding = require(script.Parent.Onboarding)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
-local Progress = require(script.Parent.Progress)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
-local Settings = require(script.Parent.Settings)
-local SettingsMenu = require(script.Parent.SettingsMenu)
 local Social = require(script.Parent.Social)
 local TeamMarks = require(script.Parent.TeamMarks)
 local Tracers = require(script.Parent.Tracers)
@@ -13618,7 +12215,6 @@ local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
 
-Settings.start()
 Audio.start()
 Input.start()
 Aim.start()
@@ -13627,12 +12223,7 @@ Scoreboard.start()
 Round.start()
 TeamMarks.start()
 Vote.start()
-Menus.start()
 Social.start()
-SettingsMenu.start()
-Progress.start()
-Device.start()
-Locker.start()
 Range.start()
 Funhouse.start()
 Onboarding.start()
@@ -13667,7 +12258,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
-	Input.step(not Round.isArmed() or Menus.isOpen())
+	Input.step(not Round.isArmed() or Social.isOpen())
 end)
 
 RunService.PreSimulation:Connect(function(dt)
@@ -13775,348 +12366,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="86">
-          <Properties>
-            <string name="Name">Menus</string>
-            <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
--- (Social.luau, SettingsMenu.luau) and draws its own rows; everything else about being a menu is done once, in this file:
---   * nothing is under Roblox's top bar or the notch, and panels shrink to fit a phone
---   * the mouse comes free, and Round.luau stops you shooting, while one is open
---   * controller: down on the D-pad opens the last one used, LB and RB go through them, B closes
--- To add one: Menus.add("locker", { title = "Locker", key = Enum.KeyCode.L, order = 3, draw = function(page) ... end }) when
--- the module is required, and Menus.draw("locker") whenever what it shows has changed. `draw` builds the rows from the top,
--- with Menus.heading, Menus.button and Menus.row, or Menus.mount for something it keeps between draws.
-local GuiService = game:GetService("GuiService")
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-
-local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
-
-local Menus = {}
-
-Menus.onToggle = function() end -- Round.luau sets this
-Menus.NARROW, Menus.WIDE = 260, 400
-Menus.NAVY, Menus.CYAN, Menus.WHITE, Menus.GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
-Menus.BUTTON = Color3.fromRGB(48, 56, 92)
--- What the buttons take up on touch, two to a line, from the top left. Touch.luau keeps the fire buttons out of it.
-Menus.TOUCH_AREA = Vector2.new(202, 78)
-
-local NAVY, CYAN, WHITE = Menus.NAVY, Menus.CYAN, Menus.WHITE
-local ROW, GAP = 38, 6
-local EDGE = 12
-
-export type Page = { y: number, width: number } -- where the next row goes; set `width` first if NARROW is too little
-export type Menu = {
-	title: string,
-	key: Enum.KeyCode,
-	order: number, -- from the top
-	draw: (Page) -> (),
-	shown: (() -> string)?, -- what its button says, if not the title
-	right: boolean?, -- at the right edge in the lobby, so you can see your own character
-	toggled: ((open: boolean) -> ())?, -- it has come on or gone off screen
-}
-
-local menus: { [string]: Menu } = {}
-local openers: { [string]: TextButton } = {}
-local current: string? = nil
-local last = "friends"
-local hidden = false
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "ShocklineMenus"
-gui.ResetOnSpawn = false
-gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-gui.DisplayOrder = 6
-gui.Parent = player:WaitForChild("PlayerGui")
-
-function Menus.round(parent: Instance)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 8)
-	c.Parent = parent
-end
-
-local panel = Instance.new("Frame")
-panel.Name = "Panel"
-panel.BackgroundColor3 = NAVY
-panel.BackgroundTransparency = 0.1
-panel.Active = true -- a drag that misses a slider shouldn't turn the view
-panel.Visible = false
-panel.Parent = gui
-Menus.round(panel)
-local scale = Instance.new("UIScale")
-scale.Parent = panel
--- An open menu frees the mouse, which first person otherwise holds in the middle.
-local free = Instance.new("TextButton")
-free.Name = "FreeMouse"
-free.Modal = true
-free.Text = ""
-free.BackgroundTransparency = 1
-free.Size = UDim2.fromOffset(0, 0)
-free.Selectable = false
-free.Parent = panel
-local rows = Instance.new("Frame")
-rows.Name = "Rows"
-rows.BackgroundTransparency = 1
-rows.Position = UDim2.fromOffset(EDGE, 10)
-rows.Parent = panel
-
--- ---------------------------------------------------------------- rows
-local page: Page = { y = 0, width = Menus.NARROW }
-
--- An empty line across the panel. `column`: 1 or 2 for half the width, or nil for all of it.
-function Menus.row(height: number, column: number?): Frame
-	local half = (page.width - GAP) / 2
-	local f = Instance.new("Frame")
-	f.BackgroundTransparency = 1
-	f.Position = UDim2.fromOffset(if column == 2 then half + GAP else 0, page.y)
-	f.Size = UDim2.fromOffset(if column then half else page.width, height)
-	f.Parent = rows
-	page.y += height + GAP
-	return f
-end
-
--- Puts in something that outlives a redraw, such as a preview that is slow to build. Its Size.Y.Offset is its height.
-function Menus.mount(thing: GuiObject)
-	thing:SetAttribute("Mounted", true)
-	thing.Position = UDim2.fromOffset(0, page.y)
-	thing.Parent = rows
-	page.y += thing.Size.Y.Offset + GAP
-end
-
-function Menus.heading(text: string, column: number?)
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Size = UDim2.fromScale(1, 1)
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = 15
-	l.TextColor3 = Menus.GREY
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.TextTruncate = Enum.TextTruncate.AtEnd
-	l.Text = text
-	l.Parent = Menus.row(24, column)
-end
-
--- The look of every button in a menu. Buttons with their own name keep the controller's selection when the panel is drawn
--- again.
-function Menus.makeButton(id: string, text: string, on: boolean, press: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Name = id
-	b.Size = UDim2.fromScale(1, 1)
-	b.BackgroundColor3 = if on then CYAN else Menus.BUTTON
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 15
-	b.TextColor3 = if on then NAVY else WHITE
-	b.TextTruncate = Enum.TextTruncate.AtEnd
-	b.Text = text
-	if #text > 24 then -- party modes have long names: shrink them to fit
-		b.TextScaled = true
-		b.TextWrapped = true
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MaxTextSize = 15
-		limit.Parent = b
-	end
-	Menus.round(b)
-	b.Activated:Connect(press)
-	return b
-end
-
-function Menus.button(id: string, text: string, on: boolean, press: () -> (), column: number?)
-	Menus.makeButton(id, text, on, press).Parent = Menus.row(ROW, column)
-end
-
--- ---------------------------------------------------------------- drawing
-local function sorted(): { string }
-	local ids = {}
-	for id in menus do
-		table.insert(ids, id)
-	end
-	table.sort(ids, function(a, b)
-		return menus[a].order < menus[b].order
-	end)
-	return ids
-end
-
--- The buttons, and where the panel goes: to the right of them, halfway down the left edge, clear of Roblox's chat. On touch
--- they are in the top corner, clear of the thumbstick.
-local function placeAll(height: number, lobby: boolean)
-	local using = UserInputService.PreferredInput
-	local touch = using == Enum.PreferredInput.Touch
-	local ids = sorted()
-	local w = if touch then 92 else 132
-	local columns = if touch then 2 else 1
-	local lines = math.ceil(#ids / columns)
-	for i, id in ids do
-		local m, b = menus[id], openers[id]
-		local x, y = (i - 1) % columns, (i - 1) // columns
-		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (32 + GAP))
-		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (32 + GAP)) / 2 - 8)
-		b.Size = UDim2.fromOffset(w, 32)
-		b.TextSize = if touch then 13 else 14
-		b.Text = (if m.shown then m.shown() else m.title) .. (if using == Enum.PreferredInput.KeyboardAndMouse then `  [{m.key.Name}]` else "")
-		b.BackgroundColor3 = if id == current then CYAN else NAVY
-		b.TextColor3 = if id == current then NAVY else WHITE
-		b.Visible = lobby or current ~= nil or touch
-	end
-	local x = EDGE + columns * (w + GAP) + 2
-	local middle = (camera.ViewportSize.Y - 58) * 0.45
-	local y = if touch then 8 else math.max(8, middle - height / 2)
-	local right = lobby and current ~= nil and menus[current].right == true
-	panel.AnchorPoint = Vector2.new(if right then 1 else 0, 0)
-	panel.Position = if right then UDim2.new(1, -EDGE, 0, y) else UDim2.fromOffset(x, y)
-end
-
--- Draws the open menu again, and the buttons. With an id, only bothers if that is the menu on screen.
-function Menus.draw(id: string?)
-	local lobby = player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
-	local m = current and menus[current]
-	panel.Visible = m ~= nil
-	if not m then
-		placeAll(0, lobby)
-		return
-	elseif id and id ~= current then
-		return
-	end
-	local selected = GuiService.SelectedObject
-	local keep = if selected and selected:IsDescendantOf(rows) then selected.Name else nil
-	for _, d in rows:GetChildren() do
-		if d:GetAttribute("Mounted") then
-			d.Parent = nil
-		else
-			d:Destroy()
-		end
-	end
-	page.y, page.width = 0, Menus.NARROW
-	m.draw(page)
-	rows.Size = UDim2.fromOffset(page.width, page.y)
-	local width, height = page.width + 2 * EDGE, page.y + 14
-	panel.Size = UDim2.fromOffset(width, height)
-	-- fit phones; in the lobby, stay above the vote cards
-	local view = camera.ViewportSize
-	scale.Scale = math.min(1, (view.Y - 100) * (if lobby then 0.72 else 1) / height, (view.X - 240) / width)
-	placeAll(height * scale.Scale, lobby)
-	if keep then
-		GuiService.SelectedObject = rows:FindFirstChild(keep, true) :: GuiObject?
-	end
-end
-
--- ---------------------------------------------------------------- opening and closing
-local function selectFirst()
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		for _, b in rows:GetDescendants() do -- in the order they were made, so the first one
-			if b:IsA("TextButton") and b.Selectable ~= false then
-				GuiService.SelectedObject = b
-				break
-			end
-		end
-	end
-end
-
-local function show(id: string?)
-	if id == current then
-		return
-	end
-	local was = current
-	current = id
-	local selected = GuiService.SelectedObject
-	if selected and selected:IsDescendantOf(gui) then
-		GuiService.SelectedObject = nil
-	end
-	Menus.draw()
-	if id then
-		last = id
-		selectFirst()
-	end
-	for _, changed in { was or false, id or false } do
-		local toggled = changed and menus[changed].toggled
-		if toggled then
-			toggled(changed == id)
-		end
-	end
-	Menus.onToggle()
-end
-
-function Menus.open(id: string)
-	show(id)
-end
-
-function Menus.close()
-	show(nil)
-end
-
--- Opens a menu, or closes it if it is the one that is open. Without an id, the last one used.
-function Menus.toggle(id: string?)
-	if hidden then
-		return
-	end
-	show(if current and (id == nil or id == current) then nil else id or last)
-end
-
--- Is this menu open, or any at all?
-function Menus.isOpen(id: string?): boolean
-	return if id then current == id else current ~= nil
-end
-
--- Out of sight, but still counted as open: for the button editor, which needs the whole screen.
-function Menus.setHidden(on: boolean)
-	hidden = on
-	gui.Enabled = not on
-end
-
-function Menus.add(id: string, menu: Menu)
-	menus[id] = menu
-	local b = Instance.new("TextButton")
-	b.Name = "Open_" .. id
-	b.BackgroundTransparency = 0.3
-	b.Font = Enum.Font.GothamBold
-	b.Selectable = false
-	b.Visible = false
-	b.Parent = gui
-	Menus.round(b)
-	b.Activated:Connect(function()
-		Menus.toggle(id)
-	end)
-	openers[id] = b
-end
-
-function Menus.all(): { [string]: Menu }
-	return menus
-end
-
--- LB and RB
-local function turn(by: number)
-	local ids = sorted()
-	local at = table.find(ids, current :: string) :: number
-	show(ids[(at - 1 + by) % #ids + 1])
-end
-
-function Menus.start()
-	local function redraw()
-		Menus.draw()
-	end
-	player:GetAttributeChangedSignal("InLobby"):Connect(redraw)
-	player:GetAttributeChangedSignal("Practice"):Connect(redraw)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(redraw)
-	camera:GetPropertyChangedSignal("ViewportSize"):Connect(redraw)
-	UserInputService.InputBegan:Connect(function(input: InputObject)
-		if not current or hidden then
-			return
-		elseif input.KeyCode == Enum.KeyCode.ButtonB then
-			task.defer(Menus.close) -- after this press has been ignored as a melee
-		elseif input.KeyCode == Enum.KeyCode.ButtonL1 then
-			turn(-1)
-		elseif input.KeyCode == Enum.KeyCode.ButtonR1 then
-			turn(1)
-		end
-	end)
-	redraw()
-end
-
-return Menus
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="76">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -14258,7 +12508,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="88">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -14580,7 +12830,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="89">
+        <Item class="ModuleScript" referent="78">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -14884,236 +13134,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="90">
-          <Properties>
-            <string name="Name">Progress</string>
-            <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), and short messages when you complete one or reach a level.
--- The server keeps the counts and sends them in the player's Progress attribute (server Progress.luau); the numbers and
--- texts are in shared/Levels.luau.
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Cosmetics = require(Shared.Cosmetics)
-local Levels = require(Shared.Levels)
-local Menus = require(script.Parent.Menus)
-
-local player = Players.LocalPlayer
-
-local Progress = {}
-
-local WIDTH = 540
-local COLUMN_GAP = 14 -- between today and the week, on top of the menu's own gap
-local GREEN = Color3.fromRGB(120, 255, 160)
-local MESSAGE_TIME = 3 -- seconds each message stays
-local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
-
-type State = { xp: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
-local state: State? = nil -- nil until your data has loaded
-local startXp: number? = nil -- what you had as this match began
-
--- ---------------------------------------------------------------- messages
-local gui = Instance.new("ScreenGui")
-gui.Name = "ShocklineProgress"
-gui.ResetOnSpawn = false
-gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-gui.DisplayOrder = 7
-gui.Parent = player:WaitForChild("PlayerGui")
-
--- Under the shield bars and the hill's line.
-local message = Instance.new("TextLabel")
-message.AnchorPoint = Vector2.new(0.5, 0)
-message.Position = UDim2.new(0.5, 0, 0, 72)
-message.AutomaticSize = Enum.AutomaticSize.X
-message.Size = UDim2.fromOffset(0, 32)
-message.BackgroundColor3 = Menus.NAVY
-message.BackgroundTransparency = 0.15
-message.Font = Enum.Font.GothamBold
-message.TextSize = 16
-message.TextColor3 = Menus.WHITE
-message.Visible = false
-message.Parent = gui
-Menus.round(message)
-local pad = Instance.new("UIPadding")
-pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
-pad.Parent = message
-
-local queue: { string } = {}
-local talking = false
-
-local function say(text: string)
-	table.insert(queue, text)
-	if talking then
-		return
-	end
-	talking = true
-	task.spawn(function()
-		while #queue > 0 do
-			message.Text = table.remove(queue, 1) :: string
-			-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
-			local left = MESSAGE_TIME
-			while left > 0 do
-				message.Visible = not Menus.isOpen()
-				task.wait(0.1)
-				if message.Visible then
-					left -= 0.1
-				end
-			end
-		end
-		message.Visible = false
-		talking = false
-	end)
-end
-
--- "Dome helmet", "Gold trim"
-local function rewardName(id: string): string
-	local item = Cosmetics.items[id]
-	return if item then `{item.name} {item.slot}` else "a reward"
-end
-
--- ---------------------------------------------------------------- the menu
-local function text(parent: Instance, words: string, size: number, color: Color3, right: boolean?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Size = UDim2.new(1, 0, 0, size + 6)
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = size
-	l.TextColor3 = color
-	l.TextXAlignment = if right then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
-	l.Text = words
-	l.Parent = parent
-	return l
-end
-
-local function bar(parent: Instance, height: number, full: number, color: Color3)
-	local back = Instance.new("Frame")
-	back.AnchorPoint = Vector2.new(0, 1)
-	back.Position = UDim2.fromScale(0, 1)
-	back.Size = UDim2.new(1, 0, 0, height)
-	back.BackgroundColor3 = Menus.BUTTON
-	back.BorderSizePixel = 0
-	back.Parent = parent
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromScale(math.clamp(full, 0, 1), 1)
-	fill.BackgroundColor3 = color
-	fill.BorderSizePixel = 0
-	fill.Parent = back
-end
-
-local function inTime(seconds: number): string
-	local hours = seconds / 3600
-	return if hours >= 48 then `{math.floor(hours / 24)} days` elseif hours >= 1 then `{math.floor(hours)} h` else `{math.max(1, math.floor(seconds / 60))} min`
-end
-
-local function drawList(title: string, list: { Levels.Challenge }, done: { [string]: number }, xp: number, left: number, column: number)
-	Menus.heading(`{title}: +{xp} XP, {inTime(left)} left`, column)
-	for _, c in list do
-		local n = math.min(done[c.id] or 0, c.goal)
-		local finished = n >= c.goal
-		local row = Menus.row(30, column)
-		if column == 1 then
-			row.Size -= UDim2.fromOffset(COLUMN_GAP, 0)
-		end
-		text(row, if finished then "✓  " .. c.text else c.text, 14, if finished then GREEN else Menus.WHITE)
-		if not finished then
-			text(row, `{n} / {c.goal}`, 14, Menus.GREY, true)
-		end
-		bar(row, 4, n / c.goal, if finished then GREEN else Menus.CYAN)
-	end
-end
-
-local function draw(page: Menus.Page)
-	page.width = WIDTH
-	local s = state
-	if not s then
-		Menus.heading("Loading your level...")
-		return
-	end
-	local level, into, needed = Levels.of(s.xp)
-	local at, item = Levels.nextReward(level)
-	local top = Menus.row(36)
-	text(top, `Level {level}`, 22, Menus.WHITE)
-	text(top, `{into} / {needed} XP`, 15, Menus.GREY, true)
-	bar(top, 6, into / needed, Menus.CYAN)
-	Menus.heading(if at and item then `Level {at} unlocks: {rewardName(item)}` else "You have every level reward")
-	-- today on the left, the week on the right
-	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
-	local from = page.y
-	drawList("Today", Levels.daily(s.day), s.daily, Levels.XP.daily, day, 1)
-	page.y = from
-	drawList("This week", Levels.weekly(s.week), s.weekly, Levels.XP.weekly, week, 2)
-end
-
--- ---------------------------------------------------------------- news from the server
-local function announce(old: State, new: State)
-	for _, term in {
-		{ list = Levels.daily(new.day), before = if old.day == new.day then old.daily else {}, now = new.daily, xp = Levels.XP.daily },
-		{ list = Levels.weekly(new.week), before = if old.week == new.week then old.weekly else {}, now = new.weekly, xp = Levels.XP.weekly },
-	} do
-		for _, c in term.list do
-			if (term.now[c.id] or 0) >= c.goal and (term.before[c.id] or 0) < c.goal then
-				say(`Challenge done: {c.text}   +{term.xp} XP`)
-			end
-		end
-	end
-	local was, is = Levels.of(old.xp), Levels.of(new.xp)
-	for level = was + 1, is do
-		local item = Levels.REWARDS[level]
-		say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
-	end
-end
-
-local function onProgress()
-	local json = player:GetAttribute("Progress")
-	if not json then
-		return
-	end
-	local old, new = state, HttpService:JSONDecode(json :: string) :: State
-	state = new
-	if old and new.xp >= old.xp then
-		announce(old, new)
-	else -- just loaded, or loaded again from another server's copy
-		startXp = new.xp
-	end
-	Menus.draw() -- the button shows your level too
-end
-
-local function onPhase()
-	local phase = workspace:GetAttribute("Phase")
-	if phase == "Playing" then
-		startXp = if state then state.xp else nil
-	elseif phase == "Results" then
-		task.delay(RECAP_AFTER, function()
-			local earned = if state and startXp then state.xp - startXp else 0
-			if earned > 0 then
-				say(`+{earned} XP this match`)
-			end
-		end)
-	end
-end
-
-Menus.add("challenges", {
-	title = "Challenges",
-	key = Enum.KeyCode.J,
-	order = 4,
-	draw = draw,
-	shown = function(): string
-		return if state then `Level {(Levels.of(state.xp))}` else "Challenges"
-	end,
-})
-
-function Progress.start()
-	player:GetAttributeChangedSignal("Progress"):Connect(onProgress)
-	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
-	onProgress()
-end
-
-return Progress
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="91">
+        <Item class="ModuleScript" referent="79">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -15307,7 +13328,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -15337,7 +13358,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="93">
+        <Item class="ModuleScript" referent="81">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -15697,7 +13718,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="94">
+        <Item class="ModuleScript" referent="82">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -15828,7 +13849,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="83">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -15891,7 +13912,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="96">
+        <Item class="ModuleScript" referent="84">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -15899,9 +13920,9 @@ local Players = game:GetService("Players")
 
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
-local Menus = require(script.Parent.Menus)
 local Range = require(script.Parent.Range)
 local Scoreboard = require(script.Parent.Scoreboard)
+local Social = require(script.Parent.Social)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
@@ -15941,9 +13962,9 @@ local function refresh()
 	end
 	local fighting = practising or (phase() == "Playing" and not lobby)
 	Weapons.setPractice(practising)
-	Weapons.setEnabled(fighting and not Menus.isOpen())
+	Weapons.setEnabled(fighting and not Social.isOpen())
 	Hud.setFighting(fighting, practising)
-	Touch.setFighting(fighting and not Menus.isOpen())
+	Touch.setFighting(fighting and not Social.isOpen())
 	Scoreboard.setPinned(phase() == "Results" and not practising)
 end
 
@@ -15985,7 +14006,7 @@ function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
 	player:GetAttributeChangedSignal("Practice"):Connect(refresh)
-	Menus.onToggle = refresh
+	Social.onToggle = refresh
 	local function onCharacter(char: Model)
 		if fallen then
 			fallen = false
@@ -16006,7 +14027,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="97">
+        <Item class="ModuleScript" referent="85">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -16030,13 +14051,13 @@ local held, tapped, pinned = false, false, false
 local gui = Instance.new("ScreenGui")
 gui.Name = "ShocklineScoreboard"
 gui.ResetOnSpawn = false
-gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+gui.IgnoreGuiInset = true
 gui.DisplayOrder = 5
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.52)
 panel.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
 panel.BackgroundTransparency = 0.2
 panel.BorderSizePixel = 0
@@ -16147,7 +14168,7 @@ function Scoreboard.start()
 	-- A clear button over the score in the corner (Hud's scoreText), for touch.
 	local tap = Instance.new("TextButton")
 	tap.AnchorPoint = Vector2.new(1, 0)
-	tap.Position = UDim2.new(1, -24, 0, 4)
+	tap.Position = UDim2.new(1, -24, 0, 16)
 	tap.Size = UDim2.fromOffset(170, 44)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -16166,280 +14187,13 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
-          <Properties>
-            <string name="Name">Settings</string>
-            <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
--- Touch use them. What each can be is in shared Settings.luau.
--- You can change them before your saved ones have arrived: what you changed then wins over what was saved.
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Rules = require(Shared.Settings)
-local Remotes = Shared:WaitForChild("Remotes")
-
-local player = Players.LocalPlayer
-
-local Settings = {}
-
-local SAVE_AFTER = 1 -- seconds without another change
-
-local values: { [string]: any } = {} -- only what differs from normal, so a better normal reaches everyone who left it alone
-local touched: { [string]: boolean } = {} -- changed before the saved ones arrived
-local loaded = false
-local changes = 0
-local listeners: { [() -> ()]: boolean } = {}
-
--- A number, or for "buttons" the places of those that were moved: { [name]: { x, y, size } }.
-function Settings.get(name: string): any
-	local v = values[name]
-	if v ~= nil then
-		return v
-	end
-	return if name == "buttons" then {} else Rules.numbers[name].normal
-end
-
--- Calls fn whenever any setting has changed. Call what it returns to stop.
-function Settings.onChange(fn: () -> ()): () -> ()
-	listeners[fn] = true
-	return function()
-		listeners[fn] = nil
-	end
-end
-
-local function changed()
-	for fn in table.clone(listeners) do
-		fn()
-	end
-end
-
-local function saveSoon()
-	changes += 1
-	local mine = changes
-	task.delay(SAVE_AFTER, function()
-		if mine == changes and loaded then
-			Remotes.Settings:FireServer(values)
-		end
-	end)
-end
-
--- nil puts a setting back to normal.
-function Settings.set(name: string, value: any)
-	local range = Rules.numbers[name]
-	if range then
-		value = Rules.fit(range, value)
-		if value == range.normal then
-			value = nil
-		end
-	end
-	if value == values[name] and type(value) ~= "table" then
-		return
-	end
-	values[name] = value
-	touched[name] = true
-	changed()
-	saveSoon()
-end
-
-function Settings.start()
-	local function arrived()
-		local json = player:GetAttribute("Settings")
-		local ok, saved = pcall(function()
-			return HttpService:JSONDecode(json)
-		end)
-		if loaded or not json or not ok then
-			return
-		end
-		loaded = true
-		for name, v in Rules.clean(saved) do
-			if not touched[name] then
-				values[name] = v
-			end
-		end
-		changed()
-		if next(touched) then
-			saveSoon()
-		end
-	end
-	player:GetAttributeChangedSignal("Settings"):Connect(arrived)
-	arrived()
-end
-
-return Settings
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="99">
-          <Properties>
-            <string name="Name">SettingsMenu</string>
-            <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
--- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
-
-local Rules = require(ReplicatedStorage:WaitForChild("Shockline").Settings)
-local Menus = require(script.Parent.Menus)
-local Settings = require(script.Parent.Settings)
-local TouchEditor = require(script.Parent.TouchEditor)
-
-local SettingsMenu = {}
-
-local LABEL, STEP, VALUE = 150, 34, 50 -- widths in a slider's row: its name, the - and + buttons, the number
-
-local function speed(v: number): string
-	return string.format("%.2f", v)
-end
-
-local SLIDERS = {
-	mouse = { text = "Mouse speed", show = speed },
-	stick = { text = "Stick speed", show = speed },
-	touch = { text = "Look speed", show = speed },
-	zoomed = { text = "Speed when zoomed", show = speed },
-	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
-	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
-}
-
-local paints: { () -> () } = {} -- one for each slider on screen
-local drag: { input: InputObject, to: (x: number) -> () }? = nil
-
-local function slider(name: string)
-	local range, look = Rules.numbers[name], SLIDERS[name]
-	local row = Menus.row(34)
-	local function text(x: UDim, width: number, align: Enum.TextXAlignment): TextLabel
-		local l = Instance.new("TextLabel")
-		l.BackgroundTransparency = 1
-		l.Position = UDim2.new(x, UDim.new())
-		l.Size = UDim2.new(0, width, 1, 0)
-		l.Font = Enum.Font.GothamBold
-		l.TextSize = 14
-		l.TextColor3 = Menus.WHITE
-		l.TextXAlignment = align
-		l.Parent = row
-		return l
-	end
-	text(UDim.new(), LABEL, Enum.TextXAlignment.Left).Text = look.text
-	local number = text(UDim.new(1, -VALUE), VALUE, Enum.TextXAlignment.Right)
-	for i, sign in { "-", "+" } do -- these are how a controller does it, too
-		local side = if i == 1 then -1 else 1
-		local b = Menus.makeButton(`{name}_{if side < 0 then "less" else "more"}`, sign, false, function()
-			Settings.set(name, Settings.get(name) + side * (if name == "fov" then 5 else 0.1))
-		end)
-		b.Position = UDim2.new(if side < 0 then 0 else 1, if side < 0 then LABEL else -VALUE - STEP, 0, 0)
-		b.Size = UDim2.new(0, STEP, 1, 0)
-		b.Parent = row
-	end
-	-- the whole height of the row can be dragged, not just the thin bar
-	local track = Instance.new("TextButton")
-	track.Name = name .. "_track"
-	track.BackgroundTransparency = 1
-	track.Text = ""
-	track.Selectable = false
-	track.Position = UDim2.fromOffset(LABEL + STEP + 12, 0)
-	track.Size = UDim2.new(1, -LABEL - VALUE - 2 * STEP - 24, 1, 0)
-	track.Parent = row
-	local bar = Instance.new("Frame")
-	bar.AnchorPoint = Vector2.new(0, 0.5)
-	bar.Position = UDim2.fromScale(0, 0.5)
-	bar.Size = UDim2.new(1, 0, 0, 6)
-	bar.BackgroundColor3 = Menus.BUTTON
-	bar.BorderSizePixel = 0
-	bar.Parent = track
-	Menus.round(bar)
-	local fill = Instance.new("Frame")
-	fill.BackgroundColor3 = Menus.CYAN
-	fill.BorderSizePixel = 0
-	fill.Parent = bar
-	Menus.round(fill)
-	local knob = Instance.new("Frame")
-	knob.AnchorPoint = Vector2.new(0.5, 0.5)
-	knob.Size = UDim2.fromOffset(16, 16)
-	knob.BackgroundColor3 = Menus.WHITE
-	knob.BorderSizePixel = 0
-	knob.Parent = bar
-	Menus.round(knob)
-
-	local function paint()
-		local v = Settings.get(name)
-		local at = (v - range.min) / (range.max - range.min)
-		number.Text = look.show(v)
-		fill.Size = UDim2.fromScale(at, 1)
-		knob.Position = UDim2.fromScale(at, 0.5)
-	end
-	table.insert(paints, paint)
-	paint()
-
-	track.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local function to(x: number)
-				local at = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-				Settings.set(name, range.min + at * (range.max - range.min))
-			end
-			drag = { input = input, to = to }
-			to(input.Position.X)
-		end
-	end)
-end
-
-local function draw(page: Menus.Page)
-	page.width = Menus.WIDE
-	table.clear(paints)
-	local using = UserInputService.PreferredInput
-	local touch = using == Enum.PreferredInput.Touch
-	local mine = if touch then "touch" elseif using == Enum.PreferredInput.Gamepad then "stick" else "mouse"
-	Menus.heading("Settings")
-	slider(mine)
-	slider("zoomed")
-	slider("fov")
-	slider("volume")
-	if touch then
-		Menus.button("buttons", "Move buttons", false, function()
-			Menus.setHidden(true)
-			TouchEditor.open(function()
-				Menus.setHidden(false)
-			end)
-		end, 1)
-		page.y -= 44 -- beside it
-	end
-	Menus.button("normal", "Back to normal", false, function()
-		for _, name in { mine, "zoomed", "fov", "volume" } do
-			Settings.set(name, nil)
-		end
-	end, if touch then 2 else nil)
-end
-
-Menus.add("settings", { title = "Settings", key = Enum.KeyCode.M, order = 2, draw = draw })
-
-function SettingsMenu.start()
-	Settings.onChange(function()
-		for _, paint in paints do
-			paint()
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input: InputObject)
-		local d = drag
-		if d and (input == d.input or (d.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
-			d.to(input.Position.X)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if drag and input == drag.input then
-			drag = nil
-		end
-	end)
-end
-
-return SettingsMenu
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="86">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
--- the map and mode. In the lobby it is open for mouse players. Friends who join land on your team (server Friends.luau and
--- Roster.luau). Menus.luau does the panel itself.
+-- the map and mode. In the lobby it is open for mouse players. Anywhere, P, down on a controller's D-pad, or the button in
+-- the corner opens and closes it. Friends who join land on your team (server Friends.luau and Roster.luau).
+local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16448,86 +14202,205 @@ local UserInputService = game:GetService("UserInputService")
 
 local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
 
-local Menus = require(script.Parent.Menus)
-
 local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 
 local Social = {}
 
+Social.onToggle = function(_open: boolean) end -- Round.luau sets this, to stop you shooting while you click
+
+local NARROW, WIDE, ROW, GAP = 260, 400, 38, 6 -- the owner's settings take two columns, so they fit a phone
 local MOST_FRIENDS = 4
 local LOOK_EVERY = 30 -- seconds; Roblox remembers its answer that long too
+local NAVY, CYAN, WHITE, GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
+local BUTTON = Color3.fromRGB(48, 56, 92)
 
 type Friend = { id: number, name: string }
 
+local opened = false -- by hand, or by arriving in the lobby
 local canInvite = false
 local friends: { Friend } = {}
 local joining: number? = nil
 local private = nil -- the server's settings, or nil if this isn't a private server with its owner in
 
+local gui = Instance.new("ScreenGui")
+gui.Name = "ShocklineSocial"
+gui.ResetOnSpawn = false
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+gui.DisplayOrder = 6
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function round(parent: Instance)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = parent
+end
+
+local opener = Instance.new("TextButton")
+opener.Name = "Opener"
+opener.Size = UDim2.fromOffset(116, 32)
+opener.BackgroundColor3 = NAVY
+opener.BackgroundTransparency = 0.3
+opener.Font = Enum.Font.GothamBold
+opener.TextSize = 14
+opener.TextColor3 = WHITE
+opener.Selectable = false
+opener.Parent = gui
+round(opener)
+
+local panel = Instance.new("Frame")
+panel.BackgroundColor3 = NAVY
+panel.BackgroundTransparency = 0.1
+panel.Visible = false
+panel.Parent = gui
+round(panel)
+local scale = Instance.new("UIScale")
+scale.Parent = panel
+-- An open menu frees the mouse, which first person otherwise holds in the middle.
+local free = Instance.new("TextButton")
+free.Name = "FreeMouse"
+free.Modal = true
+free.Text = ""
+free.BackgroundTransparency = 1
+free.Size = UDim2.fromOffset(0, 0)
+free.Selectable = false
+free.Parent = panel
+local rows = Instance.new("Frame")
+rows.Name = "Rows"
+rows.BackgroundTransparency = 1
+rows.Position = UDim2.fromOffset(12, 10)
+rows.Parent = panel
+
+-- ---------------------------------------------------------------- drawing
+local y, width = 0, NARROW
+
+-- `column`: 1 or 2 for half the width, or nil for all of it. The caller moves on to the next row with `y`.
+local function across(column: number?): (number, number)
+	local half = (width - GAP) / 2
+	return if column == 2 then half + GAP else 0, if column then half else width
+end
+
+local function heading(text: string, column: number?)
+	local x, w = across(column)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Position = UDim2.fromOffset(x, y)
+	l.Size = UDim2.fromOffset(w, 24)
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = 15
+	l.TextColor3 = GREY
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
+	l.Text = text
+	l.Parent = rows
+	y += 24 + GAP
+end
+
+-- Buttons with an id keep the controller's selection when the panel is drawn again.
+local function button(id: string, text: string, on: boolean, press: () -> (), column: number?)
+	local x, w = across(column)
+	local b = Instance.new("TextButton")
+	b.Name = id
+	b.Position = UDim2.fromOffset(x, y)
+	b.Size = UDim2.fromOffset(w, ROW)
+	b.BackgroundColor3 = if on then CYAN else BUTTON
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 15
+	b.TextColor3 = if on then NAVY else WHITE
+	b.TextTruncate = Enum.TextTruncate.AtEnd
+	b.Text = text
+	if #text > 24 then -- party modes have long names: shrink them to fit
+		b.TextScaled = true
+		b.TextWrapped = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 15
+		limit.Parent = b
+	end
+	b.Parent = rows
+	round(b)
+	b.Activated:Connect(press)
+	y += ROW + GAP
+end
+
 local function isOwner(): boolean
 	return private ~= nil and private.owner == player.UserId
 end
 
-local function draw(page: Menus.Page)
-	-- the owner's settings take two columns, so they fit a phone
-	page.width = if isOwner() then Menus.WIDE else Menus.NARROW
+-- Halfway down the left edge, clear of Roblox's chat; on touch the top corner, clear of the thumbstick.
+local function place(height: number)
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local top = if touch then UDim2.fromOffset(12, 8) else UDim2.new(0, 12, 0.45, -height / 2 - 38)
+	opener.Position = top
+	panel.Position = top + UDim2.fromOffset(0, 38)
+end
+
+local function draw()
+	local using = UserInputService.PreferredInput
+	local pad = using == Enum.PreferredInput.Gamepad
+	local practising = player:GetAttribute("Practice") == true
+	local lobby = player:GetAttribute("InLobby") == true and not practising
+	opener.Text = (if isOwner() then "Your server" else "Friends") .. (if using == Enum.PreferredInput.Touch then "" elseif pad then "  [▼]" else "  [P]")
+	opener.Visible = lobby or opened or using == Enum.PreferredInput.Touch
+	panel.Visible = opened
+	if not opened then
+		place(0)
+		return
+	end
+	local selected = GuiService.SelectedObject
+	local keep = if selected and selected:IsDescendantOf(rows) then selected.Name else nil
+	rows:ClearAllChildren()
+	y = 0
+	width = if isOwner() then WIDE else NARROW
 	if isOwner() then
 		-- maps on the left, modes on the right
-		local top = page.y
-		local bottom = top
+		local bottom = y
 		for column, list in { private.maps, private.modes } do
 			local what = if column == 1 then "map" else "mode"
-			page.y = top
-			Menus.heading(if column == 1 then "Map" else "Mode", column)
+			y = 0
+			heading(if column == 1 then "Map" else "Mode", column)
 			for _, choice in list do
-				Menus.button(`{what}_{choice.id}`, choice.name, private[what] == choice.id, function()
+				button(`{what}_{choice.id}`, choice.name, private[what] == choice.id, function()
 					Remotes.Host:FireServer(what, choice.id)
 				end, column)
 			end
-			bottom = math.max(bottom, page.y)
+			bottom = math.max(bottom, y)
 		end
-		page.y = bottom
+		y = bottom
 		local playing = workspace:GetAttribute("Phase") == "Playing"
-		Menus.button("vote", "Let everyone vote", private.map == nil, function()
+		button("vote", "Let everyone vote", private.map == nil, function()
 			Remotes.Host:FireServer("vote")
 		end, if playing then 1 else nil)
 		if playing then
-			page.y = bottom -- beside it
-			Menus.button("start", "Start next match", false, function()
+			y -= ROW + GAP
+			button("start", "Start next match", false, function()
 				Remotes.Host:FireServer("start")
 			end, 2)
 		end
 	elseif private then
-		Menus.heading(`{private.name}'s server`)
+		heading(`{private.name}'s server`)
 	end
 	if canInvite then
-		Menus.heading("Friends join your team")
-		Menus.button("invite", "Invite friends", true, Social.invite)
+		heading("Friends join your team")
+		button("invite", "Invite friends", true, Social.invite)
 	end
 	if #friends > 0 then
-		Menus.heading("Playing now")
+		heading("Playing now")
 		for _, f in friends do
-			Menus.button("friend_" .. f.id, if joining == f.id then "Joining..." else `Join {f.name}`, false, function()
+			button("friend_" .. f.id, if joining == f.id then "Joining..." else `Join {f.name}`, false, function()
 				Social.join(f.id)
 			end)
 		end
 	elseif not canInvite and not private then
-		Menus.heading("No friends playing right now")
+		heading("No friends playing right now")
 	end
-end
-
-Menus.add("friends", {
-	title = "Friends",
-	key = Enum.KeyCode.P,
-	order = 1,
-	draw = draw,
-	shown = function()
-		return if isOwner() then "Your server" else "Friends"
-	end,
-})
-
-local function redraw()
-	Menus.draw("friends")
+	rows.Size = UDim2.fromOffset(width, y)
+	panel.Size = UDim2.fromOffset(width + 24, y + 14)
+	-- fit phones; in the lobby, stay above the vote cards
+	scale.Scale = math.min(1, (camera.ViewportSize.Y - 100) * (if lobby then 0.72 else 1) / (y + 14))
+	place((y + 14) * scale.Scale)
+	if keep then
+		GuiService.SelectedObject = rows:FindFirstChild(keep) :: GuiObject?
+	end
 end
 
 -- ---------------------------------------------------------------- friends
@@ -16545,10 +14418,10 @@ function Social.join(id: number)
 	end
 	joining = id
 	Remotes.JoinFriend:FireServer(id)
-	redraw()
+	draw()
 	task.delay(8, function() -- we are still here, so it didn't work; the server has said why
 		joining = nil
-		redraw()
+		draw()
 	end)
 end
 
@@ -16567,18 +14440,42 @@ local function look()
 		end
 	end
 	friends = list
-	redraw()
+	draw()
 end
 
--- ---------------------------------------------------------------- on screen
--- Open on arriving in the lobby, for a mouse; closed when the match starts. Another menu that is open stays.
+-- ---------------------------------------------------------------- opening and closing
+local function setOpen(on: boolean)
+	opened = on
+	draw()
+	Social.onToggle(on)
+	if not on then
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(gui) then
+			GuiService.SelectedObject = nil
+		end
+	end
+end
+
+function Social.isOpen(): boolean
+	return opened
+end
+
+function Social.toggle()
+	setOpen(not opened)
+	if opened and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		for _, b in rows:GetChildren() do
+			if b:IsA("TextButton") then
+				GuiService.SelectedObject = b
+				break
+			end
+		end
+	end
+end
+
+-- Open on arriving in the lobby, for a mouse; closed when the match starts.
 local function moved()
 	local lobby = player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
-	if lobby and not Menus.isOpen() and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
-		Menus.open("friends")
-	elseif not lobby and Menus.isOpen("friends") then
-		Menus.close()
-	end
+	setOpen(lobby and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse)
 end
 
 local function onPrivate()
@@ -16587,13 +14484,21 @@ local function onPrivate()
 		return HttpService:JSONDecode(json)
 	end)
 	private = if json and ok then new else nil
-	redraw()
+	draw()
 end
 
 function Social.start()
+	opener.Activated:Connect(Social.toggle)
 	player:GetAttributeChangedSignal("InLobby"):Connect(moved)
+	player:GetAttributeChangedSignal("Practice"):Connect(draw)
 	workspace:GetAttributeChangedSignal("Private"):Connect(onPrivate)
-	workspace:GetAttributeChangedSignal("Phase"):Connect(redraw)
+	workspace:GetAttributeChangedSignal("Phase"):Connect(draw)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+	UserInputService.InputBegan:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.ButtonB and opened and GuiService.SelectedObject then
+			setOpen(false)
+		end
+	end)
 	onPrivate()
 	moved()
 	task.spawn(function()
@@ -16601,7 +14506,7 @@ function Social.start()
 			return SocialService:CanSendGameInviteAsync(player)
 		end)
 		canInvite = ok and can
-		redraw()
+		draw()
 	end)
 	task.spawn(function()
 		while true do
@@ -16615,7 +14520,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="87">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -16714,7 +14619,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -16737,7 +14642,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="103">
+        <Item class="ModuleScript" referent="89">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -16838,20 +14743,15 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="90">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
--- know them; ours sit in an arc around the jump button, inside the area that clears the notch, unless the player has moved
--- them (TouchEditor.luau).
+-- know them; ours sit in an arc around the jump button, inside the area that clears the notch.
 -- Input.luau decides what each button does. Fire is special: the same thumb keeps turning the view while it is held, so it
 -- must not swallow the touch the way a real button does.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-
-local Rules = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Settings)
-local Menus = require(script.Parent.Menus)
-local Settings = require(script.Parent.Settings)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -16884,16 +14784,15 @@ Touch.buttons = {} :: { [string]: GuiButton } -- the ones that work like normal 
 local shapes: { [string]: GuiObject } = {}
 local fighting = true
 
--- A round button. The editor makes its own with this, too.
-function Touch.shape(class: string, name: string): any
-	local g: any = Instance.new(class)
+for name, b in LAYOUT do
+	local g: any = Instance.new(if name == "Fire" then "TextLabel" else "TextButton")
 	g.Name = name
 	g.AnchorPoint = Vector2.new(0.5, 0.5)
 	g.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
 	g.BackgroundTransparency = 0.55
 	g.BorderSizePixel = 0
 	g.Font = Enum.Font.GothamBold
-	g.Text = LAYOUT[name].text
+	g.Text = b.text
 	g.TextColor3 = Color3.new(1, 1, 1)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(1, 0)
@@ -16904,11 +14803,6 @@ function Touch.shape(class: string, name: string): any
 	ring.Transparency = 0.3
 	ring.Thickness = 2
 	ring.Parent = g
-	return g
-end
-
-for name in LAYOUT do
-	local g = Touch.shape(if name == "Fire" then "TextLabel" else "TextButton", name)
 	if name ~= "Fire" then
 		g.Selectable = false
 		Touch.buttons[name] = g
@@ -16929,86 +14823,27 @@ local function jumpButton(): GuiObject?
 	return if b and b:IsA("GuiObject") then b else nil
 end
 
--- The area for buttons, the middle of the jump button in it, and how wide that is.
-local function measure(): (Vector2, Vector2, number)
-	local area = gui.AbsoluteSize
-	local jump = jumpButton()
-	if jump and jump.AbsoluteSize.X > 1 then
-		return area, jump.AbsolutePosition + jump.AbsoluteSize / 2 - gui.AbsolutePosition, jump.AbsoluteSize.X
+local function layout()
+	local area, corner = gui.AbsoluteSize, gui.AbsolutePosition
+	if area.X < 1 then
+		return
 	end
 	local small = math.min(camera.ViewportSize.X, camera.ViewportSize.Y) <= 500
 	local size = if small then 70 else 120
-	return area, area - Vector2.new(size * 0.5 + 25, size * 0.5 + 20), size
-end
-
--- What a player can't cover: Roblox's thumbstick gets every touch in the left 40% of the lower two thirds, and the menu
--- buttons are in the top left corner.
-function Touch.stickArea(area: Vector2): (Vector2, Vector2)
-	return Vector2.new(0, area.Y / 3), Vector2.new(area.X * 0.4, area.Y * 2 / 3)
-end
-
--- The nearest place to `at` for a button `w` wide that is on screen and out of those.
-local function fit(at: Vector2, w: number, area: Vector2): Vector2
-	local half = w / 2
-	local corner, size = Touch.stickArea(area)
-	local x, y = math.clamp(at.X, half, math.max(half, area.X - half)), math.clamp(at.Y, half, math.max(half, area.Y - half))
-	if x - half < size.X and y + half > corner.Y then
-		local right, up = size.X + half - x, y + half - corner.Y
-		if up < right and corner.Y >= w then
-			y -= up
-		else
-			x += right
-		end
+	local middle = area - Vector2.new(size * 0.5 + 25, size * 0.5 + 20)
+	local jump = jumpButton()
+	if jump and jump.AbsoluteSize.X > 1 then
+		size = jump.AbsoluteSize.X
+		middle = jump.AbsolutePosition + jump.AbsoluteSize / 2 - corner
 	end
-	if x - half < Menus.TOUCH_AREA.X and y - half < Menus.TOUCH_AREA.Y then
-		x = Menus.TOUCH_AREA.X + half
-	end
-	return Vector2.new(x, y)
-end
-
--- Where a button is: its middle, and its width.
-function Touch.spot(name: string): (Vector2, number)
-	local area, middle, size = measure()
-	local b, mine = LAYOUT[name], Settings.get("buttons")[name]
-	if mine then
-		local w = b.size * mine.size * size
-		return fit(middle + Vector2.new(mine.x, mine.y) * size, w, area), w
-	end
-	local w = b.size * size
-	local at = middle + Vector2.new(b.x, b.y) * size
-	return Vector2.new(math.clamp(at.X, w / 2, area.X - w / 2), math.clamp(at.Y, w / 2, area.Y - w / 2)), w
-end
-
--- The player has moved a button, or changed how big it is next to its normal size. Kept in jump button widths from the jump
--- button, so it lands in the same place under the thumb on another device.
-function Touch.move(name: string, at: Vector2, scale: number)
-	local area, middle, size = measure()
-	scale = Rules.fit(Rules.buttonSize, scale) :: number
-	local off = (fit(at, LAYOUT[name].size * scale * size, area) - middle) / size
-	local all = table.clone(Settings.get("buttons"))
-	all[name] = { x = off.X, y = off.Y, size = scale }
-	Settings.set("buttons", all)
-end
-
-function Touch.scaleOf(name: string): number
-	local mine = Settings.get("buttons")[name]
-	return if mine then mine.size else 1
-end
-
--- Puts a button, or the editor's copy of it, in its place.
-function Touch.put(name: string, g: any)
-	local at, w = Touch.spot(name)
-	g.Position = UDim2.fromOffset(at.X, at.Y)
-	g.Size = UDim2.fromOffset(w, w)
-	g.TextSize = math.floor(w * (if name == "Kind" then 0.27 else 0.2))
-end
-
-local function layout()
-	if gui.AbsoluteSize.X < 1 then
-		return
-	end
-	for name, g in shapes do
-		Touch.put(name, g)
+	for name, b in LAYOUT do
+		local g: any = shapes[name]
+		local w = b.size * size
+		local at = middle + Vector2.new(b.x, b.y) * size
+		at = Vector2.new(math.clamp(at.X, w / 2, area.X - w / 2), math.clamp(at.Y, w / 2, area.Y - w / 2))
+		g.Position = UDim2.fromOffset(at.X, at.Y)
+		g.Size = UDim2.fromOffset(w, w)
+		g.TextSize = math.floor(size * (if name == "Fire" then 0.24 else 0.16))
 	end
 end
 
@@ -17049,7 +14884,6 @@ function Touch.start(setTrigger: (boolean) -> ())
 	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
-	Settings.onChange(layout)
 	-- Roblox makes its jump button when it first needs it, and moves it when the screen turns.
 	local watched: GuiObject? = nil
 	local function watch()
@@ -17074,149 +14908,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
-          <Properties>
-            <string name="Name">TouchEditor</string>
-            <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
--- These are copies of the buttons, so nothing fires while you do it. Each change counts and is saved at once.
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-
-local Rules = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Settings)
-local Menus = require(script.Parent.Menus)
-local Settings = require(script.Parent.Settings)
-local Touch = require(script.Parent.Touch)
-
-local TouchEditor = {}
-
-local gui: ScreenGui? = nil
-
-function TouchEditor.open(done: () -> ())
-	if gui then
-		return
-	end
-	local screen = Instance.new("ScreenGui")
-	screen.Name = "ShocklineTouchEditor"
-	screen.ResetOnSpawn = false
-	screen.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets -- the same area as the buttons themselves
-	screen.DisplayOrder = 7
-	screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	gui = screen
-
-	local stick = Instance.new("TextLabel")
-	stick.Name = "Stick"
-	stick.BackgroundColor3 = Menus.NAVY
-	stick.BackgroundTransparency = 0.6
-	stick.BorderSizePixel = 0
-	stick.Font = Enum.Font.GothamBold
-	stick.TextSize = 14
-	stick.TextColor3 = Menus.GREY
-	stick.Text = "Thumbstick"
-	stick.Parent = screen
-
-	local copies: { [string]: any } = {}
-	local picked: string? = nil
-	local drag: { name: string, input: InputObject, from: Vector2, start: Vector2 }? = nil
-
-	-- in the middle, where a button would hide who you are shooting at anyway
-	local card = Instance.new("Frame")
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.fromScale(0.5, 0.36)
-	card.Size = UDim2.fromOffset(300, 124)
-	card.BackgroundColor3 = Menus.NAVY
-	card.BackgroundTransparency = 0.1
-	card.Active = true
-	card.ZIndex = 2 -- over the copies, so Done can always be reached
-	card.Parent = screen
-	Menus.round(card)
-	local hint = Instance.new("TextLabel")
-	hint.BackgroundTransparency = 1
-	hint.Position = UDim2.fromOffset(10, 4)
-	hint.Size = UDim2.new(1, -20, 0, 36)
-	hint.Font = Enum.Font.GothamBold
-	hint.TextSize = 14
-	hint.TextColor3 = Menus.WHITE
-	hint.TextWrapped = true
-	hint.Parent = card
-
-	local function draw()
-		local corner, size = Touch.stickArea(screen.AbsoluteSize)
-		stick.Position, stick.Size = UDim2.fromOffset(corner.X, corner.Y), UDim2.fromOffset(size.X, size.Y)
-		for name, g in copies do
-			Touch.put(name, g)
-			g.BackgroundColor3 = if name == picked then Menus.CYAN else Menus.NAVY
-			g.TextColor3 = if name == picked then Menus.NAVY else Menus.WHITE
-		end
-		hint.Text = if picked then `{copies[picked].Text}: drag it, or change its size` else "Drag a button to move it"
-	end
-
-	local stop: () -> ()
-	local connections: { RBXScriptConnection } = {}
-	local function resize(by: number)
-		if picked then
-			local at = Touch.spot(picked)
-			Touch.move(picked, at, Touch.scaleOf(picked) + by)
-		end
-	end
-	local function close()
-		for _, c in connections do
-			c:Disconnect()
-		end
-		stop()
-		screen:Destroy()
-		gui = nil
-		done()
-	end
-	for i, b in {
-		{ "Smaller", function() resize(-Rules.buttonSize.step) end },
-		{ "Bigger", function() resize(Rules.buttonSize.step) end },
-		{ "Reset all", function() Settings.set("buttons", nil) end },
-		{ "Done", close },
-	} :: { any } do
-		local button = Menus.makeButton(b[1], b[1], b[1] == "Done", b[2])
-		button.Position = UDim2.fromOffset(10 + (i - 1) % 2 * 143, 44 + (i - 1) // 2 * 38)
-		button.Size = UDim2.fromOffset(137, 32)
-		button.Parent = card
-	end
-
-	for _, name in Rules.buttons do
-		local g = Touch.shape("TextButton", name)
-		g.AutoButtonColor = false
-		g.BackgroundTransparency = 0.25
-		g.InputBegan:Connect(function(input: InputObject)
-			local kind = input.UserInputType
-			if not drag and (kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1) then
-				local at = Touch.spot(name)
-				picked = name
-				drag = { name = name, input = input, from = Vector2.new(input.Position.X, input.Position.Y), start = at }
-				draw()
-			end
-		end)
-		g.Parent = screen
-		copies[name] = g
-	end
-
-	table.insert(connections, UserInputService.InputChanged:Connect(function(input: InputObject)
-		local d = drag
-		if d and (input == d.input or (d.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
-			Touch.move(d.name, d.start + Vector2.new(input.Position.X, input.Position.Y) - d.from, Touch.scaleOf(d.name))
-		end
-	end))
-	table.insert(connections, UserInputService.InputEnded:Connect(function(input: InputObject)
-		if drag and input == drag.input then
-			drag = nil
-		end
-	end))
-	stop = Settings.onChange(draw)
-	table.insert(connections, screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw))
-	draw()
-end
-
-return TouchEditor
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="91">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -17322,7 +15014,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="92">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -17333,7 +15025,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
-local Cosmetics = require(Shared.Cosmetics)
 local Party = require(Shared.Party)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
@@ -17369,7 +15060,6 @@ local spin = 0 -- how hard the Arc Repeater is shaking
 local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
-local shownSkin: string?, shownTrim: string? = nil, nil
 
 -- The core over an open right hand (the Carbine's), for Live Wire.
 local function makeCore(models: Instance?): Model
@@ -17471,7 +15161,7 @@ function ViewModel.equip(id: string)
 	reloadTime = 0
 	fireStart, throwStart, slashStart, lungeUntil = -math.huge, -math.huge, -math.huge, 0
 	loaded = true
-	shownColor, shownHidden, shownSkin, shownTrim = nil, nil, nil, nil
+	shownColor, shownHidden = nil, nil
 end
 
 -- Where shots leave the barrel, in the world.
@@ -17623,18 +15313,13 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 		shownColor = color
 		Guns.paintTeam(gun, color)
 	end
-	local skin, trim = Cosmetics.worn(player, gunId), Cosmetics.worn(player, "trim")
-	if skin ~= shownSkin or trim ~= shownTrim then
-		shownSkin, shownTrim = skin, trim
-		Guns.wear(gun, Cosmetics.paints(skin), Cosmetics.paints(trim))
-	end
 end
 
 return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="93">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -17808,7 +15493,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="94">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -17833,7 +15518,6 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
-local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 
@@ -18056,9 +15740,6 @@ end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
-	if not enabled then
-		return -- LB goes through the menus then
-	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
 	for i = 1, #order - 1 do
@@ -18099,6 +15780,7 @@ function Weapons.melee()
 		local body = (who :: Model):FindFirstChild("UpperTorso") :: BasePart?
 		if core and body then
 			Tracers.shot(T.Weapons.arc, ViewModel.muzzle(), body.Position) -- lightning from the core to them
+			Audio.zap()
 		end
 	end
 	local far = who ~= nil and Movement.lunge(who, lunge, function(reached)
@@ -18107,7 +15789,7 @@ function Weapons.melee()
 			hit()
 		end
 	end)
-	Audio.swing(false, far)
+	Audio.swing(false, far, core)
 	ViewModel.melee(if far then lunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
@@ -18130,8 +15812,8 @@ end
 function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
-	camera.FieldOfView = Settings.get("fov") / (if zoomed then weapon().zoom else 1)
-	UserInputService.MouseDeltaSensitivity = Settings.get("mouse") * Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
+	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
+	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.
@@ -18153,7 +15835,7 @@ end
 
 -- How much slower the view should turn than normal: 1, or less while zoomed.
 function Weapons.zoomFactor(): number
-	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
+	return if zoomed then 1 / weapon().zoom else 1
 end
 
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
@@ -18265,15 +15947,11 @@ end
 
 Weapons.equip = equip
 
-Settings.onChange(function()
-	Weapons.setZoom(zoomed)
-end)
-
 return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="95">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,

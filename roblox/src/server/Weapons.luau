@@ -203,9 +203,8 @@ local function land(u, target, off: Vector3)
 	end
 	Projectiles.push(target, (dir * 5 * S + Vector3.new(0, 2 * S, 0)) * Party.shove())
 	Combat.damage(target, u, if core then core.damage else T.meleeDamage, false, nil,
-		if core then core.name elseif behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = at,
-	})
+		if core then core.name elseif behind then "Melee (from behind)" else "Melee",
+		{ bleed = true, kill = behind, heavy = if behind then "behind" else "melee", at = at })
 end
 
 -- Every frame: strikes that are due, and bots in mid lunge.
