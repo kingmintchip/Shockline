@@ -5,6 +5,7 @@
 --   * strafe runs, standing shots and pushes; tap-firing at range
 --   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight
 --   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
+--   * someone in their first minutes gets a slower, shakier fight, and no grenades (server Newcomers.luau)
 -- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
 local PathfindingService = game:GetService("PathfindingService")
 local RunService = game:GetService("RunService")
@@ -37,6 +38,8 @@ local DIFFICULTY = {
 	hard = { perceive = 0.15, react = { 0.3, 0.45 }, surprise = 0.12, aimFreq = 18, aimDamp = 0.62, aimMaxSpeed = 14,
 		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
+
+local EASY = { react = 1.6, tremor = 2.5 } -- against a newcomer: times the usual reaction delay and tremor
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
 local ANIMS = {
@@ -229,8 +232,9 @@ local function scan(u, m, eye: Vector3)
 	if best ~= m.target then
 		m.target = best
 		if best then
-			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react
-			m.aimHead = rng:NextNumber() < D.headChance
+			local easy = ctx.isEasy(best)
+			m.reactAt = now + rand(D.react[1], D.react[2]) * m.persona.react * (if easy then EASY.react else 1)
+			m.aimHead = not easy and rng:NextNumber() < D.headChance
 			m.burstUntil, m.pauseUntil, m.frozenUntil = 0, 0, 0
 			local p, v = perceive(best, D.perceive)
 			m.lastPos, m.lastVel = p or Vector3.zero, v
@@ -509,7 +513,9 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	local hd = Vector2.new(off.X, off.Z).Magnitude
 	local dist = off.Magnitude
 	local trueYaw, truePitch = math.atan2(-off.X, -off.Z), math.atan2(off.Y, hd)
-	aimSpring(m, trueYaw + m.tremYaw, truePitch + m.tremPitch, dt)
+	local easy = ctx.isEasy(t)
+	local tremor = if easy then EASY.tremor else 1
+	aimSpring(m, trueYaw + m.tremYaw * tremor, truePitch + m.tremPitch * tremor, dt)
 	local err = math.sqrt(wrap(trueYaw - m.yaw) ^ 2 + (truePitch - m.pitch) ^ 2)
 
 	-- movement: strafe runs, standing shots, pushing in or backing off
@@ -575,7 +581,9 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 			shoot(u, m, eye, dist, targetFeet)
 		end
 	end
-	throwGrenade(u, m, eye, dist)
+	if not easy then
+		throwGrenade(u, m, eye, dist)
+	end
 	if dist < T.meleeRange + 0.5 * S and def.kind ~= "blade" then
 		ctx.melee(u)
 	end

@@ -27,8 +27,18 @@ function Career.finished(winner)
 	end
 end
 
+-- The owner of a private server cut the match short: the kills and deaths so far count, but not the match.
+function Career.skipped()
+	for u in Units.state do
+		if Units.isPlayer(u) then
+			addScore(u)
+		end
+	end
+end
+
 function Career.start()
 	Match.onFinish = Career.finished
+	Match.onSkip = Career.skipped
 	-- Leaving mid-match keeps the kills and deaths so far. After the final whistle they are already counted.
 	Profile.onClose = function(p: Player)
 		if not Match.over then

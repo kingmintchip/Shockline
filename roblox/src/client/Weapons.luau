@@ -44,6 +44,15 @@ local nextThrow = 0
 local nextMelee = 0
 local target: Model? = nil -- who an Ion Cleaver slash would go for
 
+local practising = false -- on the practice range, where only this client knows what you do
+Weapons.used = { melee = 0, throw = 0 } -- how often you have, for Onboarding.luau
+
+local function send(remote: string, ...)
+	if not practising then
+		(Remotes :: any)[remote]:FireServer(...)
+	end
+end
+
 -- Aim help for sticks and thumbs. Aim.luau sets this (it needs Weapons, so Weapons can't require it).
 Weapons.bend = function(cf: CFrame): CFrame
 	return cf
@@ -88,7 +97,7 @@ local function shoot()
 	a.mag -= 1
 	local eye, aim, muzzle = camera.CFrame.Position, Weapons.bend(camera.CFrame).LookVector, ViewModel.muzzle()
 	if d.kind == "projectile" then
-		Remotes.Launch:FireServer(Projectiles.mine(d.projectile, eye, aim, muzzle), eye, aim)
+		send("Launch", Projectiles.mine(d.projectile, eye, aim, muzzle), eye, aim)
 	else
 		local spread = if zoomed then d.spread else d.hipSpread or d.spread
 		local params = Hitbox.shotParams(char)
@@ -101,11 +110,11 @@ local function shoot()
 			Tracers.shot(d, muzzle, hitPos)
 			Impacts.shot(res)
 			if not d.pellets then
-				Remotes.Fire:FireServer(eye, dir, res and res.Instance, hitPos)
+				send("Fire", eye, dir, res and res.Instance, hitPos)
 			end
 		end
 		if d.pellets then
-			Remotes.Pellets:FireServer(eye, aim, pellets)
+			send("Pellets", eye, aim, pellets)
 		end
 	end
 	ViewModel.recoil(d.kick)
@@ -124,11 +133,16 @@ function Weapons.reload()
 	end
 	reloadingUntil = os.clock() + d.reload
 	burstLeft = 0
-	Remotes.Reload:FireServer()
+	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
 	refreshAmmo()
-	task.delay(d.reload, refreshAmmo)
+	task.delay(d.reload, function()
+		if practising then
+			fillAmmo() -- the server isn't counting
+		end
+		refreshAmmo()
+	end)
 end
 
 -- Swaps to a slot, or to the next weapon.
@@ -144,7 +158,7 @@ function Weapons.swap(to: number?)
 	burstLeft = 0
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
-	Remotes.Swap:FireServer(slot)
+	send("Swap", slot)
 	Weapons.setZoom(false)
 	equip()
 end
@@ -159,7 +173,7 @@ local function slash()
 	end
 	a.mag -= 1
 	nextShot = now + d.cooldown
-	Remotes.Slash:FireServer(target)
+	send("Slash", target)
 	local far = false
 	if target then
 		far = Movement.lunge(target, d, ViewModel.cut)
@@ -195,14 +209,15 @@ function Weapons.throw()
 	if grenades[grenade] <= 0 then
 		Weapons.nextGrenade()
 	end
-	if not enabled or not char or grenades[grenade] <= 0 or now < nextThrow then
+	if not enabled or practising or not char or grenades[grenade] <= 0 or now < nextThrow then
 		return
 	end
 	nextThrow = now + T.Grenades.cooldown
+	Weapons.used.throw += 1
 	grenades[grenade] -= 1
 	local cf = camera.CFrame
 	local hand = (cf * CFrame.new(Vector3.new(-0.2, 0, -0.5) * T.S)).Position
-	Remotes.Throw:FireServer(Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
+	send("Throw", Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
 	Weapons.setZoom(false)
 	ViewModel.throw()
 	refreshGrenades()
@@ -236,9 +251,10 @@ function Weapons.melee()
 		return
 	end
 	nextMelee = now + T.meleeCooldown
+	Weapons.used.melee += 1
 	burstLeft = 0
 	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
-	Remotes.Melee:FireServer(who)
+	send("Melee", who)
 	Weapons.setZoom(false)
 	local far = who ~= nil and Movement.lunge(who, T.meleeLunge, function(reached)
 		ViewModel.strike()
@@ -279,6 +295,10 @@ function Weapons.setEnabled(on: boolean)
 		firing, burstLeft = false, 0
 		Weapons.setZoom(false)
 	end
+end
+
+function Weapons.setPractice(on: boolean)
+	practising = on
 end
 
 function Weapons.isZoomed(): boolean

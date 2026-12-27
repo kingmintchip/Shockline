@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
+local Newcomers = require(script.Parent.Newcomers)
 local Pickups = require(script.Parent.Pickups)
 local Remotes = require(script.Parent.Remotes)
 local Spawns = require(script.Parent.Spawns)
@@ -54,6 +55,7 @@ function Combat.kill(victim, killer, how: string, from: Vector3?)
 	st.deaths += 1
 	if killer and killer ~= victim and state[killer] then
 		Match.addKill(killer)
+		Newcomers.scored(killer)
 	end
 	Units.syncStats(victim)
 	Remotes.Hud:FireAllClients("feed", killer and killer.DisplayName or "", victim.DisplayName, how, killer and Units.teamIndex(killer), Units.teamIndex(victim))
