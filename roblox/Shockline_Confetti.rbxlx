@@ -9599,8 +9599,8 @@ function CoreLook.make(scale: number, at: Vector3, light: boolean): Model
 	if light then
 		local glow = Instance.new("PointLight")
 		glow.Color = T.Wire.color
-		glow.Range = 7 * S
-		glow.Brightness = 2
+		glow.Range = 5 * S
+		glow.Brightness = 0.6 -- brighter washes out Confetti's white floor
 		glow.Parent = ball
 	end
 	for _, p in { ball, shell } do
@@ -15225,8 +15225,21 @@ beam.Transparency = 0.65
 beam.Size = Vector3.new(BEAM, 0.6, 0.6) -- a cylinder's length is its X axis
 beam.Parent = folder
 
+-- The marker hangs on a part of its own: Roblox draws a billboard only while its part is on screen, whatever the offset,
+-- and the beam's middle is far overhead.
+local pin = Instance.new("Part")
+pin.Name = "Pin"
+pin.Anchored = true
+pin.CanCollide = false
+pin.CanQuery = false
+pin.CanTouch = false
+pin.CastShadow = false
+pin.Transparency = 1
+pin.Size = Vector3.one * 0.2
+pin.Parent = folder
+
 local marker = Instance.new("BillboardGui")
-marker.Adornee = beam
+marker.Adornee = pin
 marker.AlwaysOnTop = true
 marker.LightInfluence = 0
 marker.Size = UDim2.fromOffset(160, 44)
@@ -15286,7 +15299,7 @@ function Wire.step(now: number)
 	marker.Enabled = shown
 	beam.CFrame = if shown then CFrame.new(feet + Vector3.new(0, BEAM / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2) else AWAY
 	beam.Color = color
-	marker.StudsOffsetWorldSpace = Vector3.new(0, (if loose then 1.8 * S else 2.8 * S) - BEAM / 2, 0) -- measured from the beam's middle
+	pin.CFrame = if shown then CFrame.new(feet + Vector3.new(0, if loose then 1.8 * S else 2.8 * S, 0)) else AWAY
 	text.TextColor3 = color
 	local back = part:GetAttribute("ReturnsIn")
 	text.Text = if not loose then (if Hitbox.areFoes(mine, carrier) then "KILL" else "ESCORT")
