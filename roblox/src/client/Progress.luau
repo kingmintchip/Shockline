@@ -21,9 +21,9 @@ local GREEN = Color3.fromRGB(120, 255, 160)
 local MESSAGE_TIME = 3 -- seconds each message stays
 local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
 
-type State = { xp: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
+type State = { xp: number, bolts: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
 local state: State? = nil -- nil until your data has loaded
-local startXp: number? = nil -- what you had as this match began
+local start: State? = nil -- what you had as this match began
 
 -- ---------------------------------------------------------------- messages
 local gui = Instance.new("ScreenGui")
@@ -56,10 +56,11 @@ end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
 place()
 
+-- Shows a line for a few seconds, after any others that are waiting.
 local queue: { string } = {}
 local talking = false
 
-local function say(text: string)
+function Progress.say(text: string)
 	table.insert(queue, text)
 	if talking then
 		return
@@ -123,8 +124,9 @@ local function inTime(seconds: number): string
 	return if hours >= 48 then `{math.floor(hours / 24)} days` elseif hours >= 1 then `{math.floor(hours)} h` else `{math.max(1, math.floor(seconds / 60))} min`
 end
 
-local function drawList(title: string, list: { Levels.Challenge }, done: { [string]: number }, xp: number, left: number, column: number)
-	Menus.heading(`{title}: +{xp} XP, {inTime(left)} left`, column)
+local function drawList(title: string, list: { Levels.Challenge }, done: { [string]: number }, xp: number, bolts: number, left: number, column: number)
+	Menus.heading(`{title}, {inTime(left)} left`, column)
+	text(Menus.row(16, column), `+{xp} XP and +{bolts} Bolts each`, 13, Menus.GREY)
 	for _, c in list do
 		local n = math.min(done[c.id] or 0, c.goal)
 		local finished = n >= c.goal
@@ -157,27 +159,27 @@ local function draw(page: Menus.Page)
 	-- today on the left, the week on the right
 	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
 	local from = page.y
-	drawList("Today", Levels.daily(s.day), s.daily, Levels.XP.daily, day, 1)
+	drawList("Today", Levels.daily(s.day), s.daily, Levels.XP.daily, Levels.BOLTS.daily, day, 1)
 	page.y = from
-	drawList("This week", Levels.weekly(s.week), s.weekly, Levels.XP.weekly, week, 2)
+	drawList("This week", Levels.weekly(s.week), s.weekly, Levels.XP.weekly, Levels.BOLTS.weekly, week, 2)
 end
 
 -- ---------------------------------------------------------------- news from the server
 local function announce(old: State, new: State)
 	for _, term in {
-		{ list = Levels.daily(new.day), before = if old.day == new.day then old.daily else {}, now = new.daily, xp = Levels.XP.daily },
-		{ list = Levels.weekly(new.week), before = if old.week == new.week then old.weekly else {}, now = new.weekly, xp = Levels.XP.weekly },
+		{ list = Levels.daily(new.day), before = if old.day == new.day then old.daily else {}, now = new.daily, xp = Levels.XP.daily, bolts = Levels.BOLTS.daily },
+		{ list = Levels.weekly(new.week), before = if old.week == new.week then old.weekly else {}, now = new.weekly, xp = Levels.XP.weekly, bolts = Levels.BOLTS.weekly },
 	} do
 		for _, c in term.list do
 			if (term.now[c.id] or 0) >= c.goal and (term.before[c.id] or 0) < c.goal then
-				say(`Challenge done: {c.text}   +{term.xp} XP`)
+				Progress.say(`Challenge done: {c.text}   +{term.xp} XP, +{term.bolts} Bolts`)
 			end
 		end
 	end
 	local was, is = Levels.of(old.xp), Levels.of(new.xp)
 	for level = was + 1, is do
 		local item = Levels.REWARDS[level]
-		say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
+		Progress.say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
 	end
 end
 
@@ -191,7 +193,7 @@ local function onProgress()
 	if old and new.xp >= old.xp then
 		announce(old, new)
 	else -- just loaded, or loaded again from another server's copy
-		startXp = new.xp
+		start = new
 	end
 	Menus.draw() -- the button shows your level too
 end
@@ -199,12 +201,13 @@ end
 local function onPhase()
 	local phase = workspace:GetAttribute("Phase")
 	if phase == "Playing" then
-		startXp = if state then state.xp else nil
+		start = state
 	elseif phase == "Results" then
 		task.delay(RECAP_AFTER, function()
-			local earned = if state and startXp then state.xp - startXp else 0
-			if earned > 0 then
-				say(`+{earned} XP this match`)
+			local xp = if state and start then state.xp - start.xp else 0
+			local bolts = if state and start then state.bolts - start.bolts else 0
+			if xp > 0 then
+				Progress.say(if bolts > 0 then `+{xp} XP and +{bolts} Bolts this match` else `+{xp} XP this match`)
 			end
 		end)
 	end

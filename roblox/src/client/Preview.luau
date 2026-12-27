@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Guns = require(Shared.Weapons.Guns)
+local GunRig = require(Shared.Weapons.GunRig)
 local Menus = require(script.Parent.Menus)
 
 local player = Players.LocalPlayer
@@ -127,6 +128,52 @@ function Preview.figure(close: boolean, trim: string?): Picture?
 		return { model = figure, middle = (head :: BasePart).Position + Vector3.new(0, 0.2, 0), from = front, size = 2.6 }
 	end
 	return { model = figure, middle = facing.Position, from = front, size = 6.6 }
+end
+
+-- Several guns under each other, each in its skin.
+local function rack(items: { string }): Picture?
+	local all, y, longest = Instance.new("Model"), 0, 0
+	for _, id in items do
+		local one = Preview.gun(Cosmetics.items[id].slot, id)
+		if one then
+			local gun = one.model :: Model
+			local at, size = gun:GetBoundingBox()
+			local move = Vector3.new(0, y - size.Y / 2, 0) - at.Position
+			for _, d in gun:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.CFrame += move
+				end
+			end
+			gun.Parent = all
+			y -= size.Y * 1.1
+			longest = math.max(longest, size.Z)
+		end
+	end
+	if longest == 0 then
+		return nil
+	end
+	return { model = all, middle = Vector3.new(0, y / 2, 0), from = Vector3.new(1, 0.1, -0.2), size = math.max(longest, -y) }
+end
+
+-- The best picture of one or more items: the guns among them, or else the first one. nil if it can't be drawn.
+function Preview.items(items: { string }): Picture?
+	local guns = {}
+	for _, id in items do
+		if GunRig.guns[Cosmetics.items[id].slot] then
+			table.insert(guns, id)
+		end
+	end
+	local slot = Cosmetics.items[items[1]].slot
+	if #guns > 1 then
+		return rack(guns)
+	elseif #guns == 1 then
+		return Preview.gun(Cosmetics.items[guns[1]].slot, guns[1])
+	elseif slot == "helmet" then
+		return Preview.helmet(items[1])
+	elseif slot == "trim" then
+		return Preview.figure(false, items[1])
+	end
+	return nil
 end
 
 return Preview

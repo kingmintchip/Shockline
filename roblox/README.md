@@ -23,7 +23,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Career`
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
   (what a match adds to it), `Progress` (levels and challenges), `Analytics` (counts for the Creator Dashboard), `Events` (how
   modules tell those two what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
@@ -34,7 +34,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -201,8 +201,8 @@ next match.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
 
 ## Saved data
-Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, with room
-for levels (`xp`), currency, owned items and what is equipped. `src/server/Profile.luau` explains the rules at the top.
+Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, levels
+(`xp`), Bolts (`currency`), owned items, what is equipped, and the shop's receipts. `src/server/Profile.luau` explains the rules at the top.
 - Read or change it with `Profile.get(player)`. It is nil until the data has loaded, so don't sell or grant anything then.
   To confirm a purchase, change the data and wait for `Profile.save(player)` to return true.
 - To add a field, give it a starting value in `START`. Older saves get it when they load.
@@ -225,6 +225,34 @@ In Studio, check:
 - The Level menu opens, counts move during a match, and messages don't cover anything important, on a phone too.
 - Reaching level 3 puts the Gold trim in the locker. XP and challenges survive leaving and rejoining.
 
+## Shop
+The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates, keys or anything random, and nothing that changes a fight.
+**Nothing is on sale for Robux until product ids are filled in**; until then those offers say "Coming soon". Bolts offers work.
+- **What is sold**: `src/shared/Shop.luau` has prices, sets, the starter pack and the daily stock. An offer appears once all its
+  items are in `Cosmetics.luau`, and never if one of them is free.
+- **Today**: three skins (one of each rarity, for three different guns) and two Bolts items. They change at midnight UTC with
+  the daily challenges, and the menu counts down to it. Sets, helmets and the starter pack are always there.
+- **Bolts** are earned only by playing: 15 for a match you took part in, 10 more for a win, 10 a daily and 50 a weekly challenge
+  (`Levels.BOLTS`). To give some out, `Bolts.earn(player, n, why)` on the server.
+- **Delivery**: a Robux purchase is confirmed to Roblox only once the item and the receipt's id are saved in the player's data. If they leave or
+  the server crashes first, Roblox asks again on their next visit and they get it then. `src/server/Shop.luau` explains it.
+- **Never paying twice**: a set isn't sold to someone who has any of it, nor a skin to someone with its set, nor anything while a
+  purchase of it is on its way. If Roblox takes money for something they have anyway, they get 2 Bolts for each Robux.
+- **Test in Studio**: set `ShopTest` (true) on `ServerScriptService.Shockline.Main` to buy Robux offers for nothing. It runs the real
+  delivery code, and is ignored outside Studio. Leave `UnlockAll` off, or you own everything already.
+- `lune run tools/roblox/test_shop.luau` tests it: disconnects, crashes, failed saves, double purchases.
+
+To put it on sale (only with the owner's OK, and only after the game has moved to its community, since products may not move with it):
+1. In the Creator Hub, under Monetization, make one developer product for each Robux offer, at the price in `Shop.luau`.
+   Leave them unlisted: listed ones are also sold outside the game, where we can't stop someone buying what they have.
+2. Put each id in `Shop.PRODUCTS`, by offer id, such as `helmet_mast = 123456789`. Publish.
+3. Buy one thing in the published game, leave straight after paying, and check that it is there when you return.
+
+In Studio, check:
+- The countdown runs, prices show with Roblox's Robux sign, and each picture shows the right gun, helmet or trim.
+- With `ShopTest` on, buy a skin and a set, stop, and play again: both are still yours, and the shop won't sell them again.
+- Everything fits and can be tapped on a phone, now with five menu buttons, three to a line.
+
 ## Analytics
 `server/Analytics.luau` sends counts to Roblox's own Creator Dashboard. No names or ids, and nothing to a third party.
 
@@ -235,7 +263,8 @@ In Studio, check:
 | Do matches get finished? | Funnel `Match`, by device, mode and map (not private servers) |
 | Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
 | Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |
-| Who visits the shop? | Funnel `Shop` and event `ShopItem`, once the shop calls `Analytics.shop(player, step, item)` |
+| Who visits the shop, and what do they look at and buy? | Funnel `Shop` (opened, looked, asked to buy, bought) and event `ShopItem` |
+| Do Bolts come in as fast as they go out? | The Economy page: matches and challenges in, items out |
 
 - Roblox only takes events from a published game's servers, not from Studio. To read them in Studio's Output instead, set
   `AnalyticsLog` (true) on `ServerScriptService.Shockline.Main`.
@@ -258,6 +287,7 @@ Roblox's Input Action System.
 | Crouch | Hold C or Shift | Click left stick | CROUCH |
 | Friends | P | D-pad down (LB and RB change menu) | Friends button |
 | Settings | M | D-pad down (LB and RB change menu) | Settings button |
+| Shop | B | D-pad down, then LB and RB | Shop button |
 | Level and challenges | J | D-pad down, then LB and RB | Level button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 

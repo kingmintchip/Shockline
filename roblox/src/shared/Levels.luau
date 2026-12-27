@@ -1,4 +1,4 @@
--- Levels and challenges: what earns XP, how much each level takes, what levels give, and what there is to do each day and
+-- Levels and challenges: what earns XP and Bolts, how much each level takes, what levels give, and what there is to do each day and
 -- week. The server counts (server Progress.luau); clients only show it (client Progress.luau).
 -- Everything here is for show. Nothing earned may change a fight.
 local Levels = {}
@@ -9,6 +9,15 @@ Levels.XP = {
 	win = 50, -- on top of that
 	daily = 100, -- for each daily challenge
 	weekly = 400,
+}
+
+-- Bolts, to spend in the shop: about 20 a match, so the cheapest things in it (200) take some ten matches, or fewer with
+-- challenges.
+Levels.BOLTS = {
+	match = 15,
+	win = 10, -- on top of that
+	daily = 10,
+	weekly = 50,
 }
 
 -- XP from level n to n + 1: 200 at first, 50 more each time, and never more than 600. A match gives about 150 to 200, so

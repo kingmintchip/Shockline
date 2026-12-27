@@ -22,10 +22,14 @@ local START = {
 	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
 	xp = 0,
 	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
-	currency = 0, -- not used yet
+	currency = 0, -- Bolts.luau: what they have now
+	currencyEarned = 0, -- and all they ever got
 	-- Cosmetics.luau
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
+	-- Shop.luau
+	receipts = {}, -- [Roblox's purchase id] = offer id, for every Robux purchase delivered
+	paying = {}, -- [offer id] = true while Roblox says it was bought and the receipt hasn't come
 	settings = {}, -- what they changed from normal (shared Settings.luau)
 }
 local UPGRADES: { [number]: (any) -> () } = {} -- [n] turns version n's data into version n + 1's

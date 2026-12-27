@@ -23,6 +23,7 @@
 --   Progress   your level and challenges: a menu, and messages when you complete one
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
+--   Shop       the shop menu
 --   Preview    the pictures of them, for it and the shop
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
@@ -64,6 +65,7 @@ local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Settings = require(script.Parent.Settings)
 local SettingsMenu = require(script.Parent.SettingsMenu)
+local Shop = require(script.Parent.Shop)
 local Social = require(script.Parent.Social)
 local TeamMarks = require(script.Parent.TeamMarks)
 local Tracers = require(script.Parent.Tracers)
@@ -89,6 +91,7 @@ SettingsMenu.start()
 Progress.start()
 Device.start()
 Locker.start()
+Shop.start()
 Range.start()
 Funhouse.start()
 Onboarding.start()
