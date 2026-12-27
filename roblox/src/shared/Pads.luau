@@ -28,6 +28,18 @@ function Pads.speed(pad: Pad): number
 	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
+-- Landing against the edge of a ledge, Roblox lifts a body onto it so hard (60 studs/s) that it flies off the top. Limits
+-- that lift. Call every frame while alive; jumps, pads and blasts are in other states, so it leaves them alone.
+function Pads.steady(hum: Humanoid, hrp: BasePart)
+	local state = hum:GetState()
+	if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+		local v = hrp.AssemblyLinearVelocity
+		if v.Y > T.stepUp then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, T.stepUp, v.Z)
+		end
+	end
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.

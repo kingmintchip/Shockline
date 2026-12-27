@@ -71,8 +71,11 @@ end
 
 -- Standing on the map, or on someone's head. The server can't read Humanoid.FloorMaterial for players.
 local function grounded(p: Player, pos: Vector3, height: number): boolean
-	local r = F.footRadius
-	if workspace:Spherecast(pos, r, Vector3.new(0, r - height - F.footSlack, 0), mapParams) then
+	-- A flat box as wide as the body, for its corners can rest on the edge of a ledge or ramp that its middle is not over.
+	-- It starts above their middle: a cast ignores what it starts in, and such an edge can be as high as their waist.
+	local up = F.footLift
+	local down = Vector3.new(0, -up - height - F.footSlack, 0)
+	if workspace:Blockcast(CFrame.new(pos + Vector3.new(0, up, 0)), Vector3.new(F.footWidth, 0.1, F.footWidth), down, mapParams) then
 		return true
 	end
 	for u, st in Units.state do
@@ -203,7 +206,7 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.push = Vector3.zero
 	end
 	if stands then
-		t.top, t.rise = pos.Y, Party.jumpVel() + t.push.Y
+		t.top, t.rise = pos.Y, Party.jumpVel() * F.jumpSlack + t.push.Y
 	else
 		t.top += t.rise * dt
 		t.rise -= gravity * dt
@@ -216,7 +219,7 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	end
 	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
 	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * gravity) else 0)
-	if not (pos.Y <= peak + F.heightRoom) then
+	if not (pos.Y <= peak + F.heightRoom * airtime) then -- small errors add up for as long as they are in the air
 		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
 		return
 	end

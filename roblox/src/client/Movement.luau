@@ -98,6 +98,7 @@ end
 -- Every frame while alive.
 function Movement.step(hum: Humanoid, hrp: BasePart)
 	pace(hum)
+	Pads.steady(hum, hrp)
 	if prey then
 		stepLunge(hum, hrp)
 		return
