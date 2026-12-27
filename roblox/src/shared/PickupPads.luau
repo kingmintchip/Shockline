@@ -30,6 +30,14 @@ local LAYOUT = {
 		{ 0, -3.75, { "saucer", "marksman" } }, { 0, 3.75, { "saucer", "marksman" } },
 		{ -10, -8, { "chill", "arc" } }, { 10, 8, { "chill", "arc" } },
 	},
+	halcyon = {
+		{ 0, -3.5, { "scatter", "blade" } }, -- by the Swoosh, on the dome floor
+		{ 0, -18.5, { "rail", "swarm" } }, -- Rail Alley, a dead end behind the north catwalk
+		{ 0, 18.5, { "orb", "rocket" } }, -- Orb Alley
+		{ 12.2, -10.2, { "saucer", "marksman" } }, { -12.2, 10.2, { "saucer", "marksman" } }, -- display pods
+		{ -10, -15, { "chill", "arc" } }, { 10, 15, { "chill", "arc" } },
+		{ -18.5, 0, "grenade" }, { 18.5, 0, "grenade" }, -- in front of each base
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

@@ -90,6 +90,11 @@ roblox.implementMethod("Workspace", "Raycast", function(ws, from, dir)
 	return best and { Position = Vector3.new(from.X, best, from.Z) }
 end)
 
+-- lune 0.10.4's CFrame.lookAt faces the wrong way along Z, which would turn those ramps round. The builder only looks level.
+local LevelCFrame = setmetatable({ lookAt = function(from, to)
+	return CFrame.new(from) * CFrame.Angles(0, math.atan2(from.X - to.X, from.Z - to.Z), 0)
+end }, { __index = CFrame })
+
 local function luauFile(path, env)
 	return luau.load(fs.readFile(path), { debugName = path, environment = env or {} })()
 end
@@ -107,7 +112,7 @@ local function build(quarter)
 		game = game, workspace = workspace, warn = function(m) error(m) end,
 		Vector3 = setmetatable({ zero = Vector3.new(), one = Vector3.new(1, 1, 1), xAxis = Vector3.new(1, 0, 0),
 			yAxis = Vector3.new(0, 1, 0), zAxis = Vector3.new(0, 0, 1) }, { __index = Vector3 }),
-		CFrame = CFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
+		CFrame = LevelCFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
 		RaycastParams = { new = function() return {} end }, task = { spawn = function() end },
 	}
 	-- MapBuilder's neighbours in shared/ load the same way it does
