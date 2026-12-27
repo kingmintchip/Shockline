@@ -11,6 +11,7 @@ local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Playlist = require(script.Parent.Playlist)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
@@ -43,6 +44,20 @@ function Host.name(): string
 	return if p then p.DisplayName else ""
 end
 
+-- The ids of every mode the owner can pick: the usual ones, then the party modes, on any day.
+local function modeIds(): { string }
+	local list = {}
+	for id, mode in T.Modes do
+		if not mode.party then
+			table.insert(list, id)
+		end
+	end
+	table.sort(list, function(a, b)
+		return Modes.title(a) < Modes.title(b)
+	end)
+	return table.move(Playlist.modes(), 1, 99, #list + 1, list)
+end
+
 local function show()
 	local p = owner()
 	if not p then
@@ -53,12 +68,9 @@ local function show()
 	for i, map in World.playable() do
 		maps[i] = { id = map.name, name = map.title }
 	end
-	for id, mode in T.Modes do
-		table.insert(modes, { id = id, name = mode.name })
+	for i, id in modeIds() do
+		modes[i] = { id = id, name = Modes.title(id) }
 	end
-	table.sort(modes, function(a, b)
-		return a.name < b.name
-	end)
 	local pick = Host.pick
 	workspace:SetAttribute("Private", HttpService:JSONEncode({
 		owner = p.UserId, name = p.DisplayName, maps = maps, modes = modes,
@@ -89,7 +101,7 @@ local function ask(p: Player, what: any, value: any)
 			end
 		end
 	elseif what == "mode" then
-		if type(value) == "string" and T.Modes[value] then
+		if type(value) == "string" and table.find(modeIds(), value) then
 			setPick({ map = old.map, mode = value })
 		end
 	elseif what == "vote" then
@@ -104,6 +116,7 @@ function Host.start()
 		return
 	end
 	Suspicion.listen(Remotes.Host, ask)
+	Playlist.onChange = show
 	Players.PlayerAdded:Connect(show)
 	Players.PlayerRemoving:Connect(function()
 		task.defer(function() -- once they are gone from the list

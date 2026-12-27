@@ -11,6 +11,8 @@ local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local GunPose = require(Shared.Characters.GunPose)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
+local Funhouse = require(script.Parent.Funhouse)
 local Quality = require(script.Parent.Quality)
 local Round = require(script.Parent.Round)
 local S = T.S
@@ -242,8 +244,8 @@ local function remove(i: number)
 	end
 end
 
--- Someone has died. `from`: where the killing blow came from. `kick`: how hard it throws them. `special`: "explode" or
--- "melt" (server Combat.luau).
+-- Someone has died. `from`: where the killing blow came from. `kick`: how hard it throws them. `special`: "explode",
+-- "melt" or "confetti" (server Combat.luau).
 function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: string?)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not char or not root or not char:IsDescendantOf(workspace) then
@@ -261,21 +263,32 @@ function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: stri
 	end
 	body.Name = "Body"
 	body.PrimaryPart = body:FindFirstChild("LowerTorso") :: BasePart?
+	local away = if from then Vector3.new(middle.X - from.X, 0, middle.Z - from.Z) else Vector3.zero
+	away = if away.Magnitude > 0.01 then away.Unit else Vector3.zero
+	if Party.has("bighead") or Party.has("bobble") then
+		Funhouse.popHead(body, vel, away)
+	end
 	local b: Body = { model = body, born = os.clock() }
-	if special == "melt" then
+	if special == "confetti" then
+		Funhouse.burst(Vector3.new(middle.X, feet + 0.95 * S, middle.Z), vel, away)
+		for _, d in body:GetChildren() do
+			if d.Name == "UpperTorso" then -- all that is left, unseen, for the camera to watch
+				(d :: BasePart).Anchored = true
+				(d :: BasePart).Transparency = 1
+				d:ClearAllChildren()
+			else
+				d:Destroy()
+			end
+		end
+		body.Parent = workspace
+	elseif special == "melt" then
 		b.melt = startMelt(body, feet, middle)
 		;(b.melt :: any).puddle.Parent = workspace
 		body.Parent = workspace
 	else
 		local colliders = loosen(body, special == "explode")
 		body.Parent = workspace
-		local push = Vector3.zero
-		if from then
-			local away = Vector3.new(middle.X - from.X, 0, middle.Z - from.Z)
-			if away.Magnitude > 0.01 then
-				push = (away.Unit + Vector3.new(0, 0.25, 0)) * kick
-			end
-		end
+		local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
 		throw(colliders, vel, push, feet, special == "explode", middle)
 	end
 	table.insert(bodies, b)

@@ -6,6 +6,7 @@
 -- must use Hitbox.shotParams, which only sees the map and these boxes.
 local CollectionService = game:GetService("CollectionService")
 
+local Party = require(script.Parent.Parent.Party)
 local T = require(script.Parent.Parent.Tuning)
 local S = T.S
 
@@ -13,7 +14,7 @@ local Hitbox = {}
 
 local TAG = "ShocklineHitbox"
 Hitbox.TAG = TAG
-Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet
+Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet, and so of the eyes, however big the head is
 Hitbox.CHEST = 1.15 * S -- a good height to aim at the body
 
 local BOXES = {
@@ -29,6 +30,12 @@ function Hitbox.rootHeight(char: Model): number
 	return hum.HipHeight + root.Size.Y / 2
 end
 
+-- Where to aim at the head: higher when Funhouse has made it bigger.
+function Hitbox.headHeight(): number
+	local _, _, rise = Party.head()
+	return Hitbox.HEAD + rise
+end
+
 function Hitbox.attach(char: Model)
 	local old = char:FindFirstChild("Hitbox")
 	if old then
@@ -39,18 +46,20 @@ function Hitbox.attach(char: Model)
 	local feet = -Hitbox.rootHeight(char)
 	local folder = Instance.new("Folder")
 	folder.Name = "Hitbox"
+	local _, bigger = Party.head()
 	for _, b in BOXES do
+		local head = b.name == "Head"
 		local p = Instance.new("Part")
 		p.Name = b.name
 		p.Shape = b.shape
-		p.Size = b.size * S
+		p.Size = b.size * S * (if head then bigger else 1)
 		p.Transparency = 1
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = true
 		p.CastShadow = false
 		p.Massless = true
-		local at = CFrame.new(0, feet + b.y * S, 0)
+		local at = CFrame.new(0, feet + (if head then Hitbox.headHeight() else b.y * S), 0)
 		p.CFrame = root.CFrame * at
 		p.Parent = folder
 		local w = Instance.new("Weld")

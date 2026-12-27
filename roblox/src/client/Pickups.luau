@@ -238,7 +238,7 @@ local function findOffer(char: Model): Shown?
 	end
 	local feet = root.Position - Vector3.new(0, Hitbox.rootHeight(char), 0)
 	local best: Shown?, bestD = nil, T.pickupReach
-	for _, s in shown do
+	for _, s in if Weapons.isCore() then {} else shown do
 		if s.kind == "weapon" and s.ready and not Weapons.has(s.item :: string) then
 			local off = s.part.Position - feet
 			local d = Vector2.new(off.X, off.Z).Magnitude

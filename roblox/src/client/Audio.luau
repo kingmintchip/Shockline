@@ -8,7 +8,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local Party = require(Shared.Party)
+local T = require(Shared.Tuning)
 local Quality = require(script.Parent.Quality)
 local Recordings = require(script.Parent.Recordings)
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
@@ -225,6 +227,7 @@ end
 -- ---------------------------------------------------------------- guns
 local shots: { [any]: { last: number, count: number } } = {} -- the Carbine bursts being fired
 local lastArc = 0
+local SPUN = 1.22 -- how much faster the Arc Repeater sounds at full spin, and the Live Wire always
 
 -- A shot. `barrel` is where, or nil for your own. `spin`: how far your Arc Repeater has spun up, which raises its pitch.
 function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
@@ -238,11 +241,16 @@ function Audio.shot(id: string, char: Model?, barrel: Vector3?, spin: number?)
 	if not Recordings[id] then
 		return
 	end
+	if barrel and char and char:GetAttribute("Gun") == "core" then -- the Live Wire has hit someone
+		Audio.at("arc", barrel, 1, SPUN)
+		Audio.at("arcEnd", barrel, 0.7)
+		return
+	end
 	local now = os.clock()
 	if id == "chill" then
 		sound(id, 0.9 + math.random() * 0.2) -- its shimmer is never quite the same note
 	elseif id == "arc" then
-		sound(id, 1 + (spin or 0) * 0.22)
+		sound(id, 1 + (spin or 0) * (SPUN - 1))
 	else
 		sound(id)
 	end
@@ -275,7 +283,9 @@ function Audio.act(char: Model?, what: string)
 	if not char or char == player.Character then
 		return
 	end
-	if what == "throw" then
+	if what == "melee" and char:GetAttribute("Gun") == "core" then
+		Audio.at("arc", char:GetPivot().Position, 0.5, SPUN)
+	elseif what == "throw" then
 		Audio.from("throw", char)
 	elseif what == "slash" then
 		Audio.from("bladeWind", char)
@@ -283,9 +293,12 @@ function Audio.act(char: Model?, what: string)
 	end
 end
 
--- Your slash or strike, and the lunge if it has further to go. The cut itself comes when the lunge ends (Audio.cut).
-function Audio.swing(blade: boolean, far_: boolean)
+-- Your slash or strike, with the Live Wire (`core`) or without, and the lunge if it has further to go. The cut itself comes when the lunge ends (Audio.cut).
+function Audio.swing(blade: boolean, far_: boolean, core: boolean?)
 	Audio.own(if blade then "bladeWind" else "whoosh")
+	if core then
+		Audio.own("arc", 0.67, SPUN)
+	end
 	if far_ then
 		Audio.own("lunge")
 		if blade then
@@ -294,6 +307,12 @@ function Audio.swing(blade: boolean, far_: boolean)
 	elseif blade then
 		task.delay(T.Weapons.blade.cock, Audio.cut)
 	end
+end
+
+-- Your Live Wire has hit someone.
+function Audio.zap()
+	Audio.own("arc", 1.1, SPUN)
+	Audio.own("arcEnd")
 end
 
 function Audio.cut()
@@ -328,11 +347,14 @@ function Audio.hurt(victim: Model, byMe: boolean, known: boolean, kind: string, 
 	end
 end
 
--- From the server: someone died. `special` is "explode", "melt" or nil.
+-- From the server: someone died. `special` is "explode", "melt", "confetti" or nil.
 function Audio.died(char: Model?, special: string?)
 	Audio.from("death", char)
 	if special then
-		Audio.from(if special == "explode" then "gib" else "melt", char)
+		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
+	end
+	if Party.has("bighead") or Party.has("bobble") then
+		Audio.from("boing", char) -- their head springs off
 	end
 end
 
