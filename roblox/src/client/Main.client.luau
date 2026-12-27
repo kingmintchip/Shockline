@@ -21,7 +21,7 @@
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Progress   your level and challenges: a menu, and messages when you complete one
---   Boards     the leaderboards on the lobby's walls
+--   Boards     the leaderboards, on the lobby's walls and in a menu
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
 --   Range      targets to shoot if you first join between two matches

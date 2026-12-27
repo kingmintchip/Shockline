@@ -19,7 +19,7 @@ Menus.onToggle = function() end -- Round.luau sets this
 Menus.NARROW, Menus.WIDE = 260, 400
 Menus.NAVY, Menus.CYAN, Menus.WHITE, Menus.GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
 Menus.BUTTON = Color3.fromRGB(48, 56, 92)
--- What the buttons take up on touch, two to a line, from the top left. Touch.luau keeps the fire buttons out of it.
+-- What the buttons take up on touch, three to a line, from the top left. Touch.luau keeps the fire buttons out of it.
 Menus.TOUCH_AREA = Vector2.new(202, 102)
 
 local NAVY, CYAN, WHITE = Menus.NAVY, Menus.CYAN, Menus.WHITE
@@ -163,9 +163,9 @@ local function placeAll(height: number, lobby: boolean)
 	local using = UserInputService.PreferredInput
 	local touch = using == Enum.PreferredInput.Touch
 	local ids = sorted()
-	local w = if touch then 92 else 132
+	local w = if touch then 58 else 132
 	local h = if touch then 44 else 32 -- big enough for a thumb
-	local columns = if touch then 2 else 1
+	local columns = if touch then 3 else 1
 	local lines = math.ceil(#ids / columns)
 	for i, id in ids do
 		local m, b = menus[id], openers[id]
@@ -173,7 +173,7 @@ local function placeAll(height: number, lobby: boolean)
 		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (h + GAP))
 		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (h + GAP)) / 2 - 8)
 		b.Size = UDim2.fromOffset(w, h)
-		b.TextSize = if touch then 13 else 14
+		b.TextSize = if touch then 12 else 14
 		b.Text = (if m.shown then m.shown() else m.title) .. (if using == Enum.PreferredInput.KeyboardAndMouse then `  [{m.key.Name}]` else "")
 		b.BackgroundColor3 = if id == current then CYAN else NAVY
 		b.TextColor3 = if id == current then NAVY else WHITE
@@ -290,6 +290,7 @@ function Menus.add(id: string, menu: Menu)
 	b.Name = "Open_" .. id
 	b.BackgroundTransparency = 0.3
 	b.Font = Enum.Font.GothamBold
+	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Selectable = false
 	b.Visible = false
 	b.Parent = gui

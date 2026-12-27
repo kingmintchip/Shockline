@@ -227,7 +227,7 @@ In Studio, check:
 
 ## Leaderboards and win streaks
 The lobby's side walls show most wins and most kills: this week (from Monday, midnight UTC) and of all time. Your own number is
-under each. The scoreboard shows every player's win streak and wins of all time next to this match's kills and deaths.
+under each. The same lists are in the Leaders menu (K), which is how to read them on a phone. The scoreboard shows every player's win streak and wins of all time next to this match's kills and deaths.
 - **What counts**: public matches you took part in, bots included. Private servers don't count, and neither does a match in which
   someone's cheat score reached `Tuning.FairPlay.kickAt`.
 - **Win streak**: a win adds one, a draw changes nothing, a loss ends it. Leaving while behind is a loss. Losing a match you
@@ -240,7 +240,7 @@ under each. The scoreboard shows every player's win streak and wins of all time 
 - `lune run tools/roblox/test_boards.luau` tests it on pretend servers.
 
 In Studio, check (needs access to API services):
-- Both walls can be read from the middle of the lobby, on a phone too, and the names fit.
+- Both walls can be read from the middle of the lobby on a computer, the Leaders menu on a phone, and the names fit.
 - After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
 
 ## Analytics
@@ -277,6 +277,7 @@ Roblox's Input Action System.
 | Friends | P | D-pad down (LB and RB change menu) | Friends button |
 | Settings | M | D-pad down (LB and RB change menu) | Settings button |
 | Level and challenges | J | D-pad down, then LB and RB | Level button |
+| Leaderboards | K | D-pad down, then LB and RB | Leaders button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
 - The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
