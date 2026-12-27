@@ -23,6 +23,7 @@
 --   Progress   your level and challenges: a menu, and messages when you complete one
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
+--   Preview    the pictures of them, for it and the shop
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files

@@ -1,110 +1,28 @@
 -- The locker: choose your Carbine and Pistol skins, helmet and trim, and see them on the gun or on yourself. A choice is worn
 -- at once, by you and for everyone (server Cosmetics.luau). Slots you own nothing for aren't shown. Menus.luau does the
--- panel itself, and shared/Cosmetics.luau lists the items.
+-- panel itself, Preview.luau the picture, and shared/Cosmetics.luau lists the items.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
-local Guns = require(Shared.Weapons.Guns)
 local GunRig = require(Shared.Weapons.GunRig)
 local ArmorRig = require(Shared.Characters.ArmorRig)
 local Remotes = Shared:WaitForChild("Remotes")
 local Menus = require(script.Parent.Menus)
+local Preview = require(script.Parent.Preview)
 
 local player = Players.LocalPlayer
 
 local Locker = {}
 
 local WIDTH, HEIGHT = 440, 214 -- of the panel, and of the preview, which leaves room for five choices beside it
-local FOV = 30
-local MANNEQUIN = Color3.fromRGB(74, 80, 104)
 
 local slot = "carbine" -- the one on screen
 
--- ---------------------------------------------------------------- the preview
-local preview = Instance.new("ViewportFrame")
-preview.Name = "Preview"
-preview.Size = UDim2.fromOffset((WIDTH - 6) / 2, HEIGHT)
-preview.BackgroundColor3 = Menus.BUTTON
-preview.BackgroundTransparency = 0.5
-preview.Ambient = Color3.fromRGB(170, 170, 180)
-preview.LightDirection = Vector3.new(-1, -1.5, 0.6)
-Menus.round(preview)
-local camera = Instance.new("Camera")
-camera.FieldOfView = FOV
-camera.Parent = preview
-preview.CurrentCamera = camera
-
--- Looks at `middle` from a direction, just far enough away to fit something `size` wide or high.
-local function frame(middle: Vector3, from: Vector3, size: number)
-	local away = size / 2 / math.tan(math.rad(FOV / 2)) * 1.15
-	camera.CFrame = CFrame.lookAt(middle + from.Unit * away, middle)
-end
-
-local function showGun(id: string): Instance?
-	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
-	local src = models and models:FindFirstChild(id)
-	if not src then
-		return nil
-	end
-	local gun = Guns.withoutHands(src :: Model)
-	Guns.wear(gun, Cosmetics.paints(Cosmetics.worn(player, id)))
-	local at, size = gun:GetBoundingBox()
-	frame(at.Position, Vector3.new(1, 0.35, -0.35), size.Z) -- from its right side, with the barrel pointing right
-	return gun
-end
-
--- Your armor on a plain figure, from your own character: it already wears what you chose.
-local function showArmor(close: boolean): Instance?
-	local char = player.Character
-	local armor, hum = char and char:FindFirstChild("Armor"), char and char:FindFirstChildOfClass("Humanoid")
-	local head, chest = char and char:FindFirstChild("Head"), char and char:FindFirstChild("UpperTorso")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not armor or not hum or not head or not chest or not root or hum.Health <= 0 then
-		return nil
-	end
-	local figure = Instance.new("Model")
-	local function add(d: Instance, body: boolean)
-		if d:IsA("BasePart") and d.Transparency < 1 then
-			local p = d:Clone()
-			p:ClearAllChildren()
-			p.LocalTransparencyModifier = 0 -- your own body is hidden in first person
-			if body then
-				p.Color, p.Material = MANNEQUIN, Enum.Material.SmoothPlastic
-				if p:IsA("MeshPart") then
-					p.TextureID = ""
-				end
-			end
-			p.Parent = figure
-		end
-	end
-	for _, d in char:GetChildren() do
-		add(d, true)
-	end
-	for _, d in armor:GetChildren() do
-		add(d, false)
-	end
-	local facing = (root :: BasePart).CFrame
-	local front = facing:VectorToWorldSpace(Vector3.new(0.5, 0.15, -1))
-	if close then
-		frame((head :: BasePart).Position + Vector3.new(0, 0.2, 0), front, 2.6)
-	else
-		frame(facing.Position, front, 6.6)
-	end
-	return figure
-end
-
-local shown: Instance? = nil
+local preview = Preview.new((WIDTH - 6) / 2, HEIGHT)
 local function drawPreview()
-	local new = if slot == "helmet" or slot == "trim" then showArmor(slot == "helmet") else showGun(slot)
-	if shown then
-		shown:Destroy()
-	end
-	shown = new
-	if new then
-		new.Parent = preview
-	end
+	preview:show(if slot == "helmet" or slot == "trim" then Preview.figure(slot == "helmet") else Preview.gun(slot, Cosmetics.worn(player, slot)))
 end
 
 -- ---------------------------------------------------------------- the choices
@@ -169,7 +87,7 @@ local function draw(page: Menus.Page)
 	end
 	local top = page.y
 	drawPreview()
-	Menus.mount(preview)
+	Menus.mount(preview.view)
 	local bottom = page.y
 	page.y = top
 	choice(nil, standard)
@@ -186,9 +104,8 @@ Menus.add("locker", {
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)
-		if not open and shown then
-			shown:Destroy()
-			shown = nil
+		if not open then
+			preview:show(nil)
 		end
 	end,
 })
