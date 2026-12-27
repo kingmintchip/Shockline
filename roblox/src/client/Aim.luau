@@ -3,8 +3,8 @@
 --   * Bend: a shot that would miss an enemy by about 2 degrees or less goes to them instead.
 -- Both come from the browser game's controller aiming (aimOverEnemy and magnetize in src/game.js). Neither moves your aim
 -- by itself or sees through walls.
--- Roblox's own camera does the turning, so each player's sensitivity and invert settings keep working. This only scales
--- how far it turned since the last frame.
+-- Roblox's own camera does the turning, so each player's sensitivity and invert settings there keep working. This only scales
+-- how far it turned since the last frame. The look speeds in our own settings go in here too.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Settings = require(script.Parent.Settings)
 local Weapons = require(script.Parent.Weapons)
 local S = T.S
 
@@ -21,6 +22,7 @@ local camera = workspace.CurrentCamera
 
 local Aim = {}
 
+local MOST_TILT = math.rad(80) -- as Roblox's camera
 local JUMP_CUT = 0.6 -- radians in one frame: more than this is a camera reset (a new life), not a turn
 
 local solid = RaycastParams.new()
@@ -108,7 +110,7 @@ end
 
 local lastLook: Vector3? = nil
 
--- Just after Roblox's camera has turned: give back part of the turn.
+-- Just after Roblox's camera has turned: give back part of the turn, or add to it.
 local function step()
 	local cf = camera.CFrame
 	local look = cf.LookVector
@@ -117,15 +119,16 @@ local function step()
 	if not last or not assisted() or camera.CameraType ~= Enum.CameraType.Custom or player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
 		return
 	end
-	local keep = Weapons.zoomFactor() * (if overEnemy() then T.Assist.slow else 1)
-	if keep >= 1 or look:Angle(last) < 1e-5 or look:Angle(last) > JUMP_CUT then
+	local speed = Settings.get(if UserInputService.PreferredInput == Enum.PreferredInput.Touch then "touch" else "stick")
+	local keep = speed * Weapons.zoomFactor() * (if overEnemy() then T.Assist.slow else 1)
+	if keep == 1 or look:Angle(last) < 1e-5 or look:Angle(last) > JUMP_CUT then
 		return
 	end
 	-- Turn and tilt are scaled apart, so the view never rolls.
 	local yaw0, yaw1 = math.atan2(-last.X, -last.Z), math.atan2(-look.X, -look.Z)
 	local pitch0, pitch1 = math.asin(math.clamp(last.Y, -1, 1)), math.asin(math.clamp(look.Y, -1, 1))
 	local turn = (yaw1 - yaw0 + math.pi) % (2 * math.pi) - math.pi
-	local to = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(pitch0 + (pitch1 - pitch0) * keep, yaw0 + turn * keep, 0)
+	local to = CFrame.new(cf.Position) * CFrame.fromEulerAnglesYXZ(math.clamp(pitch0 + (pitch1 - pitch0) * keep, -MOST_TILT, MOST_TILT), yaw0 + turn * keep, 0)
 	camera.CFrame = to
 	lastLook = to.LookVector
 end

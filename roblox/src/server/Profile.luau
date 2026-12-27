@@ -25,6 +25,7 @@ local START = {
 	currency = 0,
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id
+	settings = {}, -- what they changed from normal (shared Settings.luau)
 }
 local UPGRADES: { [number]: (any) -> () } = {} -- [n] turns version n's data into version n + 1's
 

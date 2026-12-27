@@ -4,14 +4,14 @@
 --
 -- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
 -- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
--- flips it), View for the scoreboard, down on the D-pad for the friends panel.
+-- flips it), View for the scoreboard, down on the D-pad for the menus.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
+local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
 local Scoreboard = require(script.Parent.Scoreboard)
-local Social = require(script.Parent.Social)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
@@ -50,7 +50,7 @@ local ACTIONS: { [string]: Action } = {
 	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
 	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
 	Melee = { keys = { K.F, K.ButtonB }, button = "Melee", press = Weapons.melee },
-	Friends = { keys = { K.P, K.DPadDown }, press = Social.toggle },
+	Menu = { keys = { K.DPadDown }, press = function() Menus.toggle() end }, -- and a key for each menu, added below
 	Zoom = {
 		keys = { K.MouseRightButton },
 		press = function() Weapons.setZoom(true) end,
@@ -68,6 +68,14 @@ local ACTIONS: { [string]: Action } = {
 local function makeContext(): InputContext
 	local context = Instance.new("InputContext")
 	context.Name = "ShocklineFight"
+	for id, menu in Menus.all() do
+		ACTIONS["Menu_" .. id] = {
+			keys = { menu.key },
+			press = function()
+				Menus.toggle(id)
+			end,
+		}
+	end
 	for name, a in ACTIONS do
 		local action = Instance.new("InputAction")
 		action.Name = name
