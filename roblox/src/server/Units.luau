@@ -8,6 +8,7 @@ local Teams = game:GetService("Teams")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Armor = require(Shared.Characters.Armor)
+local Party = require(Shared.Party)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
@@ -15,6 +16,7 @@ export type WeaponState = { mag: number, reserve: number, nextShot: number, relo
 export type UState = {
 	slot: number, -- which of the two guns is in hand
 	carry: { string }, -- the two guns, by id
+	core: boolean, -- holding the core in Live Wire, in place of both
 	grenades: { [string]: number },
 	nextThrow: number,
 	lastGun: string?, -- the gun last fired, and when (Weapons.takeShot)
@@ -30,7 +32,7 @@ export type UState = {
 	nextMelee: number,
 	kills: number,
 	deaths: number,
-	hill: number, -- seconds spent holding the hill
+	hill: number, -- seconds spent holding the hill, or the core in Live Wire
 	chill: number, -- frost from the Chill Ray, 0 to 1
 	chillAt: number, -- when it last hit
 }
@@ -60,24 +62,58 @@ function Units.newWeapon(mag: number, reserve: number): WeaponState
 	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0, spin = 0, lastShot = 0 }
 end
 
+-- Two different guns by the luck of the draw, for Grab Bag.
+local function draw(): { string }
+	local left, picked = table.clone(T.Party.grabbag.weights), {}
+	for i = 1, 2 do
+		local ids, total = {}, 0
+		for id, weight in left do
+			table.insert(ids, id)
+			total += weight
+		end
+		table.sort(ids)
+		local at = math.random() * total
+		for _, id in ids do
+			at -= left[id]
+			if at <= 0 or id == ids[#ids] then
+				picked[i] = id
+				left[id] = nil
+				break
+			end
+		end
+	end
+	return picked
+end
+
 -- What everyone starts a life with.
 function Units.arm(st)
+	local bag = if Party.has("grabbag") then T.Party.grabbag else nil
 	st.slot = 1
-	st.carry = table.clone(T.Loadout)
+	st.core = false
+	st.carry = if bag then draw() else table.clone(T.Loadout)
 	st.weapons = {}
 	for _, id in st.carry do
-		st.weapons[id] = Units.newWeapon(T.Weapons[id].mag, T.Weapons[id].reserve)
+		local d = T.Weapons[id]
+		st.weapons[id] = Units.newWeapon(d.mag, if bag then math.round(d.reserve * (bag.reserves[id] or bag.reserve)) else d.reserve)
 	end
 	st.grenades = table.clone(T.Grenades.start)
+	if bag then
+		st.grenades.frag = math.random(bag.frags[1], bag.frags[2])
+	end
 	st.nextThrow = 0
 	st.lastGun, st.lastShot = nil, 0
 	st.ahead, st.aheadAt = 0, 0
 	st.chill, st.chillAt = 0, 0
 end
 
--- The gun in hand: its definition and its ammo.
+local CORE_AMMO = Units.newWeapon(1, 0) -- never used up
+
+-- The gun in hand: its definition and its ammo. With the core in hand (Live Wire) it is that instead.
 function Units.held(u): (any, WeaponState)
 	local st = state[u]
+	if st.core then
+		return T.Weapons.core, CORE_AMMO
+	end
 	local id = st.carry[st.slot]
 	return T.Weapons[id], st.weapons[id]
 end
@@ -94,6 +130,9 @@ end
 -- Puts another gun in hand. A reload that was under way is lost.
 function Units.setSlot(u, slot: number)
 	local st = state[u]
+	if st.core then
+		return
+	end
 	local def, old = Units.held(u)
 	Units.endBurst(def, old)
 	old.reloadDone = 0
@@ -185,15 +224,18 @@ function Units.sendAmmo(u)
 	if not st or not Units.isPlayer(u) then
 		return
 	end
-	local id = st.carry[st.slot]
-	local w = st.weapons[id]
-	Remotes.Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
+	local def, w = Units.held(u)
+	Remotes.Hud:FireClient(u, "ammo", def.id, w.mag, w.reserve)
 end
 
 -- Which guns a player has, which one is up, and all their ammo.
 function Units.sendCarry(u)
 	local st = state[u]
 	if not st or not Units.isPlayer(u) then
+		return
+	end
+	if st.core then
+		Remotes.Hud:FireClient(u, "carry", { "core" }, 1, { core = { mag = 1, reserve = 0 } })
 		return
 	end
 	local ammo = {}
@@ -241,8 +283,21 @@ end
 function Units.showGun(u)
 	local st = state[u]
 	if st and u.Character then
-		u.Character:SetAttribute("Gun", st.carry[st.slot])
+		u.Character:SetAttribute("Gun", (Units.held(u).id))
 	end
+end
+
+-- Puts the core in someone's hands (Live Wire), or takes it away and gives them their guns back.
+function Units.setCore(u, on: boolean)
+	local st = state[u]
+	local def, w = Units.held(u)
+	Units.endBurst(def, w)
+	if not st.core then
+		w.reloadDone = 0
+	end
+	st.core = on
+	Units.showGun(u)
+	Units.sendCarry(u)
 end
 
 function Units.addLeaderstats(p: Player)
@@ -257,7 +312,7 @@ function Units.addLeaderstats(p: Player)
 	ls.Parent = p
 end
 
--- Everyone, best first: most time on the hill (in Hill Hop), then most kills, then fewest deaths.
+-- Everyone, best first: most time on the hill or with the core (in Hill Hop and Live Wire), then most kills, then fewest deaths.
 function Units.standings()
 	local list = {}
 	for u, st in state do
@@ -283,7 +338,7 @@ function Units.syncBoard()
 		local u = s.unit
 		board[i] = {
 			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u),
-			hill = if Modes.now.points == "hill" then s.hill else nil,
+			hill = if Modes.isTimed() then s.hill else nil,
 		}
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))

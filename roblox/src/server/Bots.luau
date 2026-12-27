@@ -3,7 +3,8 @@
 --   * a first reaction delay, and a re-reaction when the target reverses, starts, stops or jumps
 --   * a springy aim "hand" that overshoots and settles, plus a slow tremor, so opening shots often miss
 --   * strafe runs, standing shots and pushes; tap-firing at range
---   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight
+--   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight; in Live Wire they go for the
+--     core, chase the enemy who has it, or stay by the teammate who does
 --   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
 --   * someone in their first minutes gets a slower, shakier fight, and no grenades (server Newcomers.luau)
 -- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
@@ -14,6 +15,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
+local Party = require(Shared.Party)
 local S = T.S
 
 local Bots = {}
@@ -100,7 +102,7 @@ local function resetBrain(u)
 	m.lastSeen, m.lastSeenAt = nil, -99
 	m.stuckT, m.lastMovePos = 0, nil
 	m.aimHead = false
-	m.hillGoal, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
+	m.objective, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
 end
 
 function Bots.spawned(u)
@@ -286,6 +288,11 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 			ctx.slash(u, eye, aim)
 		end
 		return
+	elseif def.kind == "core" then
+		if dist <= Party.melee().lungeRange then
+			ctx.melee(u)
+		end
+		return
 	elseif def.projectile == "comet" then
 		if dist < 4 * S then
 			return -- nobody fires a Comet at their own feet
@@ -306,6 +313,9 @@ local function chooseGun(u, m, dist: number)
 	local now = os.clock()
 	local st = ctx.state[u]
 	local def, w = ctx.held(u)
+	if def.kind == "core" then
+		return
+	end
 	local slot = 3 - st.slot
 	local other = T.Weapons[st.carry[slot]]
 	local spare = st.weapons[st.carry[slot]]
@@ -377,19 +387,25 @@ local function pickGoal(u): Vector3
 	return spots[rng:NextInteger(1, #spots)]
 end
 
--- Somewhere inside the hill, or nil for a bot that would rather roam this time.
-local function pickHill(m): Vector3?
-	local hill = ctx.hill()
-	if not hill or rng:NextNumber() > 0.6 + m.persona.aggression * 0.3 then
+-- Somewhere inside the hill, or at the core or whoever has it, or nil for a bot that would rather roam this time.
+local function pickObjective(u, m): Vector3?
+	local at, r = ctx.goal(u)
+	if not at or rng:NextNumber() > 0.6 + m.persona.aggression * 0.3 then
 		return nil
 	end
-	m.hillGoal = hill
 	if m.pathFailed then
-		return hill -- the last try was for a spot that can't be reached; the middle always can
+		m.pathFailed = false
+		if r == 0 then
+			return nil -- there is no way to someone in mid jump: do something else for a moment
+		end
+		m.objective = at
+		return at -- the last try was for a spot that can't be reached; the middle of a hill always can
 	end
-	local r = T.Hill.radius * 0.6
-	return hill + Vector3.new(rand(-r, r), 0, rand(-r, r))
+	m.objective = at
+	return at + Vector3.new(rand(-r, r), 0, rand(-r, r))
 end
+
+local CHASE = 4 * S -- how far the objective may move before a bot thinks again about the way there
 
 local function computePath(m, from: Vector3, to: Vector3)
 	if m.pathBusy then
@@ -414,21 +430,29 @@ end
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
-	if m.hillGoal and m.hillGoal ~= ctx.hill() then
-		m.hillGoal, m.goal, m.path, m.holdUntil = nil, nil, nil, 0 -- the hill moved: go after it
+	if m.objective and not m.pathBusy then
+		local at, r = ctx.goal(u)
+		local moved = if at then (at - m.objective).Magnitude else math.huge
+		if moved > CHASE then
+			-- someone walking off with the core: stay after them; a hill that hopped: think again
+			local follow = moved < T.Hill.minHop
+			m.objective = if follow then at else nil
+			m.goal = if follow then at + Vector3.new(rand(-r, r), 0, rand(-r, r)) else nil
+			m.path, m.holdUntil = nil, 0
+		end
 	end
 	if now < m.holdUntil then
-		-- holding the hill: stand and look around for a moment
+		-- holding the hill, or by the teammate with the core: stand and look around for a moment
 		moveToward(hum, root, Vector3.zero)
 		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
 		return
 	end
 	if not m.goal and now >= m.pathWait then
-		-- the hill first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
+		-- the hill or the core first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
 		-- wander to a hot spot
-		m.hillGoal = nil
+		m.objective = nil
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
-		m.goal = pickHill(m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
+		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
 		m.path = nil
 	end
 	if m.goal and not m.path and not m.pathBusy then
@@ -447,7 +471,7 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		dir = off
 		if not m.path[m.wp] then
 			m.goal, m.path = nil, nil -- arrived
-			if m.hillGoal and ctx.inHill(u) then
+			if m.objective and ctx.atGoal(u) then
 				m.holdUntil, m.holdYaw = now + rand(1, 3), rand(-math.pi, math.pi)
 			end
 		end
@@ -508,7 +532,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	local tst = ctx.state[t]
 	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
 	local feet = Hitbox.rootHeight(t.Character) -- positions are the root part's, and its height varies between avatars
-	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.HEAD else Hitbox.CHEST) - feet, 0)
+	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.headHeight() else Hitbox.CHEST) - feet, 0)
 	local off = aim - eye
 	local hd = Vector2.new(off.X, off.Z).Magnitude
 	local dist = off.Magnitude
@@ -549,10 +573,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
 		m.planDir = -m.planDir -- ran into a wall
 	end
-	-- Hill Hop: keep fighting, but work your way onto the hill while you do (if it is on this level)
-	local hill = ctx.hill()
-	if hill and P.aggression > 0.2 and not ctx.inHill(u) then
-		local way = hill - root.Position
+	-- keep fighting, but work your way onto the hill, or a core nobody has, while you do (if it is on this level)
+	local claim = ctx.claim(u)
+	if claim and P.aggression > 0.2 then
+		local way = claim - root.Position
 		local flat = Vector3.new(way.X, 0, way.Z)
 		if flat.Magnitude < 22 * S and flat.Magnitude > 0.1 and math.abs(way.Y + Hitbox.rootHeight(u.Character)) < 1.5 * S then
 			move = move * 0.4 + flat.Unit
@@ -584,7 +608,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	if not easy then
 		throwGrenade(u, m, eye, dist)
 	end
-	if dist < T.meleeRange + 0.5 * S and def.kind ~= "blade" then
+	if dist < Party.melee().hitRange + 0.5 * S and def.kind ~= "blade" then
 		ctx.melee(u)
 	end
 end

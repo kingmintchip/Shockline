@@ -5,12 +5,14 @@
 --   wall    a step that crossed the map's collision
 -- Someone who fails goes back to where they last stood, and can't hit anyone or pick anything up for a moment.
 -- The game tells it about honest fast moves: Guard.push (blasts and melee shoves) and Guard.lunge. Jump pads and speed
--- lanes it finds on the map. Anything new that moves players fast must tell it too.
+-- lanes it finds on the map. Anything new that moves players fast must tell it too. Low Orbit's lighter gravity and Big
+-- Hands' longer lunge come from shared/Party.luau, as they do on the players' own machines.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local Pads = require(Shared.Pads)
 local Flight = require(Shared.Projectiles)
 local Config = require(script.Parent.Config)
@@ -118,7 +120,7 @@ local function place(t: Track, pos: Vector3, now: number, sentBack: boolean)
 	t.settle, t.sentBack = now + F.settle, sentBack
 	t.over, t.spare, t.spareUntil, t.still = 0, 0, 0, 0
 	t.push, t.pushAt, t.laneUntil, t.frost = Vector3.zero, -math.huge, 0, 0
-	t.top, t.rise = pos.Y, T.padUp
+	t.top, t.rise = pos.Y, T.padUp * Party.padScale()
 end
 
 local function fail(p: Player, t: Track, root: BasePart, now: number, kind: string, detail: string)
@@ -136,6 +138,7 @@ end
 local function check(p: Player, t: Track, root: BasePart, now: number, dt: number)
 	local pos = root.CFrame.Position
 	local walk = T.walkSpeed * F.speedSlack
+	local airtime = 1 / Party.weight() -- how much longer everyone stays in the air
 	if now < t.settle then
 		t.pos = pos -- their machine may not have heard yet that they were moved
 		return
@@ -195,14 +198,15 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	local height = Hitbox.rootHeight(t.char)
 	local feet = pos - Vector3.new(0, height, 0)
 	local stands = grounded(p, pos, height)
-	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax or (stands and now - t.pushAt > F.pushMin)) then
+	local gravity = Party.gravity()
+	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax * airtime or (stands and now - t.pushAt > F.pushMin)) then
 		t.push = Vector3.zero
 	end
 	if stands then
-		t.top, t.rise = pos.Y, T.jumpVel + t.push.Y
+		t.top, t.rise = pos.Y, Party.jumpVel() + t.push.Y
 	else
 		t.top += t.rise * dt
-		t.rise -= T.gravity * dt
+		t.rise -= gravity * dt
 	end
 	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
 	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)
@@ -211,14 +215,14 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.top, t.rise = math.max(t.top, pos.Y), math.max(t.rise, pad)
 	end
 	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
-	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * T.gravity) else 0)
+	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * gravity) else 0)
 	if not (pos.Y <= peak + F.heightRoom) then
 		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
 		return
 	end
 
 	if onLane(feet) then
-		t.laneUntil = now + 1
+		t.laneUntil = now + airtime
 	end
 	if stands and t.over < 1 then
 		t.safe = pos
@@ -267,7 +271,7 @@ function Guard.push(p: Player, velocity: Vector3)
 	t.rise = math.max(0, t.rise) + math.max(0, velocity.Y)
 end
 
--- This player's screen may be flying them at `target`. `rule` is T.Weapons.blade or T.meleeLunge. Call it before checking
+-- This player's screen may be flying them at `target`. `rule` is T.Weapons.blade or Party.melee(). Call it before checking
 -- whether the strike counts: their screen has started the lunge either way.
 function Guard.lunge(p: Player, target: any, rule: any)
 	local t = tracks[p]

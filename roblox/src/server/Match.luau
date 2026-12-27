@@ -98,7 +98,7 @@ function Match.addKill(killer)
 	end
 end
 
--- Gives a team `seconds` for holding the hill, and ends the match if that wins it.
+-- Gives a team `seconds` for holding the hill or the core, and ends the match if that wins it.
 function Match.addHillTime(team: number, seconds: number)
 	if Match.over then
 		return

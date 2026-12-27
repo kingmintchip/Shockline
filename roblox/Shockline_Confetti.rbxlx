@@ -24,7 +24,7 @@ local Hitbox = require(script.Parent.Characters.Hitbox)
 
 local CHEST = 1.08 * T.S -- height of the point it aims at, above the feet
 
--- foes: characters that may be hit. params: the map. rule: T.meleeLunge for a melee strike; the Cleaver's if left out.
+-- foes: characters that may be hit. params: the map. rule: Party.melee() for a melee strike; the Cleaver's if left out.
 return function(eye: Vector3, aim: Vector3, foes: { Model }, params: RaycastParams, rule: any?): (Model?, number)
 	local def = rule or T.Weapons.blade
 	local best: Model?, bestD = nil, def.lungeRange
@@ -535,6 +535,58 @@ return {
         </Item>
         <Item class="ModuleScript" referent="7">
           <Properties>
+            <string name="Name">BigParts</string>
+            <string name="Source"><![CDATA[-- Big heads and big hands (Funhouse): grows the helmet and the gloves from the neck and the wrists. Works on the armor over
+-- an avatar and on the Mk2 robot. Only looks: the hitbox grows by itself (Hitbox.attach).
+local BigParts = {}
+
+-- The joint a piece grows from, on the body part that wears it.
+local function pivotOn(body: BasePart): Vector3
+	local head = body.Name == "Head"
+	local joint = body:FindFirstChild(if head then "NeckRigAttachment" else string.gsub(body.Name, "Hand", "WristRigAttachment"))
+	if joint and joint:IsA("Attachment") then
+		return joint.CFrame.Position
+	end
+	return Vector3.new(0, if head then -body.Size.Y / 2 else body.Size.Y / 2, 0)
+end
+
+local function grow(piece: BasePart, weld: any, by: number)
+	local body = weld.Part0 :: BasePart
+	local at: CFrame = if weld:IsA("Weld") then weld.C0 else body.CFrame:ToObjectSpace(piece.CFrame)
+	local pivot = pivotOn(body)
+	at = at.Rotation + pivot + (at.Position - pivot) * by
+	weld:Destroy()
+	piece.Size *= by
+	piece.CFrame = body.CFrame * at
+	local w = Instance.new("Weld")
+	w.Part0, w.Part1 = body, piece
+	w.C0 = at
+	w.Parent = piece
+end
+
+-- Once for each new character, after it is dressed.
+function BigParts.scale(char: Model, head: number, hands: number)
+	for _, name in { "Armor", "Skin" } do
+		local folder = char:FindFirstChild(name)
+		for _, d in if folder and (head ~= 1 or hands ~= 1) then folder:GetChildren() else {} do
+			local weld = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
+			local on = weld and (weld :: any).Part0
+			if on then
+				local by = if on.Name == "Head" then head elseif on.Name == "LeftHand" or on.Name == "RightHand" then hands else 1
+				if by ~= 1 then
+					grow(d :: BasePart, weld, by)
+				end
+			end
+		end
+	end
+end
+
+return BigParts
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="8">
+          <Properties>
             <string name="Name">GunPose</string>
             <string name="Source"><![CDATA[-- Poses an R15 character holding a gun: aiming, reloading and striking. Works on any body shape, because the arms are
 -- solved from the rig's own joints instead of played from an animation.
@@ -761,7 +813,7 @@ return GunPose
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="8">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">Hitbox</string>
             <string name="Source"><![CDATA[-- The same hitbox for every player and bot, whatever their avatar looks like. Sizes come from rayEntity in src/game.js:
@@ -772,6 +824,7 @@ return GunPose
 -- must use Hitbox.shotParams, which only sees the map and these boxes.
 local CollectionService = game:GetService("CollectionService")
 
+local Party = require(script.Parent.Parent.Party)
 local T = require(script.Parent.Parent.Tuning)
 local S = T.S
 
@@ -779,7 +832,7 @@ local Hitbox = {}
 
 local TAG = "ShocklineHitbox"
 Hitbox.TAG = TAG
-Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet
+Hitbox.HEAD = 1.6 * S -- height of the middle of the head above the feet, and so of the eyes, however big the head is
 Hitbox.CHEST = 1.15 * S -- a good height to aim at the body
 
 local BOXES = {
@@ -795,6 +848,12 @@ function Hitbox.rootHeight(char: Model): number
 	return hum.HipHeight + root.Size.Y / 2
 end
 
+-- Where to aim at the head: higher when Funhouse has made it bigger.
+function Hitbox.headHeight(): number
+	local _, _, rise = Party.head()
+	return Hitbox.HEAD + rise
+end
+
 function Hitbox.attach(char: Model)
 	local old = char:FindFirstChild("Hitbox")
 	if old then
@@ -805,18 +864,20 @@ function Hitbox.attach(char: Model)
 	local feet = -Hitbox.rootHeight(char)
 	local folder = Instance.new("Folder")
 	folder.Name = "Hitbox"
+	local _, bigger = Party.head()
 	for _, b in BOXES do
+		local head = b.name == "Head"
 		local p = Instance.new("Part")
 		p.Name = b.name
 		p.Shape = b.shape
-		p.Size = b.size * S
+		p.Size = b.size * S * (if head then bigger else 1)
 		p.Transparency = 1
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = true
 		p.CastShadow = false
 		p.Massless = true
-		local at = CFrame.new(0, feet + b.y * S, 0)
+		local at = CFrame.new(0, feet + (if head then Hitbox.headHeight() else b.y * S), 0)
 		p.CFrame = root.CFrame * at
 		p.Parent = folder
 		local w = Instance.new("Weld")
@@ -870,7 +931,7 @@ return Hitbox
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">SpacemanRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_spaceman.py from art/export/godot/spaceman_mk2.glb. Do not edit by hand.
@@ -936,7 +997,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">Lanes</string>
           <string name="Source"><![CDATA[-- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them.
@@ -1040,7 +1101,7 @@ return Lanes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">MapBuilder</string>
           <string name="Source"><![CDATA[-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
@@ -1055,6 +1116,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
+local Party = require(script.Parent.Party)
 local S = T.S
 
 local MapBuilder = {}
@@ -1255,7 +1317,7 @@ function MapBuilder.applyLighting(map)
 	-- The defaults here are Confetti's; a map changes them with its `lighting` table (LIGHTING in export_map.py).
 	-- Tuned by eye in Studio against the browser build: Roblox's defaults wash Confetti's whites out.
 	local look = map.look or {}
-	workspace.Gravity = T.gravity
+	workspace.Gravity = Party.gravity()
 	Lighting.ClockTime = 13
 	Lighting.Brightness = 2
 	Lighting.ExposureCompensation = -0.4
@@ -1414,11 +1476,11 @@ return MapBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="12">
+      <Item class="Folder" referent="13">
         <Properties>
           <string name="Name">Maps</string>
         </Properties>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Confetti</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (confetti). Do not edit by hand.
@@ -1640,7 +1702,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Gunmetal</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (gunmetal). Do not edit by hand.
@@ -1881,7 +1943,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">StarliteMotorCourt</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (starlite). Do not edit by hand.
@@ -2102,11 +2164,12 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Pads</string>
           <string name="Source"><![CDATA[-- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
 -- ride again. The same code flies players (on their own machine) and bots (on the server).
+local Party = require(script.Parent.Party)
 local T = require(script.Parent.Tuning)
 local S = T.S
 
@@ -2128,7 +2191,10 @@ end
 
 -- How fast a pad throws you up. One with a Rise throws 1.2 m higher than the platform it serves.
 function Pads.speed(pad: Pad): number
-	return if pad.rise then math.sqrt(2 * T.gravity * (pad.rise + 1.2 * S)) elseif pad.lift then T.padUp * 12.2 / 11.2 else T.padUp
+	if pad.rise then
+		return math.sqrt(2 * Party.gravity() * (pad.rise + 1.2 * S))
+	end
+	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
@@ -2158,7 +2224,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
 				over = if here.push and (here.rise or hold) then here.pos else nil
-				drift = if here.push then here.push * T.padDrift else nil
+				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
 			elseif not here then
 				over, drift, clearY = nil, nil, nil
@@ -2238,7 +2304,93 @@ return Pads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
+        <Properties>
+          <string name="Name">Party</string>
+          <string name="Source"><![CDATA[-- The party rules that are on (T.Party in Tuning.luau): Grab Bag, Low Orbit, and Funhouse's Big Head, Big Hands, Bobblehead
+-- and Confetti Kills. They stack on any mode. The server says which in the Rules attribute on workspace, as "grabbag+orbit"
+-- (server Modes.luau), and this reads it for both sides, so everyone plays by the same numbers.
+local T = require(script.Parent.Tuning)
+local P = T.Party
+local S = T.S
+
+local Party = {}
+
+local HEAD_RADIUS = 0.21 * S -- the helmet sits on the neck, so a bigger one is also higher
+
+local read: string? = nil
+local on: { [string]: boolean } = {}
+local melee = T.meleeLunge
+
+function Party.has(rule: string): boolean
+	local now = workspace:GetAttribute("Rules")
+	if now ~= read then
+		read = now
+		on = {}
+		for id in string.gmatch(now or "", "%a+") do
+			on[id] = true
+		end
+		melee = T.meleeLunge
+		if on.bighands then
+			local big = P.bighands
+			melee = table.clone(T.meleeLunge)
+			melee.lungeRange *= big.lunge
+			melee.hitRange *= big.reach
+			melee.stopAt *= big.reach
+		end
+	end
+	return on[rule] == true
+end
+
+-- ---------------------------------------------------------------- Low Orbit
+-- Everything that falls is multiplied by this.
+function Party.weight(): number
+	return if Party.has("orbit") then P.orbit.gravity else 1
+end
+
+function Party.gravity(): number
+	return T.gravity * Party.weight()
+end
+
+function Party.jumpVel(): number
+	return T.jumpVel * (if Party.has("orbit") then P.orbit.jump else 1)
+end
+
+-- Jump pads throw slower by this much, so they land you in the same places.
+function Party.padScale(): number
+	return math.sqrt(Party.weight())
+end
+
+-- ---------------------------------------------------------------- Funhouse
+-- A strike's reach and lunge: T.meleeLunge, or Big Hands' longer one.
+function Party.melee()
+	Party.has("bighands") -- so `melee` is up to date
+	return melee
+end
+
+-- How much harder a strike shoves.
+function Party.shove(): number
+	return if Party.has("bighands") then P.bighands.push else 1
+end
+
+-- How much bigger heads are drawn, how much bigger they are to shoot, and how much higher their middle is, in studs.
+function Party.head(): (number, number, number)
+	local rule = if Party.has("bighead") then P.bighead elseif Party.has("bobble") then P.bobble else nil
+	if not rule then
+		return 1, 1, 0
+	end
+	return rule.scale, rule.hit, (rule.scale - 1) * HEAD_RADIUS
+end
+
+function Party.handScale(): number
+	return if Party.has("bighands") then P.bighands.scale else 1
+end
+
+return Party
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">PickupPads</string>
           <string name="Source"><![CDATA[-- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
@@ -2348,12 +2500,13 @@ return PickupPads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
 -- decides what it hits; every client flies its own copy of the same path to draw it, so nothing is sent while it is in
 -- the air. Both take the same fixed steps, so both see the same bounces.
+local Party = require(script.Parent.Party)
 local T = require(script.Parent.Tuning)
 
 local Projectiles = {}
@@ -2412,7 +2565,7 @@ local function step(f: Flight, d, params: RaycastParams): boolean
 	if f.age >= d.life then
 		return true
 	end
-	f.vel -= Vector3.new(0, d.gravity * STEP, 0)
+	f.vel -= Vector3.new(0, d.gravity * Party.weight() * STEP, 0)
 	local left = STEP
 	for _ = 1, 3 do -- a corner can take more than one bounce in a step
 		local move = f.vel * left
@@ -2466,7 +2619,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Spaceman</string>
           <string name="Source"><![CDATA[-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
@@ -2659,7 +2812,7 @@ return Spaceman
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Tuning</string>
           <string name="Source"><![CDATA[-- Shockline tuning for the Roblox test, copied from src/config.js in the browser game.
@@ -2807,6 +2960,14 @@ T.Weapons = {
 		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
 		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
 	},
+
+	-- Not a gun: the core in the Live Wire mode, held in place of both guns. Fire or melee swings it, with a melee strike's
+	-- reach and lunge.
+	core = {
+		id = "core", name = "Live Wire", mode = "auto", burst = 1, burstGap = 0, kind = "core",
+		cooldown = 0.75, damage = 120, spread = 0, mag = 1, reserve = 0, reload = 0, zoom = 0, range = 4.2 * S,
+		tracer = Color3.fromRGB(255, 240, 74), kick = 0, priority = 9, botRange = { 0, 2.5 * S },
+	},
 }
 T.Loadout = { "carbine", "pistol" }
 
@@ -2919,11 +3080,66 @@ T.Teams = {
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
 }
 
--- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills" or "hill".
+-- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills", "hill" or "wire".
+-- party: only in the vote while party modes are on (T.Playlist).
 T.Modes = {
 	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
 	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
 	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+	wire = { name = "Live Wire", team = true, slots = 8, points = "wire", limit = 100, goal = "Hold the Live Wire for 100 seconds", party = true },
+}
+
+-- Party rules, laid over any mode by adding their ids to its own with a +: "slayer+grabbag+orbit" (shared/Party.luau).
+-- As in the browser game (GRAB_BAG, LOW_ORBIT and FUNHOUSE in config.js). `front`: goes before the mode's name.
+T.Party = {
+	order = { "grabbag", "orbit", "bighead", "bighands", "bobble", "confetti" },
+	grabbag = {
+		name = "Grab Bag", front = true,
+		-- two different guns each life, drawn by these weights, with their reserve times `reserve` (or `reserves`, for some)
+		weights = {
+			carbine = 1, pistol = 0.8, arc = 1, marksman = 1, scatter = 0.7, rail = 0.45, orb = 0.45, blade = 0.45, rocket = 0.45, saucer = 0.9,
+			chill = 0.9,
+		},
+		reserve = 1.5, reserves = { orb = 2, blade = 1 },
+		frags = { 1, 3 },
+	},
+	orbit = { name = "Low Orbit", front = true, gravity = 0.45, jump = 0.85 },
+	bighead = { name = "Big Head", scale = 3, hit = 2.6 }, -- hit: how much bigger the part you can shoot is
+	bighands = { name = "Big Hands", scale = 2.6, reach = 1.5, lunge = 1.3, push = 1.8 },
+	bobble = {
+		name = "Bobblehead", scale = 1.35, hit = 1.35,
+		spring = 140, damp = 7, drive = 0.02, -- drive: how far the head leans for each m/s^2
+		pop = 8.5 * S, -- how fast a head pops off
+	},
+	confetti = {
+		name = "Confetti Kills", speed = 6.5 * S, maxAir = 12,
+		pieces = 70, most = 2100, -- the browser game has 220 a death and 30,000 in all, but here every scrap is a Part
+		colors = {
+			Color3.fromHex("ff3d8b"), Color3.fromHex("3ff6ff"), Color3.fromHex("ffe14a"), Color3.fromHex("7dff6a"), Color3.fromHex("ff8a2a"),
+			Color3.fromHex("b47bff"), Color3.fromHex("ffffff"),
+		},
+	},
+}
+
+-- When party modes are in the vote, and which. These are only the defaults: the published game reads PartyWhen, PartyCards
+-- and PartyPlaylist from its Configs page on Creator Hub, which needs no new build (server Playlist.luau).
+T.Playlist = {
+	when = "weekend", -- or "always", or "off"
+	from = { 6, 17 }, -- a weekend, in UTC: Friday 17:00 (days count from Sunday, 1)
+	to = { 2, 8 }, -- to Monday 08:00
+	cards = 1, -- how many of the three choices are party modes
+	modes = {
+		"slayer+grabbag", "slayer+orbit", "wire", "slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
+		"slayer+grabbag+orbit",
+	},
+}
+
+-- Live Wire (config.js MODES.wire): a core lies on the map. Pick it up and your team scores a point a second, but you can't
+-- shoot while you hold it, only swing it.
+T.Wire = {
+	reach = 1.4 * S,
+	returnAfter = 15, -- seconds a dropped one lies there before it goes back
+	color = Color3.fromRGB(255, 240, 74), -- while nobody has it
 }
 
 -- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
@@ -2945,11 +3161,11 @@ return T
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="21">
+      <Item class="Folder" referent="23">
         <Properties>
           <string name="Name">Weapons</string>
         </Properties>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">GunRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
@@ -3348,7 +3564,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">Guns</string>
             <string name="Source"><![CDATA[-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
@@ -3578,7 +3794,7 @@ return Guns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="24">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">Spin</string>
             <string name="Source"><![CDATA[-- Guns that fire faster the longer you hold the trigger (the Arc Repeater). Spin runs from 0 to 1. Your client and the
@@ -3602,7 +3818,7 @@ return Spin
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">Spread</string>
             <string name="Source"><![CDATA[-- Random spread, for players (client) and bots (server).
@@ -3622,15 +3838,15 @@ return Spread
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="26">
+  <Item class="ServerScriptService" referent="28">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="27">
+    <Item class="Folder" referent="29">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -3638,7 +3854,8 @@ return Spread
 --   * a first reaction delay, and a re-reaction when the target reverses, starts, stops or jumps
 --   * a springy aim "hand" that overshoots and settles, plus a slow tremor, so opening shots often miss
 --   * strafe runs, standing shots and pushes; tap-firing at range
---   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight
+--   * in Hill Hop, most of them head for the hill, hold it, and edge onto it while they fight; in Live Wire they go for the
+--     core, chase the enemy who has it, or stay by the teammate who does
 --   * roaming between the places people fight over (pickups) with Roblox pathfinding when nobody is in view
 --   * someone in their first minutes gets a slower, shakier fight, and no grenades (server Newcomers.luau)
 -- Tuning (DIFFICULTY, BOT_PROFILES) is copied from src/config.js; distances there are metres, here studs.
@@ -3649,6 +3866,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
+local Party = require(Shared.Party)
 local S = T.S
 
 local Bots = {}
@@ -3735,7 +3953,7 @@ local function resetBrain(u)
 	m.lastSeen, m.lastSeenAt = nil, -99
 	m.stuckT, m.lastMovePos = 0, nil
 	m.aimHead = false
-	m.hillGoal, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
+	m.objective, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
 end
 
 function Bots.spawned(u)
@@ -3921,6 +4139,11 @@ local function shoot(u, m, eye: Vector3, dist: number, targetFeet: Vector3)
 			ctx.slash(u, eye, aim)
 		end
 		return
+	elseif def.kind == "core" then
+		if dist <= Party.melee().lungeRange then
+			ctx.melee(u)
+		end
+		return
 	elseif def.projectile == "comet" then
 		if dist < 4 * S then
 			return -- nobody fires a Comet at their own feet
@@ -3941,6 +4164,9 @@ local function chooseGun(u, m, dist: number)
 	local now = os.clock()
 	local st = ctx.state[u]
 	local def, w = ctx.held(u)
+	if def.kind == "core" then
+		return
+	end
 	local slot = 3 - st.slot
 	local other = T.Weapons[st.carry[slot]]
 	local spare = st.weapons[st.carry[slot]]
@@ -4012,19 +4238,25 @@ local function pickGoal(u): Vector3
 	return spots[rng:NextInteger(1, #spots)]
 end
 
--- Somewhere inside the hill, or nil for a bot that would rather roam this time.
-local function pickHill(m): Vector3?
-	local hill = ctx.hill()
-	if not hill or rng:NextNumber() > 0.6 + m.persona.aggression * 0.3 then
+-- Somewhere inside the hill, or at the core or whoever has it, or nil for a bot that would rather roam this time.
+local function pickObjective(u, m): Vector3?
+	local at, r = ctx.goal(u)
+	if not at or rng:NextNumber() > 0.6 + m.persona.aggression * 0.3 then
 		return nil
 	end
-	m.hillGoal = hill
 	if m.pathFailed then
-		return hill -- the last try was for a spot that can't be reached; the middle always can
+		m.pathFailed = false
+		if r == 0 then
+			return nil -- there is no way to someone in mid jump: do something else for a moment
+		end
+		m.objective = at
+		return at -- the last try was for a spot that can't be reached; the middle of a hill always can
 	end
-	local r = T.Hill.radius * 0.6
-	return hill + Vector3.new(rand(-r, r), 0, rand(-r, r))
+	m.objective = at
+	return at + Vector3.new(rand(-r, r), 0, rand(-r, r))
 end
+
+local CHASE = 4 * S -- how far the objective may move before a bot thinks again about the way there
 
 local function computePath(m, from: Vector3, to: Vector3)
 	if m.pathBusy then
@@ -4049,21 +4281,29 @@ end
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
-	if m.hillGoal and m.hillGoal ~= ctx.hill() then
-		m.hillGoal, m.goal, m.path, m.holdUntil = nil, nil, nil, 0 -- the hill moved: go after it
+	if m.objective and not m.pathBusy then
+		local at, r = ctx.goal(u)
+		local moved = if at then (at - m.objective).Magnitude else math.huge
+		if moved > CHASE then
+			-- someone walking off with the core: stay after them; a hill that hopped: think again
+			local follow = moved < T.Hill.minHop
+			m.objective = if follow then at else nil
+			m.goal = if follow then at + Vector3.new(rand(-r, r), 0, rand(-r, r)) else nil
+			m.path, m.holdUntil = nil, 0
+		end
 	end
 	if now < m.holdUntil then
-		-- holding the hill: stand and look around for a moment
+		-- holding the hill, or by the teammate with the core: stand and look around for a moment
 		moveToward(hum, root, Vector3.zero)
 		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
 		return
 	end
 	if not m.goal and now >= m.pathWait then
-		-- the hill first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
+		-- the hill or the core first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
 		-- wander to a hot spot
-		m.hillGoal = nil
+		m.objective = nil
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
-		m.goal = pickHill(m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
+		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
 		m.path = nil
 	end
 	if m.goal and not m.path and not m.pathBusy then
@@ -4082,7 +4322,7 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		dir = off
 		if not m.path[m.wp] then
 			m.goal, m.path = nil, nil -- arrived
-			if m.hillGoal and ctx.inHill(u) then
+			if m.objective and ctx.atGoal(u) then
 				m.holdUntil, m.holdYaw = now + rand(1, 3), rand(-math.pi, math.pi)
 			end
 		end
@@ -4143,7 +4383,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	local tst = ctx.state[t]
 	-- aim at the chest, or the head once the shield is down (for the bots that go for it)
 	local feet = Hitbox.rootHeight(t.Character) -- positions are the root part's, and its height varies between avatars
-	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.HEAD else Hitbox.CHEST) - feet, 0)
+	aim += Vector3.new(0, (if m.aimHead and tst and tst.shield <= 0 then Hitbox.headHeight() else Hitbox.CHEST) - feet, 0)
 	local off = aim - eye
 	local hd = Vector2.new(off.X, off.Z).Magnitude
 	local dist = off.Magnitude
@@ -4184,10 +4424,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	if m.plan == "strafe" and root.AssemblyLinearVelocity.Magnitude < 0.5 * S and now - m.planStart > 0.25 then
 		m.planDir = -m.planDir -- ran into a wall
 	end
-	-- Hill Hop: keep fighting, but work your way onto the hill while you do (if it is on this level)
-	local hill = ctx.hill()
-	if hill and P.aggression > 0.2 and not ctx.inHill(u) then
-		local way = hill - root.Position
+	-- keep fighting, but work your way onto the hill, or a core nobody has, while you do (if it is on this level)
+	local claim = ctx.claim(u)
+	if claim and P.aggression > 0.2 then
+		local way = claim - root.Position
 		local flat = Vector3.new(way.X, 0, way.Z)
 		if flat.Magnitude < 22 * S and flat.Magnitude > 0.1 and math.abs(way.Y + Hitbox.rootHeight(u.Character)) < 1.5 * S then
 			move = move * 0.4 + flat.Unit
@@ -4219,7 +4459,7 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 	if not easy then
 		throwGrenade(u, m, eye, dist)
 	end
-	if dist < T.meleeRange + 0.5 * S and def.kind ~= "blade" then
+	if dist < Party.melee().hitRange + 0.5 * S and def.kind ~= "blade" then
 		ctx.melee(u)
 	end
 end
@@ -4293,7 +4533,7 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Career</string>
           <string name="Source"><![CDATA[-- What a match adds to a player's saved stats: matches, wins, kills and deaths.
@@ -4349,7 +4589,7 @@ return Career
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Cleaver</string>
           <string name="Source"><![CDATA[-- The Ion Cleaver: a slash cocks the blade, then cuts. In reach, the cut lands then; at someone further off that you
@@ -4495,7 +4735,7 @@ return Cleaver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -4504,6 +4744,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
 local Newcomers = require(script.Parent.Newcomers)
@@ -4522,7 +4763,8 @@ local function sendDeath(victim, killer, how: string, from: Vector3?)
 	local D = T.Deaths
 	local kc = killer and killer ~= victim and killer.Character
 	local weapon = string.gsub(how, " %(headshot%)$", "")
-	local special = if math.random() < (D.melt[weapon] or 0) then "melt"
+	local special = if Party.has("confetti") then "confetti" -- in place of all the others
+		elseif math.random() < (D.melt[weapon] or 0) then "melt"
 		elseif math.random() < (D.explode[weapon] or 0) then "explode"
 		else nil
 	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special)
@@ -4663,11 +4905,13 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
---   Mode: the first match's mode: slayer (Team Slayer, the default), hill (Hill Hop) or ffa (free-for-all)
+--   Mode: the first match's mode: slayer (Team Slayer, the default), hill (Hill Hop), ffa (free-for-all) or wire (Live
+--     Wire). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
+--   Party: always, weekend or off: when party modes are in the vote (default: what Playlist.luau says)
 --   Map: the first match's map, by its name in shared/Maps (default confetti)
 --   Vote: false to play that map and mode every time, instead of letting players vote between matches
 --   Slots: how many fighters a match is filled up to (default: the mode's own, 8 for teams and 6 for free-for-all).
@@ -4686,6 +4930,7 @@ local main = script.Parent:WaitForChild("Main")
 return {
 	mode = string.lower(main:GetAttribute("Mode") or "slayer"),
 	map = string.lower(main:GetAttribute("Map") or "confetti"),
+	party = main:GetAttribute("Party") :: string?,
 	vote = main:GetAttribute("Vote") ~= false,
 	testPrivate = main:GetAttribute("Private") == true and RunService:IsStudio(),
 	slots = main:GetAttribute("Slots"),
@@ -4699,7 +4944,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -4815,7 +5060,7 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
@@ -4825,12 +5070,14 @@ return Friends
 --   wall    a step that crossed the map's collision
 -- Someone who fails goes back to where they last stood, and can't hit anyone or pick anything up for a moment.
 -- The game tells it about honest fast moves: Guard.push (blasts and melee shoves) and Guard.lunge. Jump pads and speed
--- lanes it finds on the map. Anything new that moves players fast must tell it too.
+-- lanes it finds on the map. Anything new that moves players fast must tell it too. Low Orbit's lighter gravity and Big
+-- Hands' longer lunge come from shared/Party.luau, as they do on the players' own machines.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local Pads = require(Shared.Pads)
 local Flight = require(Shared.Projectiles)
 local Config = require(script.Parent.Config)
@@ -4938,7 +5185,7 @@ local function place(t: Track, pos: Vector3, now: number, sentBack: boolean)
 	t.settle, t.sentBack = now + F.settle, sentBack
 	t.over, t.spare, t.spareUntil, t.still = 0, 0, 0, 0
 	t.push, t.pushAt, t.laneUntil, t.frost = Vector3.zero, -math.huge, 0, 0
-	t.top, t.rise = pos.Y, T.padUp
+	t.top, t.rise = pos.Y, T.padUp * Party.padScale()
 end
 
 local function fail(p: Player, t: Track, root: BasePart, now: number, kind: string, detail: string)
@@ -4956,6 +5203,7 @@ end
 local function check(p: Player, t: Track, root: BasePart, now: number, dt: number)
 	local pos = root.CFrame.Position
 	local walk = T.walkSpeed * F.speedSlack
+	local airtime = 1 / Party.weight() -- how much longer everyone stays in the air
 	if now < t.settle then
 		t.pos = pos -- their machine may not have heard yet that they were moved
 		return
@@ -5015,14 +5263,15 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	local height = Hitbox.rootHeight(t.char)
 	local feet = pos - Vector3.new(0, height, 0)
 	local stands = grounded(p, pos, height)
-	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax or (stands and now - t.pushAt > F.pushMin)) then
+	local gravity = Party.gravity()
+	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax * airtime or (stands and now - t.pushAt > F.pushMin)) then
 		t.push = Vector3.zero
 	end
 	if stands then
-		t.top, t.rise = pos.Y, T.jumpVel + t.push.Y
+		t.top, t.rise = pos.Y, Party.jumpVel() + t.push.Y
 	else
 		t.top += t.rise * dt
-		t.rise -= T.gravity * dt
+		t.rise -= gravity * dt
 	end
 	local walked = if t.still > 0.1 then walk * math.min(t.still, F.stallTime) else 0
 	local pad = padRise(feet, t.pos - Vector3.new(0, height, 0), walked)
@@ -5031,14 +5280,14 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 		t.top, t.rise = math.max(t.top, pos.Y), math.max(t.rise, pad)
 	end
 	-- while it still rises, count the whole climb: a stalled connection can show them further along than this
-	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * T.gravity) else 0)
+	local peak = t.top + (if t.rise > 0 then t.rise * t.rise / (2 * gravity) else 0)
 	if not (pos.Y <= peak + F.heightRoom) then
 		fail(p, t, root, now, "height", `{math.floor((pos.Y - peak) / S * 10) / 10} m too high`)
 		return
 	end
 
 	if onLane(feet) then
-		t.laneUntil = now + 1
+		t.laneUntil = now + airtime
 	end
 	if stands and t.over < 1 then
 		t.safe = pos
@@ -5087,7 +5336,7 @@ function Guard.push(p: Player, velocity: Vector3)
 	t.rise = math.max(0, t.rise) + math.max(0, velocity.Y)
 end
 
--- This player's screen may be flying them at `target`. `rule` is T.Weapons.blade or T.meleeLunge. Call it before checking
+-- This player's screen may be flying them at `target`. `rule` is T.Weapons.blade or Party.melee(). Call it before checking
 -- whether the strike counts: their screen has started the lunge either way.
 function Guard.lunge(p: Player, target: any, rule: any)
 	local t = tracks[p]
@@ -5115,7 +5364,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
@@ -5294,7 +5543,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -5310,6 +5559,7 @@ local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Playlist = require(script.Parent.Playlist)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
@@ -5342,6 +5592,20 @@ function Host.name(): string
 	return if p then p.DisplayName else ""
 end
 
+-- The ids of every mode the owner can pick: the usual ones, then the party modes, on any day.
+local function modeIds(): { string }
+	local list = {}
+	for id, mode in T.Modes do
+		if not mode.party then
+			table.insert(list, id)
+		end
+	end
+	table.sort(list, function(a, b)
+		return Modes.title(a) < Modes.title(b)
+	end)
+	return table.move(Playlist.modes(), 1, 99, #list + 1, list)
+end
+
 local function show()
 	local p = owner()
 	if not p then
@@ -5352,12 +5616,9 @@ local function show()
 	for i, map in World.playable() do
 		maps[i] = { id = map.name, name = map.title }
 	end
-	for id, mode in T.Modes do
-		table.insert(modes, { id = id, name = mode.name })
+	for i, id in modeIds() do
+		modes[i] = { id = id, name = Modes.title(id) }
 	end
-	table.sort(modes, function(a, b)
-		return a.name < b.name
-	end)
 	local pick = Host.pick
 	workspace:SetAttribute("Private", HttpService:JSONEncode({
 		owner = p.UserId, name = p.DisplayName, maps = maps, modes = modes,
@@ -5388,7 +5649,7 @@ local function ask(p: Player, what: any, value: any)
 			end
 		end
 	elseif what == "mode" then
-		if type(value) == "string" and T.Modes[value] then
+		if type(value) == "string" and table.find(modeIds(), value) then
 			setPick({ map = old.map, mode = value })
 		end
 	elseif what == "vote" then
@@ -5403,6 +5664,7 @@ function Host.start()
 		return
 	end
 	Suspicion.listen(Remotes.Host, ask)
+	Playlist.onChange = show
 	Players.PlayerAdded:Connect(show)
 	Players.PlayerRemoving:Connect(function()
 		task.defer(function() -- once they are gone from the list
@@ -5420,7 +5682,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -5504,7 +5766,7 @@ local function showScores()
 	local top = Units.standings()
 	for i, row in rows do
 		local s = top[i]
-		local hill = if Modes.now.points == "hill" and s then `{s.hill} s on the hill   ` else ""
+		local hill = if Modes.isTimed() and s then `{s.hill} s {if Modes.now.points == "wire" then "with the core" else "on the hill"}   ` else ""
 		row.Text = if s then `{i}.  {s.unit.DisplayName}   {hill}{s.kills} / {s.deaths}` else ""
 	end
 end
@@ -5560,7 +5822,7 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="38">
+      <Item class="Script" referent="40">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5568,10 +5830,12 @@ return Lobby
 --   Config    match settings, from this script's attributes (Mode, Map, Slots, Bots, BotDifficulty...)
 --   Remotes   messages between server and clients
 --   World     the map
---   Modes     which mode is on: Team Slayer, Hill Hop or free-for-all
+--   Modes     which mode is on: Team Slayer, Hill Hop, free-for-all or Live Wire, and party rules on top
+--   Playlist  when party modes are in the vote, and which: weekends, or as the experience's configs say
 --   Units     everyone who fights (players and bots), and their teams
 --   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Hill      the moving zone in Hill Hop
+--   Wire      the core people carry in Live Wire
 --   Vote      picking the next map and mode in the lobby
 --   Host      the same, for the owner of a private server
 --   Friends   who came together, and joining friends in other servers
@@ -5590,8 +5854,10 @@ return Lobby
 --   Rewind    where everyone was in the last second, to check hits fairly
 --   Suspicion counts and logs what looks like cheating
 --   Bots      how bots think
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
 require(script.Parent.Remotes) -- first, so clients that are already waiting find them
 local World = require(script.Parent.World)
@@ -5612,9 +5878,11 @@ local Host = require(script.Parent.Host)
 local Lobby = require(script.Parent.Lobby)
 local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
+local Playlist = require(script.Parent.Playlist)
 local Profile = require(script.Parent.Profile)
 local Career = require(script.Parent.Career)
 local Vote = require(script.Parent.Vote)
+local Wire = require(script.Parent.Wire)
 
 Match.onLobby = function()
 	Lobby.open()
@@ -5625,6 +5893,7 @@ Match.onNewMatch = function()
 	Vote.clear()
 	Pickups.reset()
 	Hill.start()
+	Wire.start()
 	Roster.newMatch()
 	Spawns.all()
 end
@@ -5637,8 +5906,21 @@ Bots.init({
 	tier = Config.botTier,
 	isFoe = Units.isFoe,
 	isEasy = Newcomers.isEasy,
-	hill = Hill.spot,
-	inHill = Hill.contains,
+	-- where to be: on the hill, or at the core in Live Wire; and how far from there is still fine
+	goal = function(u): (Vector3?, number)
+		local hill = Hill.spot()
+		if hill then
+			return hill, T.Hill.radius * 0.6
+		end
+		return Wire.goal(u)
+	end,
+	atGoal = function(u): boolean
+		return Hill.contains(u) or Wire.escorting(u)
+	end,
+	-- somewhere worth stepping on to in the middle of a fight
+	claim = function(u): Vector3?
+		return if Hill.spot() and not Hill.contains(u) then Hill.spot() else Wire.loose()
+	end,
 	isPaused = function(): boolean
 		return Match.over
 	end,
@@ -5660,6 +5942,8 @@ Vote.start()
 Host.start()
 Friends.start()
 Hill.start()
+Wire.start()
+Playlist.start()
 
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
@@ -5671,6 +5955,7 @@ RunService.Heartbeat:Connect(function(dt)
 	Weapons.step(now)
 	Cleaver.step(now)
 	Hill.step(now, dt)
+	Wire.step(now, dt)
 	Match.step(now)
 end)
 
@@ -5679,7 +5964,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -5782,7 +6067,7 @@ function Match.addKill(killer)
 	end
 end
 
--- Gives a team `seconds` for holding the hill, and ends the match if that wins it.
+-- Gives a team `seconds` for holding the hill or the core, and ends the match if that wins it.
 function Match.addHillTime(team: number, seconds: number)
 	if Match.over then
 		return
@@ -5845,13 +6130,17 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Modes</string>
-          <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes). It changes only as a new match starts.
+          <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes), and which party rules are on top of it
+-- (Tuning.Party). It changes only as a new match starts.
+-- A mode goes by its id, and party rules are added with a +: "slayer", "hill+orbit", "slayer+grabbag+bighead+confetti".
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Party = require(Shared.Party)
 local Config = require(script.Parent.Config)
 
 local Modes = {}
@@ -5859,17 +6148,65 @@ local Modes = {}
 Modes.id = "slayer"
 Modes.now = T.Modes.slayer
 
--- Clients read the Mode, Goal and ScoreLimit attributes on workspace.
-function Modes.set(id: string)
-	if not T.Modes[id] then
-		warn(`[Shockline] No mode called "{id}" in Tuning.Modes. Playing Team Slayer.`)
-		id = "slayer"
+-- Takes an id apart: the mode, and the party rules in their usual order. nil if any part of it doesn't exist.
+local function parse(id: string): (string?, { string })
+	local words = string.split(string.gsub(string.lower(id), "%s", ""), "+")
+	local mode = table.remove(words, 1) :: string
+	local rules = {}
+	for _, rule in T.Party.order do
+		local at = table.find(words, rule)
+		if at then
+			table.remove(words, at)
+			table.insert(rules, rule)
+		end
 	end
-	Modes.id = id
-	Modes.now = T.Modes[id]
-	workspace:SetAttribute("Mode", Modes.now.name)
+	return if T.Modes[mode] and #words == 0 then mode else nil, rules
+end
+
+-- The same id however it was written, or nil if there is no such mode or rule.
+function Modes.clean(id: string): string?
+	local mode, rules = parse(id)
+	return if mode then table.concat({ mode, table.unpack(rules) }, "+") else nil
+end
+
+-- What to call it: "Grab Bag Low Orbit Team Slayer + Big Head".
+function Modes.title(id: string): string
+	local mode, rules = parse(id)
+	local name = T.Modes[mode :: string].name
+	for i = #rules, 1, -1 do
+		local rule = T.Party[rules[i]]
+		if rule.front then
+			name = `{rule.name} {name}`
+		end
+	end
+	for _, id2 in rules do
+		if not T.Party[id2].front then
+			name ..= ` + {T.Party[id2].name}`
+		end
+	end
+	return name
+end
+
+-- Clients read the Mode, Goal, ScoreLimit and Rules attributes on workspace.
+function Modes.set(id: string)
+	local clean = Modes.clean(id)
+	if not clean then
+		warn(`[Shockline] No mode called "{id}" in Tuning.Modes and Tuning.Party. Playing Team Slayer.`)
+		clean = "slayer"
+	end
+	local mode, rules = parse(clean :: string)
+	Modes.id = clean :: string
+	Modes.now = T.Modes[mode :: string]
+	workspace:SetAttribute("Mode", Modes.title(Modes.id))
 	workspace:SetAttribute("Goal", Modes.now.goal)
 	workspace:SetAttribute("ScoreLimit", Modes.now.limit)
+	workspace:SetAttribute("Rules", if #rules > 0 then table.concat(rules, "+") else nil)
+	workspace.Gravity = Party.gravity()
+end
+
+-- Does time spent on something score, instead of kills?
+function Modes.isTimed(): boolean
+	return Modes.now.points ~= "kills"
 end
 
 -- How many fighters a match is filled up to.
@@ -5883,7 +6220,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -5939,7 +6276,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -5952,6 +6289,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local PickupPads = require(Shared.PickupPads)
 local Projectiles = require(Shared.Projectiles)
 local Guard = require(script.Parent.Guard)
@@ -5975,6 +6313,7 @@ type Pickup = {
 	mag: number,
 	reserve: number,
 	expires: number?, -- only on dropped guns
+	off: boolean?, -- a gun on its pad, which stays away in Grab Bag
 }
 local all: { Pickup } = {}
 local byPart: { [Instance]: Pickup } = {}
@@ -6026,6 +6365,12 @@ local function remove(p: Pickup)
 	p.part:Destroy()
 end
 
+-- Puts a pad's gun away for Grab Bag, or back.
+local function setOff(p: Pickup)
+	p.off = p.kind == "weapon" and not p.expires and Party.has("grabbag")
+	p.part.Parent = if p.off then nil else folder
+end
+
 -- Fills the pads of the map in play. The old map took its pickups with it.
 local function place()
 	table.clear(all)
@@ -6038,7 +6383,7 @@ local function place()
 	for _, pad in PickupPads.list(World.map) do
 		local p = add(pad.kind, pad.pos, pad.items, pad.respawn)
 		fill(p)
-		p.part.Parent = folder
+		setOff(p)
 		health += if pad.kind == "health" then 1 else 0
 	end
 	workspace:SetAttribute("HealthPacks", health)
@@ -6058,6 +6403,7 @@ function Pickups.reset()
 		else
 			p.turn = 1
 			fill(p)
+			setOff(p)
 		end
 	end
 end
@@ -6149,7 +6495,7 @@ local function touch(u, p: Pickup, feet: Vector3)
 			Units.sendGrenades(u)
 			Units.hud(u, "got", `{T.Projectiles[kind].name} grenades`)
 		end
-	else
+	elseif not st.core then
 		local id = item(p)
 		local d, have = T.Weapons[id], st.weapons[id]
 		if have then
@@ -6182,7 +6528,7 @@ function Pickups.take(u, part: Instance?)
 	local p = if typeof(part) == "Instance" then byPart[part] else nil
 	local st = Units.state[u]
 	local feet = st and st.alive and feetOf(u)
-	if p and feet and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
+	if p and feet and not p.off and not st.core and not Guard.held(u) and p.kind == "weapon" and p.ready and not st.weapons[item(p)] and inReach(p, feet, 1 * S) then
 		swapFor(u, p, st.slot, feet)
 	end
 end
@@ -6197,9 +6543,9 @@ function Pickups.wanted(u): Vector3?
 	local best, bestD = nil, math.huge
 	for _, p in all do
 		local id = item(p)
-		local want = p.ready and (if p.kind == "health" then st.health < T.maxHealth * 0.7
+		local want = p.ready and not p.off and (if p.kind == "health" then st.health < T.maxHealth * 0.7
 			elseif p.kind == "grenade" then st.grenades[id] == 0
-			else not st.weapons[id] and T.Weapons[id].priority > low)
+			else not st.core and not st.weapons[id] and T.Weapons[id].priority > low)
 		local d = (p.pos - feet).Magnitude
 		if want and d < bestD then
 			best, bestD = p.pos, d
@@ -6223,7 +6569,7 @@ function Pickups.step(now: number)
 		if feet then
 			for i = #all, 1, -1 do
 				local p = all[i]
-				if p and p.ready and inReach(p, feet, 0) then
+				if p and p.ready and not p.off and inReach(p, feet, 0) then
 					touch(u, p, feet)
 				end
 			end
@@ -6235,7 +6581,139 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="45">
+        <Properties>
+          <string name="Name">Playlist</string>
+          <string name="Source"><![CDATA[-- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
+-- experience's Configs page (Creator Hub, or File > Open Configs in Studio). Servers pick up a change within a minute or so,
+-- and use it from their next vote. A key that isn't there, or makes no sense, falls back to T.Playlist in Tuning.luau.
+--   PartyWhen      text: weekend, always or off
+--   PartyCards     number: how many of the three choices are party modes, 0 to 3
+--   PartyPlaylist  text: the modes, with commas between them: slayer+grabbag, wire, hill+orbit+confetti (ids: Modes.luau)
+-- In Studio, set the Party attribute on the Main script to always, weekend or off instead.
+local ConfigService = game:GetService("ConfigService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Config = require(script.Parent.Config)
+local Modes = require(script.Parent.Modes)
+local D = T.Playlist
+
+local Playlist = {}
+
+Playlist.onChange = function() end -- the settings may have changed (Host.luau sets this)
+
+local HOURS = { weekend = true, always = true, off = true }
+local RETRY = 60
+
+local snapshot: any = nil -- the experience's configs, once they have loaded
+local warned: { [string]: boolean } = {} -- so a mistake is logged once, not at every vote
+
+local function complain(text: string)
+	if not warned[text] then
+		warned[text] = true
+		warn(`[Shockline] {text}`)
+	end
+end
+
+local function read(key: string, kind: string): any
+	if not snapshot then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return snapshot:GetValue(key)
+	end)
+	if not ok or value == nil then
+		return nil
+	elseif type(value) ~= kind then
+		complain(`The config {key} should be a {kind}. Using the default.`)
+		return nil
+	end
+	return value
+end
+
+local function when(): string
+	local set = Config.party or read("PartyWhen", "string")
+	local value = if set then string.gsub(string.lower(set), "%s", "") else D.when
+	if not HOURS[value] then
+		complain(`PartyWhen can't be "{set}": use weekend, always or off. Using {D.when}.`)
+		return D.when
+	end
+	return value
+end
+
+-- Is it the weekend? The same moment for every server, whatever its own clock says.
+local function isWeekend(time: number): boolean
+	local d = os.date("!*t", time)
+	local hour = (d.wday - 1) * 24 + d.hour
+	local from, to = (D.from[1] - 1) * 24 + D.from[2], (D.to[1] - 1) * 24 + D.to[2]
+	return if from <= to then hour >= from and hour < to else hour >= from or hour < to
+end
+
+-- How many of the choices in a vote should be party modes right now.
+function Playlist.cards(time: number?): number
+	local now = when()
+	if now == "off" or (now == "weekend" and not isWeekend(time or os.time())) then
+		return 0
+	end
+	local set = read("PartyCards", "number") or D.cards
+	return if set == set then math.clamp(math.floor(set), 0, 3) else D.cards
+end
+
+-- The party modes in play, whatever the day; none if they are turned off altogether.
+function Playlist.modes(): { string }
+	if when() == "off" then
+		return {}
+	end
+	local list = {}
+	local function add(ids: { string })
+		for _, id in ids do
+			local clean = Modes.clean(id)
+			if not clean then
+				complain(`PartyPlaylist has no such mode: "{id}". Leaving it out.`)
+			elseif not table.find(list, clean) then
+				table.insert(list, clean)
+			end
+		end
+	end
+	local set = read("PartyPlaylist", "string")
+	if set and string.find(set, "%S") then
+		add(string.split(set, ","))
+	end
+	if #list == 0 then
+		add(D.modes)
+	end
+	return list
+end
+
+local function load()
+	while not snapshot do
+		local ok, got = pcall(function()
+			return (ConfigService :: any):GetConfigAsync()
+		end)
+		if ok then
+			snapshot = got
+		else
+			complain(`The experience's configs didn't load, so party modes use the defaults for now: {got}`)
+			task.wait(RETRY)
+		end
+	end
+	snapshot.UpdateAvailable:Connect(function()
+		snapshot:Refresh()
+		Playlist.onChange()
+	end)
+	Playlist.onChange()
+end
+
+function Playlist.start()
+	task.spawn(load)
+end
+
+return Playlist
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -6572,7 +7050,7 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -6775,7 +7253,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -6821,7 +7299,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -6953,7 +7431,7 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -7264,7 +7742,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -7276,7 +7754,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Armor = require(Shared.Characters.Armor)
+local BigParts = require(Shared.Characters.BigParts)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
 local Spaceman = require(Shared.Spaceman)
 local Bots = require(script.Parent.Bots)
 local Match = require(script.Parent.Match)
@@ -7352,7 +7832,7 @@ function Spawns.place(char: Model, pos: Vector3, look: Vector3)
 	local hum = char:WaitForChild("Humanoid") :: Humanoid
 	hum.WalkSpeed = T.walkSpeed
 	hum.UseJumpPower = true
-	hum.JumpPower = T.jumpVel
+	hum.JumpPower = Party.jumpVel()
 	hum.MaxHealth = 100
 	hum.Health = 100
 	-- Clients drop a ragdoll and hide this body (client Ragdolls.luau). Breaking the joints would break the welds that hold
@@ -7397,6 +7877,7 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 		singleCollider(char)
 	end
+	BigParts.scale(char, (Party.head()), Party.handScale())
 	Hitbox.attach(char)
 	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
@@ -7465,7 +7946,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -7584,7 +8065,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -7597,6 +8078,7 @@ local Teams = game:GetService("Teams")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Armor = require(Shared.Characters.Armor)
+local Party = require(Shared.Party)
 local Modes = require(script.Parent.Modes)
 local Remotes = require(script.Parent.Remotes)
 
@@ -7604,6 +8086,7 @@ export type WeaponState = { mag: number, reserve: number, nextShot: number, relo
 export type UState = {
 	slot: number, -- which of the two guns is in hand
 	carry: { string }, -- the two guns, by id
+	core: boolean, -- holding the core in Live Wire, in place of both
 	grenades: { [string]: number },
 	nextThrow: number,
 	lastGun: string?, -- the gun last fired, and when (Weapons.takeShot)
@@ -7619,7 +8102,7 @@ export type UState = {
 	nextMelee: number,
 	kills: number,
 	deaths: number,
-	hill: number, -- seconds spent holding the hill
+	hill: number, -- seconds spent holding the hill, or the core in Live Wire
 	chill: number, -- frost from the Chill Ray, 0 to 1
 	chillAt: number, -- when it last hit
 }
@@ -7649,24 +8132,58 @@ function Units.newWeapon(mag: number, reserve: number): WeaponState
 	return { mag = mag, reserve = reserve, nextShot = 0, reloadDone = 0, burstLeft = 0, spin = 0, lastShot = 0 }
 end
 
+-- Two different guns by the luck of the draw, for Grab Bag.
+local function draw(): { string }
+	local left, picked = table.clone(T.Party.grabbag.weights), {}
+	for i = 1, 2 do
+		local ids, total = {}, 0
+		for id, weight in left do
+			table.insert(ids, id)
+			total += weight
+		end
+		table.sort(ids)
+		local at = math.random() * total
+		for _, id in ids do
+			at -= left[id]
+			if at <= 0 or id == ids[#ids] then
+				picked[i] = id
+				left[id] = nil
+				break
+			end
+		end
+	end
+	return picked
+end
+
 -- What everyone starts a life with.
 function Units.arm(st)
+	local bag = if Party.has("grabbag") then T.Party.grabbag else nil
 	st.slot = 1
-	st.carry = table.clone(T.Loadout)
+	st.core = false
+	st.carry = if bag then draw() else table.clone(T.Loadout)
 	st.weapons = {}
 	for _, id in st.carry do
-		st.weapons[id] = Units.newWeapon(T.Weapons[id].mag, T.Weapons[id].reserve)
+		local d = T.Weapons[id]
+		st.weapons[id] = Units.newWeapon(d.mag, if bag then math.round(d.reserve * (bag.reserves[id] or bag.reserve)) else d.reserve)
 	end
 	st.grenades = table.clone(T.Grenades.start)
+	if bag then
+		st.grenades.frag = math.random(bag.frags[1], bag.frags[2])
+	end
 	st.nextThrow = 0
 	st.lastGun, st.lastShot = nil, 0
 	st.ahead, st.aheadAt = 0, 0
 	st.chill, st.chillAt = 0, 0
 end
 
--- The gun in hand: its definition and its ammo.
+local CORE_AMMO = Units.newWeapon(1, 0) -- never used up
+
+-- The gun in hand: its definition and its ammo. With the core in hand (Live Wire) it is that instead.
 function Units.held(u): (any, WeaponState)
 	local st = state[u]
+	if st.core then
+		return T.Weapons.core, CORE_AMMO
+	end
 	local id = st.carry[st.slot]
 	return T.Weapons[id], st.weapons[id]
 end
@@ -7683,6 +8200,9 @@ end
 -- Puts another gun in hand. A reload that was under way is lost.
 function Units.setSlot(u, slot: number)
 	local st = state[u]
+	if st.core then
+		return
+	end
 	local def, old = Units.held(u)
 	Units.endBurst(def, old)
 	old.reloadDone = 0
@@ -7774,15 +8294,18 @@ function Units.sendAmmo(u)
 	if not st or not Units.isPlayer(u) then
 		return
 	end
-	local id = st.carry[st.slot]
-	local w = st.weapons[id]
-	Remotes.Hud:FireClient(u, "ammo", id, w.mag, w.reserve)
+	local def, w = Units.held(u)
+	Remotes.Hud:FireClient(u, "ammo", def.id, w.mag, w.reserve)
 end
 
 -- Which guns a player has, which one is up, and all their ammo.
 function Units.sendCarry(u)
 	local st = state[u]
 	if not st or not Units.isPlayer(u) then
+		return
+	end
+	if st.core then
+		Remotes.Hud:FireClient(u, "carry", { "core" }, 1, { core = { mag = 1, reserve = 0 } })
 		return
 	end
 	local ammo = {}
@@ -7830,8 +8353,21 @@ end
 function Units.showGun(u)
 	local st = state[u]
 	if st and u.Character then
-		u.Character:SetAttribute("Gun", st.carry[st.slot])
+		u.Character:SetAttribute("Gun", (Units.held(u).id))
 	end
+end
+
+-- Puts the core in someone's hands (Live Wire), or takes it away and gives them their guns back.
+function Units.setCore(u, on: boolean)
+	local st = state[u]
+	local def, w = Units.held(u)
+	Units.endBurst(def, w)
+	if not st.core then
+		w.reloadDone = 0
+	end
+	st.core = on
+	Units.showGun(u)
+	Units.sendCarry(u)
 end
 
 function Units.addLeaderstats(p: Player)
@@ -7846,7 +8382,7 @@ function Units.addLeaderstats(p: Player)
 	ls.Parent = p
 end
 
--- Everyone, best first: most time on the hill (in Hill Hop), then most kills, then fewest deaths.
+-- Everyone, best first: most time on the hill or with the core (in Hill Hop and Live Wire), then most kills, then fewest deaths.
 function Units.standings()
 	local list = {}
 	for u, st in state do
@@ -7872,7 +8408,7 @@ function Units.syncBoard()
 		local u = s.unit
 		board[i] = {
 			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u),
-			hill = if Modes.now.points == "hill" then s.hill else nil,
+			hill = if Modes.isTimed() then s.hill else nil,
 		}
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
@@ -7897,7 +8433,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -7915,6 +8451,7 @@ local Config = require(script.Parent.Config)
 local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
+local Playlist = require(script.Parent.Playlist)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
 local World = require(script.Parent.World)
@@ -7936,27 +8473,47 @@ local function shuffle(list)
 	return list
 end
 
--- Three choices, as different as they can be: every map and every mode comes up once if there are three of each.
+-- The three modes on offer. While party modes are on, they take the first of the places (server Playlist.luau).
+local function dealModes(): { string }
+	local modes, party = {}, Playlist.modes()
+	for id, mode in T.Modes do
+		if not mode.party then
+			table.insert(modes, id)
+		end
+	end
+	table.sort(modes)
+	shuffle(modes)
+	shuffle(party)
+	local playing = table.find(party, Modes.id)
+	if playing then
+		table.insert(party, table.remove(party, playing) :: string) -- last in line
+	end
+	local list = {}
+	for i = 1, math.min(Playlist.cards(), #party) do
+		list[i] = party[i]
+	end
+	for i = 1, CHOICES - #list do
+		table.insert(list, modes[(i - 1) % #modes + 1])
+	end
+	return shuffle(list)
+end
+
+-- Three choices, as different as they can be: every map and every mode comes up once if there are enough of each.
 -- Never the match just played.
 local function deal()
 	local maps = World.playable()
-	local modes = {}
-	for id in T.Modes do
-		table.insert(modes, id)
-	end
-	table.sort(modes)
 	local again
 	repeat
 		shuffle(maps)
-		shuffle(modes)
+		local modes = dealModes()
 		choices = {}
 		again = false
 		for i = 1, CHOICES do
-			local map, mode = maps[(i - 1) % #maps + 1], modes[(i - 1) % #modes + 1]
+			local map, mode = maps[(i - 1) % #maps + 1], modes[i]
 			choices[i] = { map = map, mode = mode }
 			again = again or (map == World.map and mode == Modes.id)
 		end
-	until not again or #maps * #modes <= CHOICES
+	until not again or #maps == 1
 end
 
 local function count(): { number }
@@ -7971,7 +8528,7 @@ local function show(picked: number?)
 	local list = {}
 	for i, c in choices do
 		local look = c.map.look
-		list[i] = { map = c.map.name, title = c.map.title, mode = T.Modes[c.mode].name, colors = { look.skyGrad[1], look.skyGrad[3], look.ground } }
+		list[i] = { map = c.map.name, title = c.map.title, mode = Modes.title(c.mode), colors = { look.skyGrad[1], look.skyGrad[3], look.ground } }
 	end
 	workspace:SetAttribute("Vote", HttpService:JSONEncode({ choices = list, counts = count(), picked = picked, host = if Host.pick then Host.name() else nil }))
 end
@@ -8046,7 +8603,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -8057,6 +8614,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local lock = require(Shared.BladeLock)
+local Party = require(Shared.Party)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
@@ -8165,7 +8723,6 @@ end
 -- when you arrive. Players lunge on their own machine and say who they went for; the server moves the bots.
 type Strike = { target: any, at: number, ends: number }
 local strikes: { [any]: Strike } = {} -- by who strikes
-local LUNGE = T.meleeLunge
 
 local function rootOf(u): BasePart?
 	local c = u.Character
@@ -8191,7 +8748,7 @@ local function checkTarget(p: Player, char: any)
 	end
 	local off = their.CFrame.Position - root.CFrame.Position
 	local flat = Vector3.new(off.X, 0, off.Z)
-	if off.Magnitude > LUNGE.lungeRange + 2 * S -- lag slack
+	if off.Magnitude > Party.melee().lungeRange + 2 * S -- lag slack
 		or (flat.Magnitude > 1 * S and flat.Unit:Dot(root.CFrame.LookVector) < 0.4)
 		or workspace:Raycast(root.CFrame.Position, off, solidParams) then
 		return nil
@@ -8211,7 +8768,7 @@ local function botTarget(u)
 		end
 	end
 	local aim = (root.CFrame * CFrame.Angles(u.Character:GetAttribute("Pitch") or 0, 0, 0)).LookVector
-	local char = lock(eye, aim, foes, solidParams, LUNGE)
+	local char = lock(eye, aim, foes, solidParams, Party.melee())
 	return if char then Units.byChar[char] else nil
 end
 
@@ -8220,13 +8777,14 @@ function Weapons.melee(u, char: any)
 	local st = state[u]
 	local now = os.clock()
 	local early = if Units.isPlayer(u) then 0.15 else 0 -- some slack for network jitter
+	local lunge = Party.melee()
 	if Match.over or not st or not st.alive or not u.Character or now < st.nextMelee - early then
 		return
 	end
-	st.nextMelee = math.max(now, st.nextMelee) + T.meleeCooldown
+	st.nextMelee = math.max(now, st.nextMelee) + (if st.core then T.Weapons.core.cooldown else T.meleeCooldown)
 	if Units.isPlayer(u) then
 		Units.endBurst(Units.held(u))
-		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, LUNGE)
+		Guard.lunge(u, if typeof(char) == "Instance" then Units.byChar[char] else nil, lunge)
 		if Guard.held(u) then
 			return
 		end
@@ -8236,7 +8794,7 @@ function Weapons.melee(u, char: any)
 	if target then
 		-- a player's lunge is seen here a little late, so give it a moment longer to arrive
 		local late = if Units.isPlayer(u) then 0.25 else 0
-		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + LUNGE.lungeTime + late }
+		strikes[u] = { target = target, at = now + T.meleeWindup, ends = now + T.meleeWindup + lunge.lungeTime + late }
 	end
 end
 
@@ -8244,14 +8802,19 @@ local function land(u, target, off: Vector3)
 	local a, b = rootOf(u) :: BasePart, rootOf(target) :: BasePart
 	local behind = b.CFrame.LookVector:Dot(a.CFrame.LookVector) > 0.5
 	local dir = if off.Magnitude > 0.01 then off.Unit else a.CFrame.LookVector
-	Projectiles.push(target, dir * 5 * S + Vector3.new(0, 2 * S, 0))
-	Combat.damage(target, u, T.meleeDamage, false, nil, if behind then "Melee (from behind)" else "Melee", {
-		bleed = true, kill = behind, heavy = true, at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0),
-	})
+	local at = b.CFrame.Position - dir * 0.4 * S + Vector3.new(0, 0.3 * S, 0)
+	local core = if state[u].core then T.Weapons.core else nil
+	if core then
+		Remotes.ShotFx:FireAllClients(u.Character, a.CFrame.Position, at, "arc") -- lightning from the core to them
+	end
+	Projectiles.push(target, (dir * 5 * S + Vector3.new(0, 2 * S, 0)) * Party.shove())
+	Combat.damage(target, u, if core then core.damage else T.meleeDamage, false, nil,
+		if core then core.name elseif behind then "Melee (from behind)" else "Melee", { bleed = true, kill = behind, heavy = true, at = at })
 end
 
 -- Every frame: strikes that are due, and bots in mid lunge.
 function Weapons.step(now: number)
+	local lunge = Party.melee()
 	for u, s in strikes do
 		local st, their = state[u], state[s.target]
 		local off = if st and st.alive and their and their.alive and not Match.over then gap(u, s.target) else nil
@@ -8261,14 +8824,14 @@ function Weapons.step(now: number)
 			local d = off.Magnitude
 			local last = now > s.ends
 			-- at the last moment, a player who is nearly there gets it: they may have arrived on their own screen
-			if d < LUNGE.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
+			if d < lunge.hitRange * (if last and Units.isPlayer(u) then 1.2 else 1) then
 				strikes[u] = nil
 				land(u, s.target, off)
 			elseif last then
 				strikes[u] = nil
 			elseif not Units.isPlayer(u) then
 				local root = rootOf(u) :: BasePart
-				root.AssemblyLinearVelocity = off.Unit * LUNGE.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, LUNGE.rise), 0)
+				root.AssemblyLinearVelocity = off.Unit * lunge.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, lunge.rise), 0)
 			end
 		end
 	end
@@ -8342,7 +8905,7 @@ function Weapons.throw(u, kind: string, eye: Vector3, dir: Vector3, token: numbe
 	local st = state[u]
 	local now = os.clock()
 	local early = if Units.isPlayer(u) then 0.15 else 0
-	if Match.over or not st or not st.alive or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
+	if Match.over or not st or not st.alive or st.core or (st.grenades[kind] or 0) <= 0 or now < st.nextThrow - early then
 		return false
 	end
 	st.nextThrow = math.max(now, st.nextThrow) + T.Grenades.cooldown
@@ -8498,7 +9061,7 @@ end
 
 local function onSwap(p: Player, slot: number)
 	local st = state[p]
-	if st and (slot == 1 or slot == 2) then
+	if st and not st.core and (slot == 1 or slot == 2) then
 		Units.setSlot(p, slot)
 		Units.sendAmmo(p)
 	end
@@ -8527,7 +9090,214 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="56">
+        <Properties>
+          <string name="Name">Wire</string>
+          <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
+-- of shooting, so everyone comes for them. It falls where they die, and goes back to its place if nobody picks it up.
+-- Clients draw it (client Wire.luau) from an unseen part, workspace.ShocklineWire, which lies where the core does, and its
+-- attributes:
+--   Owner      0 nobody, 1 Ember, 2 Tide. The one who has it is the character whose Gun attribute is "core".
+--   ReturnsIn  seconds until a dropped one goes back; nil otherwise
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local Flight = require(Shared.Projectiles)
+local Guard = require(script.Parent.Guard)
+local Match = require(script.Parent.Match)
+local Modes = require(script.Parent.Modes)
+local Units = require(script.Parent.Units)
+local World = require(script.Parent.World)
+local S = T.S
+local W = T.Wire
+
+local Wire = {}
+
+local home = Vector3.zero -- on the floor, as is the core when it lies loose
+local core: BasePart? = nil
+local carrier: any = nil
+local last = Vector3.zero -- where the carrier's feet were
+local returnAt = math.huge
+local syncAt = 0
+local mapParams: RaycastParams
+
+-- Where power weapons go, at the pad nearest the middle of all the spawns, so neither side starts closer to it.
+local function findHome()
+	mapParams = Flight.mapParams(World.root)
+	local pads, sum, spawns = {}, Vector3.zero, 0
+	for _, m in World.root.Markers:GetChildren() do
+		local kind = m:GetAttribute("Kind")
+		if kind == "Pickup" then
+			table.insert(pads, m.Position)
+		elseif kind == "Spawn" then
+			sum += m.Position
+			spawns += 1
+		end
+	end
+	local middle = sum / math.max(1, spawns)
+	home = pads[1] or middle
+	for _, at in pads do
+		if (at - middle).Magnitude < (home - middle).Magnitude then
+			home = at
+		end
+	end
+end
+World.onLoad(findHome)
+
+local function feetOf(u): Vector3?
+	local char = u.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root or not char:FindFirstChildOfClass("Humanoid") then
+		return nil
+	end
+	return root.CFrame.Position - Vector3.new(0, Hitbox.rootHeight(char), 0)
+end
+
+local function tellAll(text: string)
+	for u in Units.state do
+		Units.hud(u, "center", text, 2)
+	end
+end
+
+local function lie(at: Vector3, returns: number)
+	(core :: BasePart).Position = at
+	returnAt = returns
+end
+
+local function take(u)
+	carrier = u
+	returnAt = math.huge
+	last = feetOf(u) or last
+	Units.setCore(u, true)
+	tellAll(`{u.DisplayName} has the Live Wire`)
+end
+
+-- To the floor below where the carrier was, or straight home if there is none.
+local function drop(now: number)
+	local st = Units.state[carrier]
+	if st and st.core then
+		Units.setCore(carrier, false)
+	end
+	carrier = nil
+	local floor = workspace:Raycast(last + Vector3.new(0, 0.5 * S, 0), Vector3.new(0, -40 * S, 0), mapParams)
+	if floor then
+		lie(floor.Position, now + W.returnAfter)
+	else
+		lie(home, math.huge)
+	end
+end
+
+local function clear()
+	if carrier and Units.state[carrier] then
+		Units.setCore(carrier, false)
+	end
+	carrier = nil
+	if core then
+		core:Destroy()
+		core = nil
+	end
+end
+
+-- As a match begins.
+function Wire.start()
+	clear()
+	if Modes.now.points ~= "wire" then
+		return
+	end
+	local p = Instance.new("Part")
+	p.Name = "ShocklineWire"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Transparency = 1
+	p.Size = Vector3.one
+	p:SetAttribute("Owner", 0)
+	core = p
+	lie(home, math.huge)
+	p.Parent = workspace
+end
+
+-- ---------------------------------------------------------------- for bots
+-- Where a bot should be: at the core, after the enemy who has it, or beside the teammate who does. Also how close is close
+-- enough, in studs. nil if they have it themselves (they keep moving), or in another mode.
+function Wire.goal(u): (Vector3?, number)
+	if not core or carrier == u then
+		return nil, 0
+	elseif carrier then
+		return last, if Units.isFoe(u, carrier) then 0 else 3 * S
+	end
+	return core.Position, 0
+end
+
+-- The core, if anyone could pick it up.
+function Wire.loose(): Vector3?
+	return if core and not carrier then core.Position else nil
+end
+
+-- Beside the teammate they are looking after?
+function Wire.escorting(u): boolean
+	local feet = feetOf(u)
+	return core ~= nil and carrier ~= nil and carrier ~= u and feet ~= nil and not Units.isFoe(u, carrier) and (feet - last).Magnitude < 5 * S
+end
+
+-- ---------------------------------------------------------------- every frame
+function Wire.step(now: number, dt: number)
+	if not core then
+		return
+	elseif Match.over then
+		clear()
+		return
+	end
+	if carrier then
+		local st = Units.state[carrier]
+		local feet = st and st.alive and st.core and feetOf(carrier)
+		if feet then
+			last = feet
+		else
+			drop(now)
+		end
+	end
+	if not carrier then
+		if now >= returnAt then
+			lie(home, math.huge)
+			tellAll("The Live Wire reset")
+		end
+		local best, bestD = nil, W.reach
+		for u, st in Units.state do
+			local feet = st.alive and not Guard.held(u) and feetOf(u)
+			local off = if feet then core.Position - feet else nil
+			if off and off.Y > -0.8 * S and off.Y < 2 * S then
+				local d = Vector2.new(off.X, off.Z).Magnitude
+				if d < bestD then
+					best, bestD = u, d
+				end
+			end
+		end
+		if best then
+			take(best)
+		end
+	end
+	local team = if carrier then Units.teamIndex(carrier) else nil
+	core:SetAttribute("Owner", team or 0)
+	core:SetAttribute("ReturnsIn", if returnAt < math.huge then math.max(0, math.ceil(returnAt - now)) else nil)
+	if carrier and team then
+		Units.state[carrier].hill += dt
+		if now >= syncAt then
+			syncAt = now + 1
+			Units.syncBoard()
+		end
+		Match.addHillTime(team, dt)
+	end
+end
+
+return Wire
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -8614,15 +9384,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="54">
+  <Item class="StarterPlayer" referent="58">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="55">
+    <Item class="StarterCharacterScripts" referent="59">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="56">
+      <Item class="Script" referent="60">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -8632,15 +9402,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="57">
+    <Item class="StarterPlayerScripts" referent="61">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="58">
+      <Item class="Folder" referent="62">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -8784,7 +9554,82 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="64">
+          <Properties>
+            <string name="Name">CoreLook</string>
+            <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
+-- (ViewModel.luau) and in anyone else's (HeldGuns.luau).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Tracers = require(script.Parent.Tracers)
+local S = T.S
+
+local CoreLook = {}
+
+local BALL, SHELL = 0.32 * S, 0.5 * S -- radius of each at scale 1, as in the browser game (coreModel in src/modes.js)
+local WHITE = Color3.new(1, 1, 1)
+
+local function sphere(name: string, radius: number, at: CFrame, material: Enum.Material, transparency: number): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = Enum.PartType.Ball
+	p.Size = Vector3.one * radius * 2
+	p.CFrame = at
+	p.Material = material
+	p.Color = T.Wire.color
+	p.Transparency = transparency
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	return p
+end
+
+-- A small invisible part "Grip", with the core `at` this far from it and welded to it.
+function CoreLook.make(scale: number, at: Vector3, light: boolean): Model
+	local m = Instance.new("Model")
+	m.Name = "Core"
+	local grip = sphere("Grip", 0.05, CFrame.identity, Enum.Material.SmoothPlastic, 1)
+	grip.Parent = m
+	m.PrimaryPart = grip
+	local ball = sphere("Ball", BALL * scale, CFrame.new(at), Enum.Material.Neon, 0)
+	local shell = sphere("Shell", SHELL * scale, CFrame.new(at), Enum.Material.ForceField, 0)
+	if light then
+		local glow = Instance.new("PointLight")
+		glow.Color = T.Wire.color
+		glow.Range = 7 * S
+		glow.Brightness = 2
+		glow.Parent = ball
+	end
+	for _, p in { ball, shell } do
+		p.Parent = m
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = grip, p
+		w.C0 = p.CFrame
+		w.Parent = p
+	end
+	local muzzle = Instance.new("Attachment")
+	muzzle.Name = "Muzzle"
+	muzzle.CFrame = CFrame.new(at)
+	muzzle.Parent = grip
+	return m
+end
+
+-- One spark crawling out of a core at `at`.
+function CoreLook.spark(at: Vector3, scale: number)
+	local out = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+	if out.Magnitude > 0.01 then
+		Tracers.show(at, at + out.Unit * SHELL * scale * (1 + math.random() * 0.4), WHITE, 0.05, 0.08)
+	end
+end
+
+return CoreLook
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -8881,7 +9726,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -8979,7 +9824,356 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="67">
+          <Properties>
+            <string name="Name">Funhouse</string>
+            <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
+-- necks (Bobblehead), heads that pop off and bounce (Bobblehead and Big Head), and bursts of confetti in place of a body
+-- (Confetti Kills). The mess stays until the next match. How big heads and hands are is up to the server (BigParts.luau).
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local GunPose = require(Shared.Characters.GunPose)
+local Party = require(Shared.Party)
+local Flight = require(Shared.Projectiles)
+local Quality = require(script.Parent.Quality)
+local S = T.S
+local B = T.Party.bobble
+local C = T.Party.confetti
+
+local Funhouse = {}
+
+local function between(a: number, b: number): number
+	return a + math.random() * (b - a)
+end
+
+-- ---------------------------------------------------------------- Bobblehead: heads on springs
+type Bob = {
+	neck: any, root: BasePart,
+	x: number, z: number, vx: number, vz: number, -- how far it leans back and sideways, and how fast that changes
+	pos: Vector3, vel: Vector3, acc: Vector3, yaw: number, walked: number, foot: number,
+}
+local bobs: { [Model]: Bob } = {}
+
+local function lean(v: number): number
+	return math.clamp(v, -0.6, 0.6)
+end
+
+-- poseFun in src/funhouse.js, in metres.
+local function wobble(b: Bob, dt: number)
+	local cf = b.root.CFrame
+	local pos = cf.Position / S
+	local _, yaw = cf:ToEulerAnglesYXZ()
+	local vel = (pos - b.pos) / dt
+	local acc = if vel.Magnitude > 60 then Vector3.zero else (vel - b.vel) / dt -- a leap that fast is a new place, not a push
+	b.pos, b.vel = pos, vel
+	b.acc = b.acc:Lerp(acc, math.min(1, dt * 14)) -- others' positions arrive in steps
+	local fwd = b.acc:Dot(Vector3.new(-math.sin(yaw), 0, -math.cos(yaw)))
+	local side = b.acc:Dot(Vector3.new(math.cos(yaw), 0, -math.sin(yaw)))
+	local turn = (yaw - b.yaw + math.pi) % (2 * math.pi) - math.pi
+	b.yaw = yaw
+	-- the head lags behind: speed up and it tips back, stop and it nods, strafe and it leans out
+	local wantX, wantZ = lean(-fwd * B.drive + b.acc.Y * B.drive * 0.5), lean(side * B.drive)
+	b.vz += lean(turn * 3) * 3
+	local speed = Vector2.new(vel.X, vel.Z).Magnitude
+	b.walked += dt * math.min(speed, 20) * 1.7
+	local foot = b.walked // math.pi
+	if foot ~= b.foot and speed > 1.5 then -- a kick every footfall
+		b.vz += if foot % 2 == 1 then 1.6 else -1.6
+		b.vx += 0.9
+	end
+	b.foot = foot
+	local n = math.ceil(dt * 120) -- the spring is stiff: small steps
+	local h = dt / n
+	for _ = 1, n do
+		b.vx += (B.spring * (wantX - b.x) - B.damp * b.vx) * h
+		b.x += b.vx * h
+		b.vz += (B.spring * (wantZ - b.z) - B.damp * b.vz) * h
+		b.z += b.vz * h
+	end
+	b.x, b.z = math.clamp(b.x, -0.9, 0.9), math.clamp(b.z, -0.9, 0.9)
+	b.neck.inst.Transform *= CFrame.Angles(b.x, 0, b.z)
+end
+
+-- Every frame, after HeldGuns has posed everyone (RunService.PreSimulation).
+function Funhouse.pose(dt: number)
+	if not Party.has("bobble") or dt <= 0 then
+		table.clear(bobs)
+		return
+	end
+	for char in bobs do
+		if not char:IsDescendantOf(workspace) then
+			bobs[char] = nil
+		end
+	end
+	local mine = Players.LocalPlayer.Character
+	for _, d in CollectionService:GetTagged("ShocklineUnit") do
+		local char = d :: Model
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if char == mine or not hum or hum.Health <= 0 or not char:IsDescendantOf(workspace) then
+			continue
+		end
+		local b = bobs[char]
+		if not b then
+			local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local neck = GunPose.joint(char, "Neck", "Head")
+			if not root or not neck then
+				continue -- still loading
+			end
+			local _, yaw = root.CFrame:ToEulerAnglesYXZ()
+			b = {
+				neck = neck, root = root, x = 0, z = 0, vx = 0, vz = 0, pos = root.Position / S, vel = Vector3.zero, acc = Vector3.zero,
+				yaw = yaw, walked = 0, foot = 0,
+			}
+			bobs[char] = b
+		end
+		wobble(b, dt)
+	end
+end
+
+-- ---------------------------------------------------------------- heads that pop off
+local MOST_HEADS = 40
+type Loose = { model: Model, ball: BasePart?, still: number }
+local heads: { Loose } = {}
+
+-- What a body's head is made of: the helmet over an avatar's, the robot's own pieces, or the plain head if it has neither.
+local function headPieces(body: Model): { BasePart }
+	local head = body:FindFirstChild("Head")
+	local list = {}
+	for _, name in { "Armor", "Skin" } do
+		local folder = body:FindFirstChild(name)
+		for _, d in if folder then folder:GetChildren() else {} do
+			local w = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
+			if w and (w :: any).Part0 == head then
+				table.insert(list, d :: BasePart)
+			end
+		end
+	end
+	if #list == 0 and head then
+		table.insert(list, head :: BasePart)
+	end
+	return list
+end
+
+-- Takes the head off `body` (the copy that Ragdolls.luau drops) and sends it flying. `away`: the way the blow went.
+function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
+	local pieces = headPieces(body)
+	if #pieces == 0 then
+		return
+	end
+	local middle = Vector3.zero
+	for _, p in pieces do
+		middle += p.CFrame.Position / #pieces
+	end
+	local model = Instance.new("Model")
+	model.Name = "LooseHead"
+	local ball = Instance.new("Part")
+	ball.Name = "Ball"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.one * 2 * 0.21 * S * (Party.head())
+	ball.CFrame = CFrame.new(middle)
+	ball.Transparency = 1
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.CollisionGroup = "Ragdolls"
+	ball.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.5, 0.75, 1, 100) -- rubbery
+	ball.Parent = model
+	model.PrimaryPart = ball
+	for _, p in pieces do
+		local c = p:Clone()
+		for _, d in c:GetChildren() do
+			if d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") or d:IsA("Attachment") then
+				d:Destroy()
+			end
+		end
+		c.Anchored = false
+		c.CanCollide = false
+		c.CanQuery = false
+		c.CanTouch = false
+		c.Massless = true
+		c.CollisionGroup = "Ragdolls"
+		c.CFrame = p.CFrame
+		c.Parent = model
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = ball, c
+		w.C0 = ball.CFrame:ToObjectSpace(p.CFrame)
+		w.Parent = c
+		p.Transparency = 1
+		for _, d in p:GetDescendants() do
+			if d:IsA("Decal") then
+				d.Transparency = 1
+			end
+		end
+	end
+	model.Parent = workspace
+	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
+		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
+	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
+	table.insert(heads, { model = model, ball = ball, still = 0 })
+	while #heads > math.max(4, MOST_HEADS * Quality.level()) do
+		(table.remove(heads, 1) :: Loose).model:Destroy()
+	end
+end
+
+-- One that has come to rest is only scenery: no more physics.
+local function settle(h: Loose)
+	for _, d in h.model:GetChildren() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+		end
+	end
+	(h.ball :: BasePart).CanCollide = false
+	h.ball = nil
+end
+
+local function stepHeads(dt: number)
+	for i = #heads, 1, -1 do
+		local h = heads[i]
+		if not h.ball then
+			continue
+		elseif not h.ball:IsDescendantOf(workspace) then -- fell out of the world
+			h.model:Destroy()
+			table.remove(heads, i)
+			continue
+		end
+		h.still = if h.ball.AssemblyLinearVelocity.Magnitude < 0.45 * S then h.still + dt else 0
+		if h.still > 0.5 then
+			settle(h)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- confetti
+local SIZE = Vector3.new(0.5, 0.3, 0.04)
+local AWAY = CFrame.new(0, -500, 0)
+type Scrap = { part: BasePart, pos: Vector3, vel: Vector3, turn: CFrame, axis: Vector3, spin: number, phase: number, age: number }
+local scraps: { BasePart } = {} -- every one there is, used in turn: the oldest on the floor makes way for the newest
+local nextScrap = 1
+local flying: { [BasePart]: Scrap } = {}
+local mess = Instance.new("Folder")
+mess.Name = "Confetti"
+
+local function takeScrap(): BasePart
+	local most = math.max(C.pieces, math.floor(C.most * Quality.level()))
+	if nextScrap > most then
+		nextScrap = 1
+	end
+	local p = scraps[nextScrap]
+	if not p then
+		p = Instance.new("Part")
+		p.Size = SIZE
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = C.colors[nextScrap % #C.colors + 1]
+		p.Parent = mess
+		scraps[nextScrap] = p
+	end
+	nextScrap += 1
+	return p
+end
+
+-- A body bursts. `away`: the way the blow went, or zero.
+function Funhouse.burst(middle: Vector3, vel: Vector3, away: Vector3)
+	mess.Parent = workspace
+	for _ = 1, math.max(16, math.floor(C.pieces * Quality.level())) do
+		local out = Vector3.new(between(-1, 1), between(-0.2, 1), between(-1, 1))
+		out = if out.Magnitude > 0.01 then out.Unit else Vector3.yAxis
+		local p = takeScrap()
+		flying[p] = {
+			part = p,
+			pos = middle + Vector3.new(between(-0.3, 0.3), between(-0.7, 0.5), between(-0.3, 0.3)) * S,
+			vel = out * C.speed * between(0.35, 1) + Vector3.new(0, between(1.5, 4.5) * S, 0) + away * between(0.5, 2.5) * S + vel * 0.3,
+			turn = CFrame.Angles(between(0, 6.3), between(0, 6.3), between(0, 6.3)),
+			axis = Vector3.new(between(-1, 1), between(-1, 1), between(-1, 1) + 1e-3).Unit, spin = between(6, 18), phase = between(0, 6.3), age = 0,
+		}
+	end
+end
+
+-- Paper: a sharp pop, then it flutters down and lies flat where it lands.
+local function stepScraps(dt: number)
+	if not next(flying) then
+		return
+	end
+	local map = workspace:FindFirstChild("ShocklineMap")
+	local params = if map then Flight.mapParams(map) else nil
+	local h = math.min(dt, 1 / 30)
+	local parts, places = {}, {}
+	for p, s in flying do
+		s.age += h
+		local v = s.vel - Vector3.new(0, Party.gravity() * 0.55 * h, 0)
+		v *= math.exp(-(if s.age < 0.25 then 1.2 else 3.2) * h)
+		s.vel = Vector3.new(v.X, math.max(v.Y, -1.6 * S), v.Z)
+		local move = s.vel * h + Vector3.new(math.sin(s.age * 6 + s.phase), 0, math.cos(s.age * 5 + s.phase)) * 0.35 * S * h
+		local hit = if params then workspace:Raycast(s.pos, move, params) else nil
+		s.turn = CFrame.fromAxisAngle(s.axis, s.spin * h) * s.turn
+		local at: CFrame
+		if hit and hit.Normal.Y > 0.5 then
+			local up = hit.Normal
+			local across = up:Cross(Vector3.new(math.cos(s.phase), 0, math.sin(s.phase))).Unit
+			at = CFrame.fromMatrix(hit.Position + up * (0.03 + 0.02 * math.random()), across, across:Cross(up), up) -- its thin side is Z
+			flying[p] = nil
+		elseif hit then
+			s.vel *= 0.3 -- a wall: slide down it
+			s.pos += Vector3.new(0, math.min(0, move.Y), 0)
+			at = s.turn + s.pos
+		else
+			s.pos += move
+			at = s.turn + s.pos
+		end
+		if s.age > C.maxAir or s.pos.Y < -40 * S then
+			flying[p] = nil
+		end
+		table.insert(parts, p)
+		table.insert(places, at)
+	end
+	workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+-- ----------------------------------------------------------------
+-- Every frame.
+function Funhouse.step(dt: number)
+	stepHeads(dt)
+	stepScraps(dt)
+end
+
+-- Sweeps up, for a new match or a new map.
+function Funhouse.clear()
+	for _, h in heads do
+		h.model:Destroy()
+	end
+	table.clear(heads)
+	table.clear(flying)
+	for _, p in scraps do
+		p.CFrame = AWAY
+	end
+	nextScrap = 1
+end
+
+function Funhouse.start()
+	workspace:GetAttributeChangedSignal("Phase"):Connect(function()
+		if workspace:GetAttribute("Phase") == "Playing" then
+			Funhouse.clear()
+		end
+	end)
+	workspace.ChildRemoved:Connect(function(d: Instance)
+		if d.Name == "ShocklineMap" then
+			Funhouse.clear() -- the floor it all lay on has gone
+		end
+	end)
+end
+
+return Funhouse
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -9350,7 +10544,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -9365,6 +10559,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
+local CoreLook = require(script.Parent.CoreLook)
 local S = T.S
 
 local HeldGuns = {}
@@ -9432,7 +10627,8 @@ local function take(char: Model, h: Held, id: string)
 	end
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
 	local src = models and models:FindFirstChild(id)
-	local gun = if src then Guns.withoutHands(src :: Model) else blockGun(id)
+	local gun = if id == "core" then CoreLook.make(0.55, Vector3.new(0, 0.08, -0.2) * S, true)
+		elseif src then Guns.withoutHands(src :: Model) else blockGun(id)
 	gun.Name = "HeldGun"
 	gun:ScaleTo(GUN_SCALE)
 	local grip = gun.PrimaryPart :: BasePart
@@ -9518,7 +10714,7 @@ function HeldGuns.step(dt: number, now: number)
 		GunPose.apply(h.rig, {
 			pitch = h.pitch, kick = h.kick, flinch = h.flinch, reload = reload, melee = if h.act == "melee" then t else nil,
 			slash = slash, side = h.side, throw = if h.act == "throw" then t else nil,
-			support = h.support, magWell = h.magWell, oneHanded = T.Weapons[h.id :: string].kind == "blade",
+			support = h.support, magWell = h.magWell, oneHanded = h.id == "blade" or h.id == "core",
 		})
 	end
 end
@@ -9570,7 +10766,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -9697,7 +10893,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -9943,8 +11139,8 @@ function Hud.feed(killer: string, victim: string, how: string, killerTeam: numbe
 	Debris:AddItem(l, 6)
 end
 
--- reserve is nil for a gun that has none, like the Ion Cleaver and its battery.
-function Hud.ammo(weaponName: string, mag: number, reserve: number?, reloading: boolean)
+-- reserve is nil for a gun that has none, like the Ion Cleaver and its battery. mag is "" for the core in Live Wire.
+function Hud.ammo(weaponName: string, mag: number | string, reserve: number?, reloading: boolean)
 	ammoText.Text = if reloading then "RELOADING" elseif reserve then `{mag}  /  {reserve}` else tostring(mag)
 	weaponText.Text = weaponName
 end
@@ -10034,7 +11230,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="72">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -10268,7 +11464,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="73">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -10411,7 +11607,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="68">
+        <Item class="LocalScript" referent="74">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -10430,6 +11626,8 @@ return Input
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
+--   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
+--   Funhouse   wobbling heads, popped heads and confetti
 --   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
@@ -10448,6 +11646,7 @@ local Aim = require(script.Parent.Aim)
 local Effects = require(script.Parent.Effects)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
+local Funhouse = require(script.Parent.Funhouse)
 local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
@@ -10467,6 +11666,7 @@ local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
+local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
 
@@ -10479,6 +11679,7 @@ TeamMarks.start()
 Vote.start()
 Social.start()
 Range.start()
+Funhouse.start()
 Onboarding.start()
 
 RunService.RenderStepped:Connect(function(dt)
@@ -10502,8 +11703,10 @@ RunService.RenderStepped:Connect(function(dt)
 	Tracers.step(now)
 	Frost.step(dt)
 	Ragdolls.step(now)
+	Funhouse.step(dt)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Hill.step(now, char)
+	Wire.step(now)
 	Hud.step(dt, now, char)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
@@ -10513,6 +11716,7 @@ end)
 
 RunService.PreSimulation:Connect(function(dt)
 	HeldGuns.step(dt, os.clock())
+	Funhouse.pose(dt)
 end)
 
 -- Tell the others how far up or down we look, ten times a second when it changes.
@@ -10605,7 +11809,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="69">
+        <Item class="ModuleScript" referent="75">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -10675,7 +11879,7 @@ local function offTo(rule, hrp: BasePart, their: BasePart): Vector3
 	return if rule.flat then Vector3.new(off.X, 0, off.Z) else off
 end
 
--- Flies you at a character. `rule` is T.Weapons.blade or T.meleeLunge; `done` is called when you get there or give up.
+-- Flies you at a character. `rule` is T.Weapons.blade or Party.melee(); `done` is called when you get there or give up.
 -- Returns false if they are already in reach.
 function Movement.lunge(at: Model, rule: any, done: (reached: boolean) -> ()): boolean
 	local char = player.Character
@@ -10741,7 +11945,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="70">
+        <Item class="ModuleScript" referent="76">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -11063,7 +12267,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="71">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -11306,7 +12510,7 @@ local function findOffer(char: Model): Shown?
 	end
 	local feet = root.Position - Vector3.new(0, Hitbox.rootHeight(char), 0)
 	local best: Shown?, bestD = nil, T.pickupReach
-	for _, s in shown do
+	for _, s in if Weapons.isCore() then {} else shown do
 		if s.kind == "weapon" and s.ready and not Weapons.has(s.item :: string) then
 			local off = s.part.Position - feet
 			local d = Vector2.new(off.X, off.Z).Magnitude
@@ -11367,7 +12571,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="72">
+        <Item class="ModuleScript" referent="78">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -11555,7 +12759,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="73">
+        <Item class="ModuleScript" referent="79">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -11585,7 +12789,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="74">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -11601,6 +12805,8 @@ local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
 local GunPose = require(Shared.Characters.GunPose)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Party = require(Shared.Party)
+local Funhouse = require(script.Parent.Funhouse)
 local Quality = require(script.Parent.Quality)
 local Round = require(script.Parent.Round)
 local S = T.S
@@ -11832,8 +13038,8 @@ local function remove(i: number)
 	end
 end
 
--- Someone has died. `from`: where the killing blow came from. `kick`: how hard it throws them. `special`: "explode" or
--- "melt" (server Combat.luau).
+-- Someone has died. `from`: where the killing blow came from. `kick`: how hard it throws them. `special`: "explode",
+-- "melt" or "confetti" (server Combat.luau).
 function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: string?)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not char or not root or not char:IsDescendantOf(workspace) then
@@ -11851,21 +13057,32 @@ function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: stri
 	end
 	body.Name = "Body"
 	body.PrimaryPart = body:FindFirstChild("LowerTorso") :: BasePart?
+	local away = if from then Vector3.new(middle.X - from.X, 0, middle.Z - from.Z) else Vector3.zero
+	away = if away.Magnitude > 0.01 then away.Unit else Vector3.zero
+	if Party.has("bighead") or Party.has("bobble") then
+		Funhouse.popHead(body, vel, away)
+	end
 	local b: Body = { model = body, born = os.clock() }
-	if special == "melt" then
+	if special == "confetti" then
+		Funhouse.burst(Vector3.new(middle.X, feet + 0.95 * S, middle.Z), vel, away)
+		for _, d in body:GetChildren() do
+			if d.Name == "UpperTorso" then -- all that is left, unseen, for the camera to watch
+				(d :: BasePart).Anchored = true
+				(d :: BasePart).Transparency = 1
+				d:ClearAllChildren()
+			else
+				d:Destroy()
+			end
+		end
+		body.Parent = workspace
+	elseif special == "melt" then
 		b.melt = startMelt(body, feet, middle)
 		;(b.melt :: any).puddle.Parent = workspace
 		body.Parent = workspace
 	else
 		local colliders = loosen(body, special == "explode")
 		body.Parent = workspace
-		local push = Vector3.zero
-		if from then
-			local away = Vector3.new(middle.X - from.X, 0, middle.Z - from.Z)
-			if away.Magnitude > 0.01 then
-				push = (away.Unit + Vector3.new(0, 0.25, 0)) * kick
-			end
-		end
+		local push = if away ~= Vector3.zero then (away + Vector3.new(0, 0.25, 0)) * kick else Vector3.zero
 		throw(colliders, vel, push, feet, special == "explode", middle)
 	end
 	table.insert(bodies, b)
@@ -11932,7 +13149,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="75">
+        <Item class="ModuleScript" referent="81">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -12063,7 +13280,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="76">
+        <Item class="ModuleScript" referent="82">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -12178,7 +13395,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="77">
+        <Item class="ModuleScript" referent="83">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
@@ -12265,7 +13482,7 @@ local function draw()
 	local grey, white = Color3.fromRGB(170, 176, 200), Color3.new(1, 1, 1)
 	local n = 1
 	local hill = board[1] ~= nil and board[1].hill ~= nil
-	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then "Hill" else "", "Kills", "Deaths", grey)
+	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then (if string.find(workspace:GetAttribute("Mode") or "", T.Modes.wire.name, 1, true) then "Core" else "Hill") else "", "Kills", "Deaths", grey)
 	local function addUnit(s, place: number)
 		n += 1
 		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)
@@ -12338,7 +13555,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="78">
+        <Item class="ModuleScript" referent="84">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -12460,6 +13677,13 @@ local function button(id: string, text: string, on: boolean, press: () -> (), co
 	b.TextColor3 = if on then NAVY else WHITE
 	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Text = text
+	if #text > 24 then -- party modes have long names: shrink them to fit
+		b.TextScaled = true
+		b.TextWrapped = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 15
+		limit.Parent = b
+	end
 	b.Parent = rows
 	round(b)
 	b.Activated:Connect(press)
@@ -12664,7 +13888,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="79">
+        <Item class="ModuleScript" referent="85">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -12765,7 +13989,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="80">
+        <Item class="ModuleScript" referent="86">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -12930,7 +14154,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="81">
+        <Item class="ModuleScript" referent="87">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -13036,7 +14260,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="82">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -13047,7 +14271,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Party = require(Shared.Party)
 local Guns = require(Shared.Weapons.Guns)
+local CoreLook = require(script.Parent.CoreLook)
 local Effects = require(script.Parent.Effects)
 local GunAnim = require(script.Parent.GunAnim)
 local S = T.S
@@ -13081,11 +14307,54 @@ local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
 
+-- The core over an open right hand (the Carbine's), for Live Wire.
+local function makeCore(models: Instance?): Model
+	local m = CoreLook.make(0.17, Vector3.new(0, 0.07, -0.2) * S, false)
+	local src = models and models:FindFirstChild("carbine") :: Model?
+	local from = src and src.PrimaryPart
+	if src and from then
+		for _, d in src:GetChildren() do
+			if d:GetAttribute("Piece") == "HandR" then
+				local c = d:Clone() :: BasePart
+				c:ClearAllChildren() -- its weld to the gun
+				c.CFrame = from.CFrame:ToObjectSpace((d :: BasePart).CFrame)
+				c.Parent = m
+			end
+		end
+		m:SetAttribute("View", src:GetAttribute("View"))
+	end
+	return m
+end
+
+-- Big Hands: grows each glove about its own middle.
+local function growHands(m: Model)
+	local by = Party.handScale() * 0.6 -- less than on the body, or they would hide the arena
+	if by <= 1 then
+		return
+	end
+	for _, name in { "HandL", "HandR" } do
+		local glove, middle = {}, Vector3.zero
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") and d:GetAttribute("Piece") == name then
+				table.insert(glove, d)
+				middle += d.Position
+			end
+		end
+		for _, p in glove do
+			local at = middle / #glove
+			p.Size *= by
+			p.CFrame = p.CFrame.Rotation + at + (p.Position - at) * by
+		end
+	end
+end
+
 local function makeGun(id: string): Model
 	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
 	local src = models and models:FindFirstChild(id)
 	local m: Model
-	if src and src:IsA("Model") then
+	if id == "core" then
+		m = makeCore(models)
+	elseif src and src:IsA("Model") then
 		m = src:Clone()
 	else
 		m = Instance.new("Model")
@@ -13114,6 +14383,7 @@ local function makeGun(id: string): Model
 			d.CastShadow = false
 		end
 	end
+	growHands(m)
 	m.Parent = camera
 	return m
 end
@@ -13295,7 +14565,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="83">
+        <Item class="ModuleScript" referent="89">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
@@ -13351,6 +14621,17 @@ local function label(parent: Instance, y: number, height: number, size: number):
 	return l
 end
 
+-- Party modes have long names, which shrink to fit on two lines.
+local function modeLabel(parent: Instance): TextLabel
+	local l = label(parent, 40, 32, 20)
+	l.TextWrapped = true
+	l.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = 20
+	limit.Parent = l
+	return l
+end
+
 local heading = label(panel, 0, 28, 22)
 heading.TextStrokeTransparency = 0.5
 
@@ -13394,7 +14675,7 @@ for i = 1, CARDS do
 	b.Activated:Connect(function()
 		send(i)
 	end)
-	cards[i] = { button = b, edge = edge, stripes = stripes, mode = label(b, 44, 26, 20), map = label(b, 70, 22, 16), votes = label(b, 98, 22, 16) }
+	cards[i] = { button = b, edge = edge, stripes = stripes, mode = modeLabel(b), map = label(b, 70, 22, 16), votes = label(b, 98, 22, 16) }
 end
 
 function Vote.draw()
@@ -13458,7 +14739,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="84">
+        <Item class="ModuleScript" referent="90">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -13473,6 +14754,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local bladeLock = require(Shared.BladeLock)
 local Flight = require(Shared.Projectiles)
+local Party = require(Shared.Party)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
@@ -13489,7 +14771,7 @@ local camera = workspace.CurrentCamera
 
 local Weapons = {}
 
-local carry = table.clone(T.Loadout) -- your two guns
+local carry = table.clone(T.Loadout) -- your two guns, or only "core" while you have it in Live Wire (Units.sendCarry)
 local slot = 1
 local ammo = {} -- [id] = { mag, reserve }, predicted here, corrected by the server
 local firing = false
@@ -13537,7 +14819,11 @@ end
 local function refreshAmmo()
 	local d = weapon()
 	local a = ammo[d.id]
-	Hud.ammo(d.name, a.mag, if d.kind == "blade" then nil else a.reserve, os.clock() < reloadingUntil)
+	if d.kind == "core" then
+		Hud.ammo(d.name, "", nil, false)
+	else
+		Hud.ammo(d.name, a.mag, if d.kind == "blade" then nil else a.reserve, os.clock() < reloadingUntil)
+	end
 	ViewModel.setLoaded(a.mag > 0)
 end
 
@@ -13614,7 +14900,7 @@ function Weapons.swap(to: number?)
 		return
 	end
 	to = to or 3 - slot
-	if to == slot then
+	if to == slot or Weapons.isCore() then
 		return
 	end
 	slot = to :: number
@@ -13672,7 +14958,7 @@ function Weapons.throw()
 	if grenades[grenade] <= 0 then
 		Weapons.nextGrenade()
 	end
-	if not enabled or practising or not char or grenades[grenade] <= 0 or now < nextThrow then
+	if not enabled or practising or not char or Weapons.isCore() or grenades[grenade] <= 0 or now < nextThrow then
 		return
 	end
 	nextThrow = now + T.Grenades.cooldown
@@ -13713,27 +14999,35 @@ function Weapons.melee()
 	if now < nextMelee or not map then
 		return
 	end
-	nextMelee = now + T.meleeCooldown
+	local lunge, core = Party.melee(), Weapons.isCore()
+	nextMelee = now + (if core then T.Weapons.core.cooldown else T.meleeCooldown)
 	Weapons.used.melee += 1
 	if burstLeft > 0 then
 		burstLeft = 0
 		nextShot += weapon().cooldown - weapon().burstGap -- as on the server (Units.endBurst)
 	end
-	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), T.meleeLunge)
+	local who = bladeLock(camera.CFrame.Position, camera.CFrame.LookVector, foes(), Flight.mapParams(map), lunge)
 	send("Melee", who)
 	Weapons.setZoom(false)
-	local far = who ~= nil and Movement.lunge(who, T.meleeLunge, function(reached)
+	local function hit()
+		Impacts.strike(who :: Model)
+		local body = (who :: Model):FindFirstChild("UpperTorso") :: BasePart?
+		if core and body then
+			Tracers.shot(T.Weapons.arc, ViewModel.muzzle(), body.Position) -- lightning from the core to them
+		end
+	end
+	local far = who ~= nil and Movement.lunge(who, lunge, function(reached)
 		ViewModel.strike()
 		if reached then
-			Impacts.strike(who)
+			hit()
 		end
 	end)
-	ViewModel.melee(if far then T.meleeLunge.lungeTime else 0)
+	ViewModel.melee(if far then lunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
 			local hum = who:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
-				Impacts.strike(who)
+				hit()
 			end
 		end)
 	end
@@ -13785,6 +15079,11 @@ function Weapons.isBlade(): boolean
 	return weapon().kind == "blade"
 end
 
+-- The core in Live Wire: fire and melee both swing it, and everything else waits.
+function Weapons.isCore(): boolean
+	return weapon().kind == "core"
+end
+
 function Weapons.isLocked(): boolean
 	return target ~= nil
 end
@@ -13831,7 +15130,12 @@ function Weapons.step(now: number)
 	spin = Spin.after(d, spin, now - lastStep, firing and ammo[d.id].mag > 0 and now >= reloadingUntil)
 	lastStep = now
 	ViewModel.setSpin(spin)
-	if d.kind == "blade" then
+	if d.kind == "core" then
+		if firing then
+			Weapons.melee()
+		end
+		return
+	elseif d.kind == "blade" then
 		if firing and triggerFresh and now >= nextShot then
 			triggerFresh = false
 			slash()
@@ -13872,6 +15176,126 @@ end
 Weapons.equip = equip
 
 return Weapons
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="91">
+          <Properties>
+            <string name="Name">Wire</string>
+            <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,
+-- which says what to do about it. Whoever holds the core shows it in their hands (ViewModel, HeldGuns).
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Hitbox = require(Shared.Characters.Hitbox)
+local CoreLook = require(script.Parent.CoreLook)
+local Hud = require(script.Parent.Hud)
+local S = T.S
+
+local Wire = {}
+
+local FLOAT = 0.9 * S -- how high the core floats over the floor
+local BEAM = 40 * S
+local AWAY = CFrame.new(0, -500, 0)
+
+local folder = Instance.new("Folder")
+folder.Name = "WireLook"
+
+local core = CoreLook.make(1, Vector3.zero, true)
+for _, d in core:GetDescendants() do
+	if d:IsA("BasePart") then
+		d.Anchored = true
+	end
+end
+core.Parent = folder
+
+local beam = Instance.new("Part")
+beam.Name = "Beam"
+beam.Shape = Enum.PartType.Cylinder
+beam.Anchored = true
+beam.CanCollide = false
+beam.CanQuery = false
+beam.CanTouch = false
+beam.CastShadow = false
+beam.Material = Enum.Material.Neon
+beam.Transparency = 0.65
+beam.Size = Vector3.new(BEAM, 0.6, 0.6) -- a cylinder's length is its X axis
+beam.Parent = folder
+
+local marker = Instance.new("BillboardGui")
+marker.Adornee = beam
+marker.AlwaysOnTop = true
+marker.LightInfluence = 0
+marker.Size = UDim2.fromOffset(160, 44)
+marker.Parent = folder
+local text = Instance.new("TextLabel")
+text.BackgroundTransparency = 1
+text.Size = UDim2.fromScale(1, 1)
+text.Font = Enum.Font.GothamBold
+text.TextSize = 18
+text.TextStrokeTransparency = 0.2
+text.Parent = marker
+
+local nextSpark = 0
+
+local function findCarrier(): Model?
+	for _, d in CollectionService:GetTagged("ShocklineUnit") do
+		local hum = d:FindFirstChildOfClass("Humanoid")
+		if d:GetAttribute("Gun") == "core" and hum and hum.Health > 0 and d:FindFirstChild("HumanoidRootPart") then
+			return d :: Model
+		end
+	end
+	return nil
+end
+
+-- Every frame.
+function Wire.step(now: number)
+	local part = workspace:FindFirstChild("ShocklineWire") :: BasePart?
+	if not part then
+		if folder.Parent then
+			folder.Parent = nil
+			Hud.hill("", T.Wire.color)
+		end
+		return
+	end
+	if not folder.Parent then
+		folder.Parent = workspace
+	end
+	local team = T.Teams[part:GetAttribute("Owner") or 0]
+	local carrier = if team then findCarrier() else nil
+	local mine = Players.LocalPlayer.Character
+	local color = if team then team.color else T.Wire.color
+	local feet = part.Position
+	if carrier then
+		feet = (carrier:FindFirstChild("HumanoidRootPart") :: BasePart).Position - Vector3.new(0, Hitbox.rootHeight(carrier), 0)
+	end
+	local loose = team == nil
+	local at = feet + Vector3.new(0, FLOAT + math.sin(now * 2) * 0.1 * S, 0)
+	core:PivotTo(if loose then CFrame.new(at) * CFrame.Angles(0, now * 2, 0) else AWAY)
+	if loose and now >= nextSpark then
+		nextSpark = now + 0.05
+		CoreLook.spark(at, 1)
+	end
+
+	-- nothing to point you to while you have it yourself
+	local yours = carrier ~= nil and carrier == mine
+	local shown = not yours and (loose or carrier ~= nil)
+	marker.Enabled = shown
+	beam.CFrame = if shown then CFrame.new(feet + Vector3.new(0, BEAM / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2) else AWAY
+	beam.Color = color
+	marker.StudsOffsetWorldSpace = Vector3.new(0, (if loose then 1.8 * S else 2.8 * S) - BEAM / 2, 0) -- measured from the beam's middle
+	text.TextColor3 = color
+	local back = part:GetAttribute("ReturnsIn")
+	text.Text = if not loose then (if Hitbox.areFoes(mine, carrier) then "KILL" else "ESCORT")
+		elseif back and back <= 10 then `GRAB\ngoes back in {back}`
+		else "GRAB"
+	Hud.hill(if yours then "You have the Live Wire · Fire to swing it" else "", color)
+end
+
+return Wire
 ]]></string>
           </Properties>
         </Item>

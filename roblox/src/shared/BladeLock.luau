@@ -6,7 +6,7 @@ local Hitbox = require(script.Parent.Characters.Hitbox)
 
 local CHEST = 1.08 * T.S -- height of the point it aims at, above the feet
 
--- foes: characters that may be hit. params: the map. rule: T.meleeLunge for a melee strike; the Cleaver's if left out.
+-- foes: characters that may be hit. params: the map. rule: Party.melee() for a melee strike; the Cleaver's if left out.
 return function(eye: Vector3, aim: Vector3, foes: { Model }, params: RaycastParams, rule: any?): (Model?, number)
 	local def = rule or T.Weapons.blade
 	local best: Model?, bestD = nil, def.lungeRange
