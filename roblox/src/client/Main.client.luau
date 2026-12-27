@@ -15,7 +15,7 @@
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
---   Funhouse   wobbling heads, popped heads and confetti
+--   Funhouse   wobbling heads, popped helmets and confetti
 --   Social     the friends panel: inviting, joining, and a private server's settings
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes

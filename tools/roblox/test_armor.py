@@ -383,6 +383,9 @@ print("ok: every shape holds, reloads, strikes, slashes and throws with all elev
 TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
 TREE.Funhouse = "client/Funhouse"
 loaded["client/Round"] = { watch = function() end }
+TREE.Impacts = "client/Impacts"
+local bursts = 0
+loaded["client/Impacts"] = { burst = function() bursts += 1 end }
 services.CollectionService.GetTags = function() return {} end
 env.PhysicalProperties = roblox.PhysicalProperties
 roblox.implementMethod("Model", "GetPivot", function(m) return m.PrimaryPart.CFrame end)
@@ -425,10 +428,26 @@ for i, shape in SHAPES do
 		local n = 0
 		for _ in linked do n += 1 end
 		assert(n == (if how == "limp" then 14 else 0) and sockets == (if how == "limp" then 10 else 0), `{how}: {n} limbs hang on, {sockets} loose`)
-		for _, name in ORDER do
-			near(body:FindFirstChild(name).CFrame.Position, char:FindFirstChild(name).CFrame.Position, `{shape.name}'s ragdoll {name}`)
+		if how == "explode" then -- the content rating: plates and an unseen chest, and nothing that was part of the body
+			local worn, plates = {}, 0
+			for _, d in char.Armor:GetChildren() do worn[d.Color:ToHex()] = true end
+			for _, d in body:GetDescendants() do
+				if d.Name == "Plate" then
+					plates += 1
+					assert(d.Transparency == 0 and worn[d.Color:ToHex()], "plates in the colours of the armor")
+				else
+					assert(d.Name == "UpperTorso" and d.Transparency == 1 and d.Anchored, `{d.Name} is left of the body`)
+				end
+			end
+			assert(plates == 12 and bursts == 1, `{plates} plates, {bursts} bursts of sparks`)
+			bursts = 0
+		else
+			for _, name in ORDER do
+				near(body:FindFirstChild(name).CFrame.Position, char:FindFirstChild(name).CFrame.Position, `{shape.name}'s ragdoll {name}`)
+			end
+			assert(bursts == 0, "no sparks without a burst")
 		end
-		assert(body:FindFirstChild("Armor") and not body:FindFirstChild("Hitbox") and not body:FindFirstChild("HumanoidRootPart"), "what the body wears")
+		assert((how == "explode") == (body:FindFirstChild("Armor") == nil) and not body:FindFirstChild("Hitbox") and not body:FindFirstChild("HumanoidRootPart"), "what the body wears")
 		if how == "limp" then
 			local head, foot = body.Head.Collider.AssemblyLinearVelocity, body.LeftFoot.Collider.AssemblyLinearVelocity
 			assert(head.Z < foot.Z and foot.Z < 0, "topples away from the killer")
@@ -440,8 +459,8 @@ for i, shape in SHAPES do
 		char.Parent = nil
 	end
 end
-print("ok: every shape goes limp, blows apart and melts from the pose it died in")
--- ---------------------------------------------------------------- 6. Funhouse: big heads and hands, and heads that pop off
+print("ok: every shape goes limp and melts from the pose it died in, and bursts into plates with no limbs")
+-- ---------------------------------------------------------------- 6. Funhouse: big heads and hands, and helmets that pop off
 env.workspace, env.math = ws, math
 env.next = next
 local BigParts, Funhouse = load("Characters/BigParts"), load("client/Funhouse")
@@ -485,7 +504,7 @@ for _, shape in SHAPES do
 	big:FindFirstChild("HumanoidRootPart").AssemblyLinearVelocity = Vector3.new()
 	big.Parent = ws
 	Ragdolls.fall(big, big.HumanoidRootPart.CFrame.Position + Vector3.new(0, 0, 10), 14, nil)
-	local loose, helmet = ws:FindFirstChild("LooseHead"), 0
+	local loose, helmet = ws:FindFirstChild("LooseHelmet"), 0
 	for _, d in loose:GetChildren() do
 		helmet += if string.find(d.Name, "^helmet__") then 1 else 0
 	end
@@ -493,13 +512,15 @@ for _, shape in SHAPES do
 	for _, d in ws.Body.Armor:GetChildren() do
 		assert((d.Transparency == 1) == (string.find(d.Name, "^helmet__") ~= nil), `{d.Name} on the body left behind`)
 	end
+	assert(ws.Body.Head.Transparency == 0, "the avatar's own head shows, still on the body")
+	assert(not loose:FindFirstChild("Head"), "no head flies off")
 	Ragdolls.clear()
 	Funhouse.clear()
-	assert(not ws:FindFirstChild("LooseHead"), "swept up")
+	assert(not ws:FindFirstChild("LooseHelmet"), "swept up")
 	ws:SetAttribute("Rules", nil)
 	big.Parent = nil
 end
-print("ok: big heads and hands grow from the joint on every shape, and a popped head takes the whole helmet")
+print("ok: big heads and hands grow from the joint on every shape, and a popped helmet leaves the head on")
 if outDir then
 	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
 end

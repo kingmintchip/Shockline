@@ -97,16 +97,20 @@ In Studio, check:
 ## Hits and deaths
 All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
 - **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
-  and a body hit is red with a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
+  and a body hit is a red flash with orange sparks and a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
 - **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
 - **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
-  yours until you respawn. Power weapons sometimes blow the body apart, and the Ion Cleaver melts it (`Tuning.Deaths`).
+  yours until you respawn. Power weapons sometimes burst the body into armor plates, sparks and confetti,
+  and the Ion Cleaver melts it (`Tuning.Deaths`).
+- **Content rating**: unlike in the browser, no limb or head ever comes off a body, and nothing sprays red. Roblox counts
+  those as gore and blood, and the rating answers say there is none. Keep it so in new effects.
 - New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
 - Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
 
 In Studio, check:
 - The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
+- A burst body leaves only plates, orange sparks and confetti, and it reads as a big hit.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
 
@@ -245,7 +249,8 @@ As in the browser game: party rules go on top of any mode, by adding their ids t
 - **Live Wire** (`wire`, a mode of its own): carry the core and your team scores a point a second, first to 100. You can't
   shoot while you have it: fire or melee swings it. It falls where you die and goes back to its pad after 15 seconds.
 - **Funhouse**: Big Head (`bighead`), Big Hands (`bighands`: longer melee reach, harder shove), Bobblehead (`bobble`) and
-  Confetti Kills (`confetti`). Popped heads and confetti stay until the next match. There are fewer scraps than in the
+  Confetti Kills (`confetti`). With Big Head or
+  Bobblehead a death knocks the helmet off and leaves the head on. Those helmets and the confetti stay until the next match. There are fewer scraps than in the
   browser, because each one is a Part: 70 a death and 2,100 in all, less on slow devices (`Tuning.Party.confetti`).
 
 **Turning them on without a new build** (`server/Playlist.luau`). By default one of the three cards in a vote is a party
@@ -267,7 +272,7 @@ In Studio, check:
 - Live Wire: the core in your hand and in others', the GRAB, KILL and ESCORT markers, and bots going for it on all maps.
 - Big heads and hands sit right on the armor and on the robots, in Grab Bag's guns too, and a shot at the edge of a big
   head hits it.
-- Heads wobble without shaking, popped heads bounce and come to rest, and confetti lands flat. Watch the frame rate on a
+- Heads wobble without shaking, popped helmets bounce and come to rest with the avatar's own head left on the body, and confetti lands flat. Watch the frame rate on a
   phone once the floor is covered.
 
 ## How players and bots look
