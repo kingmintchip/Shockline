@@ -14,6 +14,7 @@
 --   Lobby     the room players wait in between matches
 --   Roster    joining and leaving, bots in the empty slots, even teams
 --   Profile   each player's saved data
+--   Settings  keeping each player's settings with it
 --   Career    what a match adds to it
 --   Cosmetics  the skins, helmets and trims they own and wear
 --   Combat    shields, health, damage, deaths
@@ -48,6 +49,7 @@ local Lobby = require(script.Parent.Lobby)
 local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
 local Profile = require(script.Parent.Profile)
+local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Vote = require(script.Parent.Vote)
@@ -67,6 +69,7 @@ end
 Profile.start()
 Career.start()
 Cosmetics.start()
+Settings.start()
 Weapons.start()
 Cleaver.start()
 Bots.init({

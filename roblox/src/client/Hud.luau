@@ -13,7 +13,7 @@ local Hud = {}
 local gui = Instance.new("ScreenGui")
 gui.Name = "ShocklineHud"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets -- nothing under Roblox's top bar or the notch
 gui.Parent = player:WaitForChild("PlayerGui")
 
 -- The crosshair and the red flash ignore the notch: the crosshair must sit exactly where shots go, the middle of the view.
@@ -53,15 +53,15 @@ local function bar(y: number, color: Color3): (Frame, Frame)
 	fill.Parent = back
 	return back, fill
 end
-local shieldBar, shieldFill = bar(18, Color3.fromRGB(80, 230, 255))
-local healthBar, healthFill = bar(34, Color3.fromRGB(255, 120, 90))
+local shieldBar, shieldFill = bar(6, Color3.fromRGB(80, 230, 255))
+local healthBar, healthFill = bar(22, Color3.fromRGB(255, 120, 90))
 
 local ammoText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -20), Size = UDim2.fromOffset(300, 40), TextSize = 34, TextXAlignment = Enum.TextXAlignment.Right })
 local weaponText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -60), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right })
-local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 16), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, RichText = true })
+local scoreText = label(gui, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 4), Size = UDim2.fromOffset(300, 44), TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, RichText = true })
 local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(600, 80), TextSize = 30, Text = "" })
 -- Between matches, in place of the bars: who won, or when the next match starts.
-local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
+local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
 -- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
 local function placeAmmo()
@@ -71,6 +71,9 @@ local function placeAmmo()
 		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
 		l.Position = at - UDim2.fromOffset(0, up)
 		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+	end
+	for _, b in { shieldBar, healthBar } do
+		b.Size = UDim2.fromOffset(if touch then 260 else 320, 12) -- clear of the menu buttons on a small phone
 	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
@@ -108,12 +111,12 @@ end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placePrompt)
 placePrompt()
 -- Hill Hop: how your hold on the hill is going, while you stand in it.
-local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
+local hillText = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(400, 24), TextSize = 20, Text = "" })
 local feed = Instance.new("Frame")
 feed.BackgroundTransparency = 1
 -- Under the score: Roblox's chat has the top left corner.
 feed.AnchorPoint = Vector2.new(1, 0)
-feed.Position = UDim2.new(1, -24, 0, 66)
+feed.Position = UDim2.new(1, -24, 0, 54)
 feed.Size = UDim2.fromOffset(420, 200)
 feed.Parent = gui
 local list = Instance.new("UIListLayout")

@@ -11,6 +11,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
+- `assets/shockline_helmets.glb` - the Dome and Porthole helmets, in one import. Without it everyone wears the Slot.
 - `assets/shockline_guns.glb` - all eleven guns with first-person hands, both grenades, the Comet and the disc, in one import (192
   meshes, about 5,000 to 9,000 triangles a gun).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
@@ -22,7 +23,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Career`
   (what a match adds to it), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
@@ -40,7 +41,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 ## Set up in Studio
 1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
-   `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`.
+   `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
+   `assets/shockline_helmets.glb`.
    For the other maps, also `assets/gunmetal_visual.glb` and `assets/starlite_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
@@ -281,3 +283,14 @@ and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a
 ## Not in this test yet
 The Swarm Pod, gun sounds and ambience (each sound has to be uploaded
 to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.
+
+## Skins, helmets and trims
+- `src/shared/Cosmetics.luau` lists every item and the rules for colours. The skins in it are placeholders. An id is saved in
+  players' data, so never rename one.
+- Players choose in the Locker (L, or the menus on a controller; `src/client/Locker.luau`). `src/server/Cosmetics.luau` checks
+  that they own it and saves it. Other players see it at once. Skins and trims never cover the team colour or shield lights.
+- To hand out an item: `Cosmetics.grant(player, id)` on the server. It doesn't save by itself.
+- To try everything in Studio, set `UnlockAll` (true) on `ServerScriptService.Shockline.Main`.
+- To add a helmet shape, add it to `HELMETS` in `tools/roblox/export_armor.py`, run that, and import
+  `shockline_helmets.glb` again.
+- Tests: `lune run tools/roblox/test_cosmetics.luau` and `python3 tools/roblox/test_armor.py`.
