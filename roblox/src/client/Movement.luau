@@ -104,7 +104,9 @@ function Movement.step(hum: Humanoid, hrp: BasePart)
 	end
 	if thrown then
 		-- as on the jump pads: the Humanoid brakes in the air when no key is held, so keep the speed until you steer or land
-		local landed = hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
+		-- FloorMaterial still names the floor on the way up, until well clear of it
+		local falling = hrp.AssemblyLinearVelocity.Y <= 1
+		local landed = falling and hum.FloorMaterial ~= Enum.Material.Air and os.clock() - thrownAt > 0.15
 		if landed or hum.MoveDirection.Magnitude > 0.1 and os.clock() - thrownAt > 0.25 then
 			thrown = nil
 		else

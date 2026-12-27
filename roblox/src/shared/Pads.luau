@@ -34,15 +34,18 @@ end
 function Pads.rider(pads: { Pad }, hold: boolean?)
 	local rider = {}
 	local last, over, drift, clearY = nil, nil, nil, nil
+	local rising = false -- on the way up from a pad. FloorMaterial still names the floor until you are well clear of it
 
 	function rider.reset()
 		last, over, drift, clearY = nil, nil, nil, nil
+		rising = false
 	end
 
 	function rider.step(hum: Humanoid, hrp: BasePart)
 		local feet = hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0)
 		local v = hrp.AssemblyLinearVelocity
-		if hum.FloorMaterial ~= Enum.Material.Air then
+		rising = rising and v.Y > 1
+		if not rising and hum.FloorMaterial ~= Enum.Material.Air then
 			local here: Pad? = nil
 			for _, p in pads do
 				local off = feet - p.pos
@@ -54,6 +57,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 			if here and here ~= last then
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+				rising = true
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
