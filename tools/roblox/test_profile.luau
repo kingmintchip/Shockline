@@ -124,9 +124,19 @@ local function newServer(options: any?)
 	return server
 end
 local function newPlayer(id: number)
-	local attributes = {}
+	local attributes, watching = {}, {}
 	return { UserId = id, Name = "P" .. id,
-		GetAttribute = function(_, k) return attributes[k] end, SetAttribute = function(_, k, v) attributes[k] = v end }
+		GetAttribute = function(_, k) return attributes[k] end,
+		SetAttribute = function(_, k, v)
+			local was = attributes[k]
+			attributes[k] = v
+			if v ~= was and watching[k] then
+				watching[k]()
+			end
+		end,
+		GetAttributeChangedSignal = function(_, k)
+			return { Connect = function(_, f) watching[k] = f end }
+		end }
 end
 local function join(server, id)
 	local p: any = newPlayer(id)
@@ -156,7 +166,49 @@ local function test(name, f)
 	print("ok  " .. name)
 end
 
+-- The real server Settings.luau and its rules on a pretend server. Returns what a client's message does.
+local RULES = luau.load(fs.readFile("roblox/src/shared/Settings.luau"), { environment = { math = math, type = type, next = next } })()
+local function withSettings(server, players)
+	local receive
+	local services = {
+		HttpService = { JSONEncode = function(_, v) return serde.encode("json", v) end },
+		Players = { PlayerAdded = { Connect = function() end }, GetPlayers = function() return players end },
+		ReplicatedStorage = { WaitForChild = function() return { Settings = "rules" } end },
+	}
+	local modules = { rules = RULES, Profile = server.Profile, Remotes = {}, Suspicion = { listen = function(_, f) receive = f end } }
+	server.call(luau.load(fs.readFile("roblox/src/server/Settings.luau"), { environment = {
+		game = { GetService = function(_, n) return services[n] end },
+		script = { Parent = { Profile = "Profile", Remotes = "Remotes", Suspicion = "Suspicion" } },
+		require = function(name) return modules[name] end,
+	} })().start)
+	return function(p, new)
+		server.call(function() receive(p, new) end)
+	end
+end
+
 -- ---------------------------------------------------------------- the checks
+test("settings survive a rejoin, are kept within limits, and wait for the data", function()
+	local a = newServer()
+	local p = join(a, 1)
+	local send = withSettings(a, { p })
+	send(p, { fov = 90 })
+	check(p:GetAttribute("Settings") == nil, "told before loading")
+	run(3)
+	check(next(serde.decode("json", p:GetAttribute("Settings"))) == nil, "a new player has none")
+	send(p, { fov = 999, mouse = 1.52, stick = 0 / 0, xp = 5, buttons = { Fire = { x = -2, y = 1e9, size = 1.5 }, Bogus = { x = 1, y = 1, size = 1 } } })
+	leave(a, p)
+	run(5)
+	local b = newServer()
+	p = join(b, 1)
+	withSettings(b, { p })
+	run(3)
+	local got = serde.decode("json", p:GetAttribute("Settings"))
+	check(got.fov == 105 and got.mouse == 1.5 and got.stick == nil and got.xp == nil, "limits")
+	check(got.buttons.Fire.x == -2 and got.buttons.Fire.y == 30 and got.buttons.Bogus == nil, "buttons")
+	for _, junk in { "x", 5, false } :: { any } do
+		check(next(RULES.clean(junk)) == nil and next(RULES.clean({ buttons = junk, fov = junk ~= 5 and junk or nil })) == nil, "junk")
+	end
+end)
 test("a new player is new until they finish a match, and everything survives a rejoin", function()
 	local a = newServer()
 	local p = join(a, 1)

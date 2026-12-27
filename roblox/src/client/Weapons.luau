@@ -15,10 +15,12 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Spin = require(Shared.Weapons.Spin)
 local Spread = require(Shared.Weapons.Spread)
 local Remotes = Shared:WaitForChild("Remotes")
+local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
+local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 
@@ -113,7 +115,7 @@ local function shoot()
 			local hitPos = if res then res.Position else eye + dir * d.range
 			pellets[i] = { hitPos, res and res.Instance }
 			Tracers.shot(d, muzzle, hitPos)
-			Impacts.shot(res)
+			Impacts.shot(res, not d.pellets and (d.headMult ~= nil or d.headInstakill == true))
 			if not d.pellets then
 				send("Fire", eye, dir, res and res.Instance, hitPos)
 			end
@@ -123,6 +125,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
 end
@@ -141,6 +144,7 @@ function Weapons.reload()
 	send("Reload")
 	Weapons.setZoom(false) -- so you see the reload, as in the browser game
 	ViewModel.reload(d.reload)
+	Audio.own("reload")
 	refreshAmmo()
 	task.delay(d.reload, function()
 		if practising then
@@ -164,6 +168,7 @@ function Weapons.swap(to: number?)
 	reloadingUntil = 0
 	nextShot = os.clock() + 0.25
 	send("Swap", slot)
+	Audio.own("swap")
 	Weapons.setZoom(false)
 	equip()
 end
@@ -173,7 +178,10 @@ local function slash()
 	local d = weapon()
 	local a = ammo[d.id]
 	local now = os.clock()
-	if a.mag <= 0 or now < nextShot then
+	if a.mag <= 0 then
+		Audio.own("empty")
+		return
+	elseif now < nextShot then
 		return
 	end
 	a.mag -= 1
@@ -181,8 +189,12 @@ local function slash()
 	send("Slash", target)
 	local far = false
 	if target then
-		far = Movement.lunge(target, d, ViewModel.cut)
+		far = Movement.lunge(target, d, function()
+			ViewModel.cut()
+			Audio.cut()
+		end)
 	end
+	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
 	refreshAmmo()
 end
@@ -225,11 +237,15 @@ function Weapons.throw()
 	send("Throw", Projectiles.mine(grenade, cf.Position, cf.LookVector, hand), grenade, cf.Position, cf.LookVector)
 	Weapons.setZoom(false)
 	ViewModel.throw()
+	Audio.own("throw")
 	refreshGrenades()
 end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
+	if not enabled then
+		return -- LB goes through the menus then
+	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
 	for i = 1, #order - 1 do
@@ -270,6 +286,7 @@ function Weapons.melee()
 		local body = (who :: Model):FindFirstChild("UpperTorso") :: BasePart?
 		if core and body then
 			Tracers.shot(T.Weapons.arc, ViewModel.muzzle(), body.Position) -- lightning from the core to them
+			Audio.zap()
 		end
 	end
 	local far = who ~= nil and Movement.lunge(who, lunge, function(reached)
@@ -278,6 +295,7 @@ function Weapons.melee()
 			hit()
 		end
 	end)
+	Audio.swing(false, far, core)
 	ViewModel.melee(if far then lunge.lungeTime else 0)
 	if who and not far then
 		task.delay(T.meleeWindup, function()
@@ -300,8 +318,8 @@ end
 function Weapons.setZoom(on: boolean)
 	zoomed = on and enabled and weapon().zoom > 1
 	Hud.setScope(zoomed and weapon().scope == true)
-	camera.FieldOfView = if zoomed then T.fov / weapon().zoom else T.fov
-	UserInputService.MouseDeltaSensitivity = Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
+	camera.FieldOfView = Settings.get("fov") / (if zoomed then weapon().zoom else 1)
+	UserInputService.MouseDeltaSensitivity = Settings.get("mouse") * Weapons.zoomFactor() -- Aim.luau does the same for sticks and touch
 end
 
 -- Turned off while there is no match to fight in.
@@ -323,7 +341,7 @@ end
 
 -- How much slower the view should turn than normal: 1, or less while zoomed.
 function Weapons.zoomFactor(): number
-	return if zoomed then 1 / weapon().zoom else 1
+	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
 end
 
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
@@ -406,8 +424,12 @@ function Weapons.step(now: number)
 			burstLeft = 0
 		end
 	elseif firing and burstLeft == 0 and now >= nextShot and (d.mode ~= "semi" or triggerFresh) then
+		local fresh = triggerFresh
 		triggerFresh = false
 		if ammo[d.id].mag <= 0 then
+			if fresh and ammo[d.id].reserve <= 0 then
+				Audio.own("empty")
+			end
 			Weapons.reload()
 		elseif shoot() then
 			burstLeft = d.burst - 1
@@ -430,5 +452,9 @@ function Weapons.reset()
 end
 
 Weapons.equip = equip
+
+Settings.onChange(function()
+	Weapons.setZoom(zoomed)
+end)
 
 return Weapons

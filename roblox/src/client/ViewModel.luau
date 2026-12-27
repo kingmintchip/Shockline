@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Cosmetics = require(Shared.Cosmetics)
 local Party = require(Shared.Party)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
@@ -41,6 +42,7 @@ local spin = 0 -- how hard the Arc Repeater is shaking
 local loaded = true -- is there a round in the gun to show?
 local shownColor: Color3? = nil -- what the sleeve bands are painted
 local shownHidden: boolean? = nil
+local shownSkin: string?, shownTrim: string? = nil, nil
 
 -- The core over an open right hand (the Carbine's), for Live Wire.
 local function makeCore(models: Instance?): Model
@@ -142,7 +144,7 @@ function ViewModel.equip(id: string)
 	reloadTime = 0
 	fireStart, throwStart, slashStart, lungeUntil = -math.huge, -math.huge, -math.huge, 0
 	loaded = true
-	shownColor, shownHidden = nil, nil
+	shownColor, shownHidden, shownSkin, shownTrim = nil, nil, nil, nil
 end
 
 -- Where shots leave the barrel, in the world.
@@ -293,6 +295,11 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 	if color and color ~= shownColor then
 		shownColor = color
 		Guns.paintTeam(gun, color)
+	end
+	local skin, trim = Cosmetics.worn(player, gunId), Cosmetics.worn(player, "trim")
+	if skin ~= shownSkin or trim ~= shownTrim then
+		shownSkin, shownTrim = skin, trim
+		Guns.wear(gun, Cosmetics.paints(skin), Cosmetics.paints(trim))
 	end
 end
 

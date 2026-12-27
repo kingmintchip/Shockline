@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
@@ -127,7 +128,7 @@ local function chestOf(char: Model): Vector3
 	return char:GetPivot().Position + Vector3.new(0, 0.2 * S, 0)
 end
 
--- `heavy`: a melee strike.
+-- `heavy`: a melee strike or a slash.
 local function show(char: Model, kind: string, at: Vector3?, heavy: boolean?)
 	local look = LOOKS[kind]
 	if char == player.Character then
@@ -142,15 +143,17 @@ local function kindFor(char: Model): string
 	return if (char:GetAttribute("Shield") or 0) > 0 then "shield" else "body"
 end
 
-local function mine(char: Model, kind: string, at: Vector3?, heavy: boolean?)
+-- `strike`: "melee", or "behind" for one from behind.
+local function mine(char: Model, kind: string, at: Vector3?, strike: string?, head: boolean?)
 	predicted[char] = os.clock()
-	show(char, kind, at, heavy)
+	Audio.landed(kind, head, strike)
+	show(char, kind, at, strike ~= nil)
 	Hud.hit(kind)
 	Impacts.onMine(char)
 end
 
--- Your own shot has just landed on `res`.
-function Impacts.shot(res: RaycastResult?)
+-- Your own shot has just landed on `res`. `precise`: the gun rewards a hit on the head.
+function Impacts.shot(res: RaycastResult?, precise: boolean?)
 	if not res then
 		return
 	end
@@ -158,7 +161,7 @@ function Impacts.shot(res: RaycastResult?)
 	if not char then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	elseif Hitbox.areFoes(player.Character, char) then
-		mine(char, kindFor(char), res.Position)
+		mine(char, kindFor(char), res.Position, nil, precise and res.Instance.Name == "Head")
 	end
 end
 
@@ -174,7 +177,9 @@ end
 
 -- Your melee strike has just connected.
 function Impacts.strike(char: Model)
-	mine(char, kindFor(char), nil, true)
+	local me = player.Character
+	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
+	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
 end
 
@@ -194,17 +199,19 @@ function Impacts.landed(from: Vector3, to: Vector3)
 	end
 end
 
--- From the server: someone was hurt.
-function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: boolean?)
+-- From the server: someone was hurt. `heavy`: by a "melee" strike, one from "behind" or a "blade".
+function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3?, heavy: string?)
 	if not victim or not victim.Parent then
 		return -- out of this client's sight
 	end
 	local me = player.Character
 	local byMe = attacker ~= nil and attacker == me and victim ~= me
-	if byMe and kind ~= "pop" and os.clock() - (predicted[victim] or -1) < 0.4 then
+	local known = byMe and os.clock() - (predicted[victim] or -1) < 0.4
+	Audio.hurt(victim, byMe, known, kind, heavy)
+	if known and kind ~= "pop" then
 		return -- already shown
 	end
-	show(victim, kind, at, heavy)
+	show(victim, kind, at, heavy ~= nil)
 	if byMe then
 		Hud.hit(kind)
 	end

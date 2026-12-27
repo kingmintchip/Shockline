@@ -11,6 +11,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
+- `assets/shockline_helmets.glb` - the Dome and Porthole helmets, in one import. Without it everyone wears the Slot.
 - `assets/shockline_guns.glb` - all eleven guns with first-person hands, both grenades, the Comet and the disc, in one import (192
   meshes, about 5,000 to 9,000 triangles a gun).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
@@ -22,8 +23,9 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Career`
-  (what a match adds to it), `Combat`
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Career`
+  (what a match adds to it), `Progress` (levels and challenges), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  modules tell those two what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -32,15 +34,17 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Social` (friends panel),
-  `Onboarding` (tips), `Range` (practice targets), `Hud`, `Scoreboard` and
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
+  data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
 
 ## Set up in Studio
 1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
-   `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`.
+   `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
+   `assets/shockline_helmets.glb`.
    For the other maps, also `assets/gunmetal_visual.glb` and `assets/starlite_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
@@ -109,6 +113,19 @@ In Studio, check:
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
+
+## Sound
+- It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
+  (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
+  echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
+  is) and the set to upload, 91 files. Run it again when the browser game's sounds change, and upload what changed.
+- `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
+  but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
+  bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
+- Roblox plays only uploaded files. Import them with Studio's Asset Manager while signed in as the game's owner, then put
+  each asset id in `SoundIds.luau`. A file without an id is silent. A new gun needs its volume in `OWN` in the recorder.
+- They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
+- Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 
 ## Cheat checks
 Each player's own machine moves their character and says what their shots hit, so the server checks both. The numbers are
@@ -194,8 +211,39 @@ for levels (`xp`), currency, owned items and what is equipped. `src/server/Profi
   Studio uses its own store, `PlayersStudio`, so tests can't touch real players. Without access you play with a blank record.
 - `lune run tools/roblox/test_profile.luau` tests it against a pretend data store: quick rejoins, crashes, outages, shutdowns.
 
+## Levels and challenges
+Playing earns XP, and levels unlock two helmets and four trims in the locker. Nothing earned changes a fight.
+- `src/shared/Levels.luau` has every number: XP for a kill (5), finishing a match (100), winning (50 more), a daily challenge (100)
+  and a weekly one (400); what each level needs; the reward levels; and the lists of challenges.
+- Three daily and three weekly challenges, the same for everyone. They change at midnight UTC, the weekly ones on Mondays.
+- Bots count as opponents. Finishing only pays players who dealt damage or held the hill, so waiting around earns nothing.
+- `server/Progress.luau` counts and saves (`xp` and `challenges` in the saved data). What you earn before your data loads is
+  added once it does. Players see it under Level (J, or the menus on a controller).
+- To add a challenge, add a line to `DAILY` or `WEEKLY`. Never rename an id: it is in players' data.
+
+In Studio, check:
+- The Level menu opens, counts move during a match, and messages don't cover anything important, on a phone too.
+- Reaching level 3 puts the Gold trim in the locker. XP and challenges survive leaving and rejoining.
+
+## Analytics
+`server/Analytics.luau` sends counts to Roblox's own Creator Dashboard. No names or ids, and nothing to a third party.
+
+| Question | Where to look |
+|---|---|
+| Where do new players quit? | Funnel `Onboarding`, by device: joined, landed on a map, fired, hit someone, finished a match, started another |
+| How far did those who left get, and after how long? | Event `Left`: seconds played, by device, new or returning, and last step |
+| Do matches get finished? | Funnel `Match`, by device, mode and map (not private servers) |
+| Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
+| Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |
+| Who visits the shop? | Funnel `Shop` and event `ShopItem`, once the shop calls `Analytics.shop(player, step, item)` |
+
+- Roblox only takes events from a published game's servers, not from Studio. To read them in Studio's Output instead, set
+  `AnalyticsLog` (true) on `ServerScriptService.Shockline.Main`.
+- Roblox allows 120 events a minute and 20 more per player. Gun counts are added up and sent once a match to stay well under.
+- `lune run tools/roblox/test_progress.luau` tests levels, challenges and analytics.
+
 ## Controls
-Walking, jumping, looking and the sensitivity settings are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Walking, jumping and looking are Roblox's own. The rest is one list in `client/Input.luau`, built on
 Roblox's Input Action System.
 
 | | Keyboard and mouse | Controller | Phone or tablet |
@@ -208,13 +256,35 @@ Roblox's Input Action System.
 | Melee | F | B | MELEE |
 | Throw, change grenade | G, H | LT, LB | THROW, TYPE |
 | Crouch | Hold C or Shift | Click left stick | CROUCH |
-| Friends panel | P | D-pad down | Friends button |
+| Friends | P | D-pad down (LB and RB change menu) | Friends button |
+| Settings | M | D-pad down (LB and RB change menu) | Settings button |
+| Level and challenges | J | D-pad down, then LB and RB | Level button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
-- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use.
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
 - Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
   and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
 - The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
+
+## Menus and settings
+- **Menus** (`client/Menus.luau`): buttons at the left edge and one panel. A menu adds itself with `Menus.add` and draws its rows;
+  freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
+- **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
+  view (60 to 105 degrees up and down) and volume. Look speeds multiply the player's own Roblox sensitivity.
+- **Move buttons** (touch): drag a button, tap it to change its size. Places are kept in jump button widths from Roblox's
+  jump button, so they suit another device too. Buttons can't cover Roblox's thumbstick area or the menu buttons, and the
+  thumbstick and jump button themselves stay where Roblox puts them.
+- **Saving**: changes count at once, and go to the server a second after the last one, into `settings` in the saved data. Only
+  what differs from normal is kept. `shared/Settings.luau` has the limits; the server applies them to what it is sent.
+- **Top bar**: everything but the crosshair, scope and screen tints uses `CoreUISafeInsets`, so nothing is under Roblox's
+  buttons or a notch. New screens should too.
+
+In Studio, check:
+- The match bars, score and menu buttons sit clear of the top bar and each other, on a phone too.
+- Turning feels even at look speeds of 0.2 and 3, for mouse, stick and thumb, and the view still stops straight up and down.
+- On a phone: drag FIRE, press Done, and FIRE works in its new place. No button fires while you move it.
+- Volume at 0 is silent, once the sounds are uploaded.
+- Settings survive leaving and rejoining (needs access to API services).
 
 ## Modes and voting
 Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
@@ -313,5 +383,15 @@ importer changing their scale and turn and dropping their colours. `python3 tool
 and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
 
 ## Not in this test yet
-The Swarm Pod, gun sounds and ambience (each sound has to be uploaded
-to Roblox first), Roblox Server Authority (client prediction with rollback), and phone controls.
+The Swarm Pod, Roblox Server Authority (client prediction with rollback), and phone controls.
+
+## Skins, helmets and trims
+- `src/shared/Cosmetics.luau` lists every item and the rules for colours. The skins in it are placeholders. An id is saved in
+  players' data, so never rename one.
+- Players choose in the Locker (L, or the menus on a controller; `src/client/Locker.luau`). `src/server/Cosmetics.luau` checks
+  that they own it and saves it. Other players see it at once. Skins and trims never cover the team colour or shield lights.
+- To hand out an item: `Cosmetics.grant(player, id)` on the server. It doesn't save by itself.
+- To try everything in Studio, set `UnlockAll` (true) on `ServerScriptService.Shockline.Main`.
+- To add a helmet shape, add it to `HELMETS` in `tools/roblox/export_armor.py`, run that, and import
+  `shockline_helmets.glb` again.
+- Tests: `lune run tools/roblox/test_cosmetics.luau` and `python3 tools/roblox/test_armor.py`.
