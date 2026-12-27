@@ -28,21 +28,36 @@ function Pads.speed(pad: Pad): number
 	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
+-- Landing against the edge of a ledge, Roblox lifts a body onto it so hard (60 studs/s) that it flies off the top. Limits
+-- that lift. Call every frame while alive; jumps, pads and blasts are in other states, so it leaves them alone.
+function Pads.steady(hum: Humanoid, hrp: BasePart)
+	local state = hum:GetState()
+	if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+		local v = hrp.AssemblyLinearVelocity
+		if v.Y > T.stepUp then
+			hrp.AssemblyLinearVelocity = Vector3.new(v.X, T.stepUp, v.Z)
+		end
+	end
+end
+
 -- One flier's pad state. Call step every frame while alive, reset on a new life.
 -- hold: stay over the pad's middle on the way up on every pad (bots, which would steer into the edge above), instead of
 -- only on the high ones.
 function Pads.rider(pads: { Pad }, hold: boolean?)
 	local rider = {}
 	local last, over, drift, clearY = nil, nil, nil, nil
+	local rising = false -- on the way up from a pad. FloorMaterial still names the floor until you are well clear of it
 
 	function rider.reset()
 		last, over, drift, clearY = nil, nil, nil, nil
+		rising = false
 	end
 
 	function rider.step(hum: Humanoid, hrp: BasePart)
 		local feet = hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0)
 		local v = hrp.AssemblyLinearVelocity
-		if hum.FloorMaterial ~= Enum.Material.Air then
+		rising = rising and v.Y > 1
+		if not rising and hum.FloorMaterial ~= Enum.Material.Air then
 			local here: Pad? = nil
 			for _, p in pads do
 				local off = feet - p.pos
@@ -54,6 +69,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 			if here and here ~= last then
 				hrp.AssemblyLinearVelocity = Vector3.new(0, Pads.speed(here), 0)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+				rising = true
 				over = if here.push and (here.rise or hold) then here.pos else nil
 				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil

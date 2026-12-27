@@ -657,6 +657,7 @@ local function step(u, m, dt: number)
 		roam(u, m, hum, root, dt)
 	end
 	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	Pads.steady(hum, root)
 	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then
