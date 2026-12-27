@@ -125,6 +125,15 @@ local function choice(id: string?, name: string)
 	dot.Size = UDim2.fromOffset(18, 18)
 	dot.BackgroundColor3 = swatch(id)
 	Menus.round(dot)
+	local char = player.Character
+	local team = char and char:GetAttribute("Color")
+	if slot == "helmet" and team then -- mostly your team's colour, with the item's own round the edge
+		local edge = Instance.new("UIStroke")
+		edge.Color = dot.BackgroundColor3
+		edge.Thickness = 3
+		edge.Parent = dot
+		dot.BackgroundColor3 = team :: Color3
+	end
 	dot.Parent = b
 	b.Parent = Menus.row(38, 2)
 end
