@@ -540,6 +540,8 @@ return {
 -- an avatar and on the Mk2 robot. Only looks: the hitbox grows by itself (Hitbox.attach).
 local BigParts = {}
 
+local MITT = 1.9 -- studs. No side of a glove grows past this: an avatar's hands can be long, and would end up as barrels
+
 -- The joint a piece grows from, on the body part that wears it.
 local function pivotOn(body: BasePart): Vector3
 	local head = body.Name == "Head"
@@ -550,13 +552,24 @@ local function pivotOn(body: BasePart): Vector3
 	return Vector3.new(0, if head then -body.Size.Y / 2 else body.Size.Y / 2, 0)
 end
 
-local function grow(piece: BasePart, weld: any, by: number)
+local function box(turn: CFrame, size: Vector3): Vector3
+	local x, y, z = turn.XVector * size.X, turn.YVector * size.Y, turn.ZVector * size.Z
+	return Vector3.new(math.abs(x.X) + math.abs(y.X) + math.abs(z.X), math.abs(x.Y) + math.abs(y.Y) + math.abs(z.Y), math.abs(x.Z) + math.abs(y.Z) + math.abs(z.Z))
+end
+
+local function grow(piece: BasePart, weld: any, by: number, limit: number)
 	local body = weld.Part0 :: BasePart
 	local at: CFrame = if weld:IsA("Weld") then weld.C0 else body.CFrame:ToObjectSpace(piece.CFrame)
 	local pivot = pivotOn(body)
-	at = at.Rotation + pivot + (at.Position - pivot) * by
+	local was = piece.Size
+	local size = Vector3.new(
+		math.max(was.X, math.min(was.X * by, limit)),
+		math.max(was.Y, math.min(was.Y * by, limit)),
+		math.max(was.Z, math.min(was.Z * by, limit))
+	)
+	at = at.Rotation + pivot + (at.Position - pivot) * (box(at, size) / box(at, was))
 	weld:Destroy()
-	piece.Size *= by
+	piece.Size = size
 	piece.CFrame = body.CFrame * at
 	local w = Instance.new("Weld")
 	w.Part0, w.Part1 = body, piece
@@ -574,7 +587,7 @@ function BigParts.scale(char: Model, head: number, hands: number)
 			if on then
 				local by = if on.Name == "Head" then head elseif on.Name == "LeftHand" or on.Name == "RightHand" then hands else 1
 				if by ~= 1 then
-					grow(d :: BasePart, weld, by)
+					grow(d :: BasePart, weld, by, if on.Name == "Head" then math.huge else MITT)
 				end
 			end
 		end

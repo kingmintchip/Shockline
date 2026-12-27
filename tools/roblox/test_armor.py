@@ -466,9 +466,12 @@ for _, shape in SHAPES do
 	local pieces = #big.Armor:GetChildren()
 	BigParts.scale(big, 3, 2.6)
 	assert(#big.Armor:GetChildren() == pieces, "every piece is still there")
-	for _, part in { { "Head", 3 }, { "LeftHand", 2.6 }, { "RightHand", 2.6 } } do
-		local was, now = span(plain, { [part[1]] = true }), span(big, { [part[1]] = true })
-		near(now, was * part[2], `{shape.name}'s big {part[1]}`, 0.001)
+	near(span(big, { Head = true }), span(plain, { Head = true }) * 3, shape.name .. "'s big head", 0.001)
+	for _, hand in { "LeftHand", "RightHand" } do
+		local was = span(plain, { [hand] = true })
+		local now = span(big, { [hand] = true })
+		local function mitt(side) return math.max(side, math.min(side * 2.6, 1.9)) end
+		near(now, Vector3.new(mitt(was.X), mitt(was.Y), mitt(was.Z)), `{shape.name}'s big {hand}`, 0.001)
 	end
 	near(span(big, { UpperTorso = true }), span(plain, { UpperTorso = true }), "the chest stays as it was")
 	-- the helmet still sits on the neck
