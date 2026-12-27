@@ -158,10 +158,11 @@ local function newServer(o: any?)
 	services.ReplicatedStorage = { WaitForChild = function() return { Shop = "Catalogue", Cosmetics = "Items", Characters = { Armor = "Armor" } } end }
 	local modules: any = {
 		Catalogue = Catalogue, Items = Items, Armor = { wear = function() end }, Config = { shopTest = options.test == true, unlockAll = false },
-		Remotes = { Equip = "Equip", Shop = { FireClient = function(_, p, ...) table.insert(s.said, { p.UserId, ... }) end } },
-		Suspicion = { listen = function(remote, f) if remote ~= "Equip" then request = f end end },
+		Remotes = { Equip = "Equip", Emote = "Emote", Shop = { FireClient = function(_, p, ...) table.insert(s.said, { p.UserId, ... }) end } },
+		Suspicion = { listen = function(remote, f) if remote ~= "Equip" and remote ~= "Emote" then request = f end end },
 		Analytics = { shop = function(_, step, id) table.insert(s.steps, `{step} {id or ""}`) end },
-		Events = { tell = function() end },
+		Events = { tell = function() end, on = function() end },
+		Units = { state = {} },
 	}
 	local function module(name)
 		modules[name] = load(`server/{name}.luau`, {

@@ -23,6 +23,9 @@
 --   Progress   your level and challenges: a menu, and messages when you complete one
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
+--   Patterns   skins on guns: their colours and raised patterns, and the ones that move
+--   Emotes     showing off in the lobby and after a win
+--   KillFx     what your kills look like, if you have chosen an effect
 --   Shop       the shop menu
 --   Preview    the pictures of them, for it and the shop
 --   Range      targets to shoot if you first join between two matches
@@ -44,6 +47,7 @@ local Aim = require(script.Parent.Aim)
 local Audio = require(script.Parent.Audio)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
+local Emotes = require(script.Parent.Emotes)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Funhouse = require(script.Parent.Funhouse)
@@ -51,10 +55,12 @@ local Hill = require(script.Parent.Hill)
 local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
+local KillFx = require(script.Parent.KillFx)
 local Locker = require(script.Parent.Locker)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Onboarding = require(script.Parent.Onboarding)
+local Patterns = require(script.Parent.Patterns)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
 local Progress = require(script.Parent.Progress)
@@ -91,6 +97,7 @@ SettingsMenu.start()
 Progress.start()
 Device.start()
 Locker.start()
+Emotes.start()
 Shop.start()
 Range.start()
 Funhouse.start()
@@ -115,6 +122,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Frost.step(dt)
 	Ragdolls.step(now)
 	Funhouse.step(dt)
+	KillFx.step(dt, now)
+	Patterns.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Audio.step(now, if armed then char else nil, hum, hrp)
 	Hill.step(now, char)
@@ -135,6 +144,7 @@ RunService.PreSimulation:Connect(function(dt)
 		Movement.step(hum, hrp)
 	end
 	HeldGuns.step(dt, os.clock())
+	Emotes.step(os.clock())
 	Funhouse.pose(dt)
 end)
 
@@ -212,8 +222,9 @@ Impacts.onMine = function(char: Model)
 	Range.struck(char)
 	Onboarding.landed()
 end
-Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?)
+Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?, effect: string?)
 	Audio.died(char, special)
+	KillFx.play(effect, if char and char:FindFirstChild("HumanoidRootPart") then char:GetPivot().Position else nil)
 	Ragdolls.fall(char, from, kick, special)
 end)
 workspace.ChildRemoved:Connect(function(d)

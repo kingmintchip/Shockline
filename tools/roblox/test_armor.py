@@ -15,6 +15,7 @@ import json, os, subprocess, sys, tempfile
 from export_armor import HELMETS_GLB, OUT_GLB
 from export_guns import OUT_GLB as GUNS_GLB
 from export_guns import ROOT
+from export_skins import OUT_GLB as SKINS_GLB
 from export_map import read_glb
 
 LUAU = r'''
@@ -55,7 +56,7 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 
 local env, loaded = nil, { ["client/Audio"] = { at = function() end } } -- no sound here
-local TREE = { GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
+local TREE = { Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
 	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
 local function load(path)
 	if not loaded[path] then
@@ -194,8 +195,9 @@ end
 
 -- ---------------------------------------------------------------- 1. any import gives the same armor
 import(data.guns, "shockline_guns", 1, 2, false)
+import(data.skins, "shockline_skins", 0.1, 3, true)
 assert(Guns.install())
-import(data.helmets, "shockline_helmets", 0.1, 1, true)
+import(data.helmets, "shockline_helmets", 0.1, 1, not outDir) -- the preview knows the meshes only as exported
 local reference = nil
 for _, scale in { 1, S, 0.1 } do
 	for quarter = 0, 3 do
@@ -398,14 +400,14 @@ services.CollectionService.GetTagged = function() return arena end
 local worn = {} -- what the player in the arena has equipped
 local someone = { GetAttribute = function(_, name) return worn[name] end }
 services.Players = { LocalPlayer = {}, GetPlayerFromCharacter = function() return someone end }
-local modules = setmetatable({}, { __index = function(self, k) return TREE[k] or self end })
+local modules = setmetatable({}, { __index = function(self, k) return TREE[k] or self end, __call = function(self) return self end })
 services.ReplicatedStorage = {
 	WaitForChild = function() return modules end,
 	FindFirstChild = function(_, n) return game:GetService("ReplicatedStorage"):FindFirstChild(n) end,
 }
 ws.CurrentCamera = Instance.new("Camera")
 env.os = { clock = function() return 10 end }
-local HeldGuns = load("client/HeldGuns")
+local HeldGuns, Patterns, SKINS = load("client/HeldGuns"), load("client/Patterns"), load("Weapons/SkinRig")
 for _, shape in SHAPES do
 	local char = avatar(shape)
 	Armor.dress(char, Color3.fromRGB(255, 106, 31))
@@ -437,7 +439,7 @@ for _, shape in SHAPES do
 			end
 		end
 	end
-	for _, id in { "carbine", "pistol" } do
+	for _, id in { "carbine", "pistol", "blade" } do
 		char:SetAttribute("Gun", id)
 		local function shell()
 			HeldGuns.step(1 / 60, 15)
@@ -446,10 +448,41 @@ for _, shape in SHAPES do
 			end
 		end
 		local standard = shell()
-		worn = { ["Equipped_" .. id] = id .. "_mint" }
-		assert(shell() ~= standard, "others see the skin, also when it changes in your hands")
+		local function pattern()
+			settle(char, {})
+			settle(char, {})
+			local gun, n = char:FindFirstChild("HeldGun"), 0
+			for _, d in gun:GetChildren() do
+				if d:GetAttribute("Group") then
+					n += 1
+					for _, pc in SKINS[worn["Equipped_" .. id]].pieces do
+						if pc.name == d.Name then
+							near((gun.PrimaryPart.CFrame:Inverse() * d.CFrame).Position, Vector3.new(pc.center[1], pc.center[2], pc.center[3]) * S * gun:GetScale(), d.Name)
+						end
+					end
+				end
+			end
+			return n
+		end
+		assert(pattern() == 0)
+		for _, look in { "gunmetal", "starlite", "confetti" } do
+			worn = { ["Equipped_" .. id] = `{id}_{look}` }
+			assert(shell() ~= standard, "others see the skin, also when it changes in your hands")
+			assert(pattern() == #SKINS[`{id}_{look}`].pieces, "with its pattern, on the gun")
+		end
+		local function colors()
+			local out = {}
+			for _, d in char:FindFirstChild("HeldGun"):GetChildren() do
+				if d:GetAttribute("Group") then out[d.Name] = tostring(d.Color) end
+			end
+			return out
+		end
+		Patterns.step(12.01)
+		local first = colors()
+		Patterns.step(12.61)
+		for name, c in colors() do assert(c ~= first[name], "the pattern moves") end
 		worn = {}
-		assert(shell() == standard, "and the standard look again")
+		assert(shell() == standard and pattern() == 0, "and the standard look again")
 	end
 	char:FindFirstChildOfClass("Humanoid").Health = 0
 	HeldGuns.step(1 / 60, 20)
@@ -579,6 +612,99 @@ for _, shape in SHAPES do
 	big.Parent = nil
 end
 print("ok: big heads and hands grow from the joint on every shape, and a popped head takes the whole helmet")
+-- ---------------------------------------------------------------- 7. emotes and kill effects
+TREE.Emotes, TREE.KillFx = "client/Emotes", "client/KillFx"
+local Emotes, KillFx = load("client/Emotes"), load("client/KillFx")
+local function record(char, name, places)
+	if not outDir then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart").CFrame.Position
+	local parts = {}
+	for _, p in char:GetDescendants() do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+			local kind = p.Parent.Name
+			local cf = CFrame.new(-hrp.X, Hitbox.rootHeight(char) - hrp.Y, -hrp.Z) * p.CFrame
+			table.insert(parts, { kind = if kind == char.Name then "body" else kind, name = p.Name, size = { p.Size.X / S, p.Size.Y / S, p.Size.Z / S },
+				cf = { cf:GetComponents() }, color = { p.Color.R, p.Color.G, p.Color.B }, material = p.Material.Name, hidden = p.Transparency > 0.99 })
+		end
+	end
+	table.insert(scene, { shape = char.Name, gun = "none", pose = name, parts = parts })
+end
+for i, shape in SHAPES do
+	local char = avatar(shape)
+	char:SetAttribute("Color", if i % 2 == 1 then Color3.fromRGB(255, 106, 31) else Color3.fromRGB(47, 164, 217))
+	Armor.dress(char, char:GetAttribute("Color"))
+	settle(char, {})
+	for id, item in ITEMS do
+		if item.slot == "helmet" or item.slot == "trim" then
+			Armor.wear(char, { model = item.model, helmet = if item.slot == "helmet" then item.paints else nil, trim = if item.slot == "trim" then item.paints else nil })
+			settle(char, {})
+			record(char, id)
+		end
+	end
+	Armor.wear(char, {})
+	settle(char, {})
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local feet = { char.LeftFoot.CFrame, char.RightFoot.CFrame }
+	local stand = {}
+	for _, name in ORDER do stand[name] = char:FindFirstChild(name).CFrame.Position end
+	local rig, turns = Emotes.rig(char), {}
+	for _, joints in { rig.rig.joints, rig.legs } do
+		for name, j in joints do
+			j.inst = setmetatable({}, { __newindex = function(_, _, v) turns[name] = v end })
+		end
+	end
+	for id, move in Emotes.moves do
+		for frame = 0, 60 do
+			local t = move.time * frame / 60
+			Emotes.apply(rig, move, t, 1)
+			settle(char, turns)
+			for k, foot in { char.LeftFoot, char.RightFoot } do
+				near(foot.CFrame.Position * V3.new(0, 1, 0), feet[k].Position * V3.new(0, 1, 0), `{shape.name} {id}: a foot leaves the floor`, 0.003)
+				near(foot.CFrame.Position, feet[k].Position, `{shape.name} {id}: a foot slides`, 0.03)
+			end
+			if frame % 10 == 5 and shape.name == "classic" then record(char, `{id}_{frame // 10}`) end
+		end
+		-- the picture of it is a moment of the same move
+		Emotes.apply(rig, move, move.time * 0.42, 1)
+		settle(char, turns)
+		local want = {}
+		for _, name in ORDER do want[name] = char:FindFirstChild(name).CFrame.Position end
+		settle(char, {})
+		local places = Emotes.still(char, id)
+		for _, name in ORDER do near(places[name].Position, want[name], `{id} picture: {name}`) end
+		-- nothing of it is left at the end
+		Emotes.apply(rig, move, move.time, 0)
+		settle(char, turns)
+		for name, at in stand do near(char:FindFirstChild(name).CFrame.Position, at, `{shape.name} {id}: {name} after it`) end
+	end
+end
+for id, effect in KillFx.effects do
+	local model = KillFx.still(id)
+	assert(#model:GetChildren() == effect.count, "every part of it in the picture")
+	for _, p in model:GetChildren() do
+		assert(p.Size.X > 0 and p.CFrame.Position.Magnitude < 3 * S, `{id} flies too far`)
+	end
+	local now = 10
+	env.os.clock = function() return now end
+	for _ = 1, 20 do KillFx.play(id, Vector3.new(0, 5, 0)) end
+	local folder = ws:FindFirstChild("KillFx")
+	assert(#folder:GetChildren() <= 400, `{#folder:GetChildren()} parts for 20 kills at once`)
+	for _ = 1, 80 do
+		now += 1 / 30
+		KillFx.step(1 / 30, now)
+	end
+	for _, p in folder:GetChildren() do assert(p.CFrame.Position.Y < -400, "all put away again") end
+	if outDir then
+		local parts = {}
+		for _, p in model:GetChildren() do
+			table.insert(parts, { kind = p.Name, name = p.Name, size = { p.Size.X / S, p.Size.Y / S, p.Size.Z / S }, cf = { p.CFrame:GetComponents() },
+				color = { p.Color.R, p.Color.G, p.Color.B }, material = p.Material.Name, hidden = false })
+		end
+		table.insert(scene, { shape = "classic", gun = "none", pose = id, parts = parts })
+	end
+end
+KillFx.play("nonsense", Vector3.new())
+print("ok: emotes keep the feet of every shape on the floor, and kill effects clear up after themselves")
 if outDir then
 	fs.writeFile(outDir .. "/scene.json", serde.encode("json", scene))
 end
@@ -604,7 +730,7 @@ def main():
         with open(script, "w") as f:
             f.write(LUAU)
         with open(data, "w") as f:
-            json.dump({"armor": pieces(OUT_GLB), "helmets": pieces(HELMETS_GLB), "guns": pieces(GUNS_GLB)}, f)
+            json.dump({"armor": pieces(OUT_GLB), "helmets": pieces(HELMETS_GLB), "guns": pieces(GUNS_GLB), "skins": pieces(SKINS_GLB)}, f)
         sys.exit(subprocess.run([lune, "run", script, ROOT, data, *out]).returncode)
 
 

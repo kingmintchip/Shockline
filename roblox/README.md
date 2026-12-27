@@ -11,7 +11,9 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
-- `assets/shockline_helmets.glb` - the Dome and Porthole helmets, in one import. Without it everyone wears the Slot.
+- `assets/shockline_helmets.glb` - the Dome, Porthole, Mast, Bulwark and Hare helmets, in one import. Without it everyone wears the Slot.
+- `assets/shockline_skins.glb` - the raised patterns of the nine gun skins, in one import (34 meshes, 600 to 4,400 triangles a
+  skin). Without it skins only change a gun's colours.
 - `assets/shockline_guns.glb` - all eleven guns with first-person hands, both grenades, the Comet and the disc, in one import (192
   meshes, about 5,000 to 9,000 triangles a gun).
 - `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
@@ -34,7 +36,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -44,7 +46,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
-   `assets/shockline_helmets.glb`.
+   `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
    For the other maps, also `assets/gunmetal_visual.glb` and `assets/starlite_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
@@ -289,6 +291,7 @@ Roblox's Input Action System.
 | Settings | M | D-pad down (LB and RB change menu) | Settings button |
 | Shop | B | D-pad down, then LB and RB | Shop button |
 | Level and challenges | J | D-pad down, then LB and RB | Level button |
+| Emote (lobby, and after a match) | T | From the Locker | From the Locker |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
 - The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
@@ -416,12 +419,19 @@ and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a
 The Swarm Pod, Roblox Server Authority (client prediction with rollback), and phone controls.
 
 ## Skins, helmets and trims
-- `src/shared/Cosmetics.luau` lists every item and the rules for colours. The skins in it are placeholders. An id is saved in
-  players' data, so never rename one.
+- `src/shared/Cosmetics.luau` lists every item and the rules for colours. An id is saved in players' data, so never rename
+  one. Only the Night Slot helmet is free; the rest are for the shop or for levels.
+- Gun skins are colours plus raised shapes (`tools/roblox/export_skins.py`), so nothing is uploaded as a picture. The shapes
+  are in groups, A to E; `client/Patterns.luau` colours each group, and moves the colours along the gun on Legendary skins.
+  See them with `python3 tools/roblox/preview_skins.py lune OUT.jpg carbine_confetti,blade_starlite`.
+- Emotes are poses in code (`client/Emotes.luau`), so they fit every avatar. They play in the lobby and after a match (T, or
+  by picking one in the Locker), and a winner's plays by itself. Walking ends one.
+- Kill effects (`client/KillFx.luau`) play where someone you eliminated falls, for everyone, on top of the usual death. For the content rating
+  they are only paper, bubbles and light: nothing red, and nothing that looks like part of a body.
 - Players choose in the Locker (L, or the menus on a controller; `src/client/Locker.luau`). `src/server/Cosmetics.luau` checks
   that they own it and saves it. Other players see it at once. Skins and trims never cover the team colour or shield lights.
 - To hand out an item: `Cosmetics.grant(player, id)` on the server. It doesn't save by itself.
 - To try everything in Studio, set `UnlockAll` (true) on `ServerScriptService.Shockline.Main`.
 - To add a helmet shape, add it to `HELMETS` in `tools/roblox/export_armor.py`, run that, and import
-  `shockline_helmets.glb` again.
+  `shockline_helmets.glb` again. To add a pattern, see `patterns()` in `export_skins.py`.
 - Tests: `lune run tools/roblox/test_cosmetics.luau` and `python3 tools/roblox/test_armor.py`.

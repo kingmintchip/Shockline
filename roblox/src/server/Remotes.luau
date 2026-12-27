@@ -27,6 +27,7 @@ local Remotes = {
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
 	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
 	Equip = remote("Equip"), -- client -> server: wear this in that slot
+	Emote = remote("Emote"), -- client -> server: play the emote I wear; server -> everyone: who plays which
 	Shop = remote("Shop"), -- client -> server: opened it, looked at an offer, or wants to buy one; server -> one client: what came of it
 	Settings = remote("Settings"), -- client -> server: this player's settings, to save
 	Look = remote("Look", true), -- client -> server: how far up you look, for the body others see
@@ -36,7 +37,7 @@ local Remotes = {
 	Push = remote("Push"), -- server -> one client: a blast throws you
 	ShotFx = remote("ShotFx", true), -- server -> everyone: a character's shot
 	HitFx = remote("HitFx"), -- server -> everyone: someone was hurt, and whether shield or body took it
-	Death = remote("Death"), -- server -> everyone: someone died, and what threw the body
+	Death = remote("Death"), -- server -> everyone: someone died, what threw the body, and the killer's kill effect
 	Hud = remote("Hud"), -- server -> one client: hit marker, kill feed, messages, ammo
 }
 folder.Parent = Shared

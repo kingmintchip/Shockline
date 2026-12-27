@@ -9,7 +9,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Guns = require(Shared.Weapons.Guns)
 local GunRig = require(Shared.Weapons.GunRig)
+local Emotes = require(script.Parent.Emotes)
+local KillFx = require(script.Parent.KillFx)
 local Menus = require(script.Parent.Menus)
+local Patterns = require(script.Parent.Patterns)
 
 local player = Players.LocalPlayer
 
@@ -59,7 +62,7 @@ function Preview.gun(id: string, skin: string?): Picture?
 		return nil
 	end
 	local gun = Guns.withoutHands(src :: Model)
-	Guns.wear(gun, Cosmetics.paints(skin))
+	Patterns.wear(gun, skin)
 	local at, size = gun:GetBoundingBox()
 	return { model = gun, middle = at.Position, from = Vector3.new(1, 0.35, -0.35), size = size.Z } -- from its right side, with the barrel pointing right
 end
@@ -87,9 +90,9 @@ function Preview.helmet(id: string): Picture?
 	return { model = helmet, middle = at.Position, from = Vector3.new(0.5, 0.15, -1), size = math.max(size.X, size.Y, size.Z) * 1.1 }
 end
 
--- Your armor on a plain figure, from your own character, in what it wears now. `trim`: in this trim instead. nil while you
--- are dead or have no armor.
-function Preview.figure(close: boolean, trim: string?): Picture?
+-- Your armor on a plain figure, from your own character, in what it wears now. `trim`: in this trim instead. `emote`:
+-- in the middle of it. nil while you are dead or have no armor.
+function Preview.figure(close: boolean, trim: string?, emote: string?): Picture?
 	local char = player.Character
 	local armor, hum = char and char:FindFirstChild("Armor"), char and char:FindFirstChildOfClass("Humanoid")
 	local head, chest = char and char:FindFirstChild("Head"), char and char:FindFirstChild("UpperTorso")
@@ -98,11 +101,19 @@ function Preview.figure(close: boolean, trim: string?): Picture?
 		return nil
 	end
 	local paints = Cosmetics.paints(trim) or {}
+	local places = if emote then Emotes.still(char, emote) else nil
 	local figure = Instance.new("Model")
 	local function add(d: Instance, body: boolean)
 		if d:IsA("BasePart") and d.Transparency < 1 then
 			local p = d:Clone()
 			p:ClearAllChildren()
+			if places then
+				local on = if body then d else (d:FindFirstChildOfClass("Weld") :: any).Part0 -- what a piece of armor sits on
+				local place = places[on.Name]
+				if place then
+					p.CFrame = place * on.CFrame:ToObjectSpace(d.CFrame)
+				end
+			end
 			p.LocalTransparencyModifier = 0 -- your own body is hidden in first person
 			local paint = paints[d:GetAttribute("Mat")]
 			if body then
@@ -172,6 +183,11 @@ function Preview.items(items: { string }): Picture?
 		return Preview.helmet(items[1])
 	elseif slot == "trim" then
 		return Preview.figure(false, items[1])
+	elseif slot == "emote" then
+		return Preview.figure(false, nil, items[1])
+	elseif slot == "kill" then
+		local burst = KillFx.still(items[1])
+		return if burst then { model = burst, middle = Vector3.new(0, 1, 0), from = Vector3.new(0.2, 0.1, -1), size = 10 } else nil
 	end
 	return nil
 end
