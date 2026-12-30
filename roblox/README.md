@@ -283,8 +283,8 @@ The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
 - `client/Quality.luau` watches the frame rate and gives a level: 1 (everything), 0.5 or 0.25. Phones and tablets start at
   0.5. New effects should multiply their counts by `Quality.level()`.
 - Below 1, guns on pads more than 30 m away stop turning, and bodies behind you aren't posed. At 0.25 the bloom goes too.
-- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each. Only the helmet and
-  backpack shells throw shadows, since the body under the rest throws its own. Keep `CastShadow` off on small or moving parts.
+- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each, 52 on a robot. Only the helmet and
+  backpack shells throw shadows, since the body under the rest throws its own. Robots (bots) throw 16 of 52. Keep `CastShadow` off on small or moving parts.
 - `client/Frames.luau` measures each match on the player's device; see `FrameRateLow` under Analytics.
 
 ## Analytics
