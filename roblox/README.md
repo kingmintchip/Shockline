@@ -480,7 +480,7 @@ Import `assets/kosmograd_visual.glb` and set `Map` to `kosmograd`. In Studio, ch
 - It reads as a cold dusk (not midday, not night), but you can still see enemies in the shade. `LIGHTING` in
   `tools/roblox/export_map.py` has the values.
 - Frame rate on a phone, standing in the smoke.
-- It is silent so far: the background loop, siren and engine are in `art/audio/roblox/` but have to be uploaded first.
+- Its background loop plays, the siren comes with the warning, and the engine roars as the smoke starts.
 
 `lune run tools/roblox/test_smoke.luau` checks when the smoke comes and who it hides.
 
