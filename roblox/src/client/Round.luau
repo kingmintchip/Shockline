@@ -3,9 +3,9 @@ local Players = game:GetService("Players")
 
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local Hud = require(script.Parent.Hud)
+local Menus = require(script.Parent.Menus)
 local Range = require(script.Parent.Range)
 local Scoreboard = require(script.Parent.Scoreboard)
-local Social = require(script.Parent.Social)
 local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 
@@ -45,9 +45,9 @@ local function refresh()
 	end
 	local fighting = practising or (phase() == "Playing" and not lobby)
 	Weapons.setPractice(practising)
-	Weapons.setEnabled(fighting and not Social.isOpen())
+	Weapons.setEnabled(fighting and not Menus.isOpen())
 	Hud.setFighting(fighting, practising)
-	Touch.setFighting(fighting and not Social.isOpen())
+	Touch.setFighting(fighting and not Menus.isOpen())
 	Scoreboard.setPinned(phase() == "Results" and not practising)
 end
 
@@ -89,7 +89,7 @@ function Round.start()
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	player:GetAttributeChangedSignal("InLobby"):Connect(refresh)
 	player:GetAttributeChangedSignal("Practice"):Connect(refresh)
-	Social.onToggle = refresh
+	Menus.onToggle = refresh
 	local function onCharacter(char: Model)
 		if fallen then
 			fallen = false

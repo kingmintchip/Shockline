@@ -10,6 +10,7 @@ local T = require(Shared.Tuning)
 local GunPose = require(Shared.Characters.GunPose)
 local Party = require(Shared.Party)
 local Flight = require(Shared.Projectiles)
+local Audio = require(script.Parent.Audio)
 local Quality = require(script.Parent.Quality)
 local S = T.S
 local B = T.Party.bobble
@@ -107,7 +108,7 @@ end
 
 -- ---------------------------------------------------------------- helmets that pop off
 local MOST_HELMETS = 40
-type Loose = { model: Model, ball: BasePart?, still: number }
+type Loose = { model: Model, ball: BasePart?, still: number, fall: number, bounces: number }
 local helmets: { Loose } = {}
 
 -- The helmet over an avatar's head. The robots' helmets are their heads, so they have none to lose.
@@ -189,7 +190,8 @@ function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
 	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
-	table.insert(helmets, { model = model, ball = ball, still = 0 })
+	table.insert(helmets, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
+	Audio.at("boing", middle)
 	while #helmets > math.max(4, MOST_HELMETS * Quality.level()) do
 		(table.remove(helmets, 1) :: Loose).model:Destroy()
 	end
@@ -215,6 +217,16 @@ local function stepHelmets(dt: number)
 			h.model:Destroy()
 			table.remove(helmets, i)
 			continue
+		end
+		local up = h.ball.AssemblyLinearVelocity.Y
+		if up < 0 then
+			h.fall = math.min(h.fall, up)
+		else
+			if h.fall < -2.5 * S and h.bounces < 6 then -- it has just come off the floor
+				h.bounces += 1
+				Audio.at("boing", h.ball.Position, 0.8)
+			end
+			h.fall = 0
 		end
 		h.still = if h.ball.AssemblyLinearVelocity.Magnitude < 0.45 * S then h.still + dt else 0
 		if h.still > 0.5 then

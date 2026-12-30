@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Units = require(script.Parent.Units)
@@ -161,6 +162,7 @@ function Hill.step(now: number, dt: number)
 	if owner == 1 or owner == 2 then
 		for _, u in inside do
 			Units.state[u].hill += dt
+			Events.tell("hill", u, dt)
 		end
 		if now >= syncAt then
 			syncAt = now + 1

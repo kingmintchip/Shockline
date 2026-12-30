@@ -5,6 +5,7 @@ round a limb of a known size. Characters/Armor.luau stretches each slot to the a
 same left and right, so one import serves both sides. The helmet is the Mk2's Slot helmet; the rest is built here to match
 the Mk2 and the first-person sleeves in export_guns.py (dark glove, ribbed wrist, team band, cream shell). Writes:
   roblox/assets/shockline_armor.glb                 every piece in one file, laid out as a suit; one Studio import
+  roblox/assets/shockline_helmets.glb               the helmets players can earn or buy; a second import
   roblox/src/shared/Characters/ArmorRig.luau        what each slot fits, where its pieces go, and every colour
 Usage: python3 tools/roblox/export_armor.py
 """
@@ -16,6 +17,7 @@ from export_map import paint, read_glb
 from export_spaceman import HELMET, ROOT, TURN, Builder, acc
 
 OUT_GLB = os.path.join(ROOT, "roblox/assets/shockline_armor.glb")
+HELMETS_GLB = os.path.join(ROOT, "roblox/assets/shockline_helmets.glb")
 OUT_RIG = os.path.join(ROOT, "roblox/src/shared/Characters/ArmorRig.luau")
 
 # One entry per slot. Metres, facing -Z.
@@ -39,6 +41,14 @@ SLOTS = {
     "boot": {"parts": ["LeftFoot", "RightFoot"], "anchor": [0, -1, 0], "ref": [LEG, 0, 0.28], "limits": [0.4, 2.5], "layout": [0.2, 0, 0]},
 }
 
+# Helmets to swap for the Slot: how each one's materials change. The largest surface takes the team colour, as on the Slot.
+# "forward" brings a material that far towards the front, in metres. "layout" spreads them out in their GLB.
+HELMETS = {
+    "dome": {"swap": {"Shell": "Team", "Suit": "Team", "Team": "Shell", "ShellShade": "Shell"}, "layout": [0, 1.42, 0]},
+    # its window and visor lie inside the solid shell, so they go just in front of it
+    "porthole": {"swap": {"Shell": "Team", "Team": "Shell"}, "forward": {"Glass": 0.022, "Visor": 0.022}, "layout": [0.7, 1.42, 0]},
+}
+
 
 def ring(R, t, n=28, m=8):
     """A torus lying flat round the Y axis."""
@@ -53,6 +63,17 @@ def ring(R, t, n=28, m=8):
     return P, N, np.array(I)
 
 
+def helmet(path, swap):
+    """A helmet's [(material, (positions, normals, triangles))], turned to face -Z, and its glTF materials by name."""
+    j, binc = read_glb(path)
+    out = []
+    for prim in j["meshes"][0]["primitives"]:
+        mat = j["materials"][prim["material"]]["name"][2:]
+        P, N = (acc(j, binc, prim["attributes"][k]).astype(float) @ TURN.T for k in ("POSITION", "NORMAL"))
+        out.append((swap.get(mat, mat), (P, N, acc(j, binc, prim["indices"]).reshape(-1, 3).astype(int))))
+    return out, {m["name"][2:]: m for m in j["materials"]}
+
+
 def build():
     """{(slot, material): [(positions, normals, triangles)]} in each slot's own space."""
     out = {}
@@ -63,14 +84,10 @@ def build():
     def box(slot, mat, size, r, at=(0, 0, 0), seg=2):
         put(slot, mat, rbox(size, r, seg), at)
 
-    j, binc = read_glb(HELMET)
-    for prim in j["meshes"][0]["primitives"]:
-        mat = j["materials"][prim["material"]]["name"][2:]
-        P = acc(j, binc, prim["attributes"]["POSITION"]).astype(float) @ TURN.T
-        N = acc(j, binc, prim["attributes"]["NORMAL"]).astype(float) @ TURN.T
-        # the shell takes the team colour here, and the brow and stripe the Mk2's cream: avatars bring colours of their own,
-        # and the helmet is what shows over cover
-        put("helmet", {"Shell": "Team", "ShellShade": "Shell", "Team": "Shell"}.get(mat, mat), (P, N, acc(j, binc, prim["indices"]).reshape(-1, 3).astype(int)))
+    # the shell takes the team colour here, and the brow and stripe the Mk2's cream: avatars bring colours of their own, and
+    # the helmet is what shows over cover
+    for mat, geo in helmet(HELMET, {"Shell": "Team", "ShellShade": "Shell", "Team": "Shell"})[0]:
+        put("helmet", mat, geo)
 
     put("collar", "ShieldGlow", ring(0.195, 0.038), (0, 0.004, 0))
     put("collar", "Metal", ring(0.222, 0.022, m=6), (0, -0.026, 0))
@@ -103,30 +120,57 @@ def build():
     return out
 
 
-def main():
-    body = {m["name"][2:]: m for m in read_glb(BODY)[0]["materials"]}
-    out, mats, index, pieces, tris = Builder(), [], {}, {}, 0
-    for (slot, mat), parts in sorted(build().items()):
+def write_glb(path, geometry, layouts, looks, paints):
+    """Writes {(slot, material): [geometry]} as one mesh each. Returns {slot: [(mesh name, material, centre)]} and the
+    triangles in each slot, and adds the glTF materials it used to `paints`."""
+    out, mats, index, pieces, tris = Builder(), [], {}, {}, {}
+    for (slot, mat), parts in sorted(geometry.items()):
         base = np.cumsum([0] + [len(p[0]) for p in parts])
         P, N, I = np.vstack([p[0] for p in parts]), np.vstack([p[1] for p in parts]), np.vstack([p[2] + b for p, b in zip(parts, base)])
         if mat not in index:
             index[mat] = len(mats)
-            mats.append({k: v for k, v in body[mat].items() if k != "extensions"})
+            mats.append({k: v for k, v in looks[mat].items() if k != "extensions"})
+            paints.setdefault(mat, mats[-1])
         name = f"{slot}__{mat}"
-        out.mesh(name, P + SLOTS[slot]["layout"], N, I, index[mat])
+        out.mesh(name, P + layouts[slot], N, I, index[mat])
         pieces.setdefault(slot, []).append((name, mat, (P.min(0) + P.max(0)) / 2))
-        tris += len(I) * len(SLOTS[slot]["parts"])
+        tris[slot] = tris.get(slot, 0) + len(I)
 
+    scene = os.path.splitext(os.path.basename(path))[0]
     gj = {"asset": {"version": "2.0", "generator": "Shockline export_armor.py"}, "scene": 0,
-          "scenes": [{"name": "shockline_armor", "nodes": list(range(len(out.nodes)))}],
+          "scenes": [{"name": scene, "nodes": list(range(len(out.nodes)))}],
           "nodes": out.nodes, "meshes": out.meshes, "materials": mats, "accessors": out.accs, "bufferViews": out.views,
           "buffers": [{"byteLength": len(out.bin)}]}
     js = json.dumps(gj, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4)
     bb = bytes(out.bin) + b"\0" * (-len(out.bin) % 4)
-    with open(OUT_GLB, "wb") as f:
+    with open(path, "wb") as f:
         f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(bb)))
         f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
         f.write(struct.pack("<II", len(bb), 0x004E4942) + bb)
+    return pieces, tris
+
+
+def slot_lines(slot, sp, pieces):
+    anchor = f'"{sp["anchor"]}"' if isinstance(sp["anchor"], str) else vec(sp["anchor"])
+    L = [f"\t\t{slot} = {{", "\t\t\tparts = {" + ", ".join(f'"{p}"' for p in sp["parts"]) + "},", f"\t\t\tanchor = {anchor},"]
+    if "ref" in sp:
+        L += [f"\t\t\tref = {vec(sp['ref'])},", f"\t\t\tlimits = {vec(sp['limits'])},"]
+    L += [f"\t\t\tlayout = {vec(sp['layout'])},", "\t\t\tpieces = {"]
+    L += [f'\t\t\t\t{{ name = "{n}", mat = "{m}", center = {vec(c)} }},' for n, m, c in pieces]
+    return L + ["\t\t\t},", "\t\t},"]
+
+
+def main():
+    looks, paints = {m["name"][2:]: m for m in read_glb(BODY)[0]["materials"]}, {}
+    pieces, tris = write_glb(OUT_GLB, build(), {k: sp["layout"] for k, sp in SLOTS.items()}, looks, paints)
+    geometry, more = {}, {}
+    for name, sp in HELMETS.items():
+        parts, own = helmet(os.path.join(ROOT, f"art/export/godot/helmets/helmet_{name}.glb"), sp["swap"])
+        more = {**own, **more}
+        for mat, (P, N, I) in parts:
+            geo = (P - [0, 0, sp.get("forward", {}).get(mat, 0)], N, I)
+            geometry.setdefault((name, mat), []).append(geo)
+    extra, more_tris = write_glb(HELMETS_GLB, geometry, {k: sp["layout"] for k, sp in HELMETS.items()}, {**more, **looks}, paints)
 
     L = ["-- GENERATED by tools/roblox/export_armor.py. Do not edit by hand.",
          "-- Metres, facing -Z. Each slot has its own space, with its origin at `anchor` on the avatar part that wears it:",
@@ -135,21 +179,20 @@ def main():
          "-- limits: smallest and largest stretch. layout: where the slot sits in shockline_armor.glb.",
          "return {", "\tslots = {"]
     for slot, sp in SLOTS.items():
-        anchor = f'"{sp["anchor"]}"' if isinstance(sp["anchor"], str) else vec(sp["anchor"])
-        L += [f"\t\t{slot} = {{", "\t\t\tparts = {" + ", ".join(f'"{p}"' for p in sp["parts"]) + "},", f"\t\t\tanchor = {anchor},"]
-        if "ref" in sp:
-            L += [f"\t\t\tref = {vec(sp['ref'])},", f"\t\t\tlimits = {vec(sp['limits'])},"]
-        L += [f"\t\t\tlayout = {vec(sp['layout'])},", "\t\t\tpieces = {"]
-        L += [f'\t\t\t\t{{ name = "{n}", mat = "{m}", center = {vec(c)} }},' for n, m, c in pieces[slot]]
-        L += ["\t\t\t},", "\t\t},"]
-    L += ["\t},", "\t-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.", "\tpaints = {"]
-    for m in mats:
+        L += slot_lines(slot, sp, pieces[slot])
+    L += ["\t},", "\t-- what can replace the helmet slot, from shockline_helmets.glb", "\thelmets = {"]
+    for name, sp in HELMETS.items():
+        L += slot_lines(name, {**SLOTS["helmet"], "layout": sp["layout"]}, extra[name])
+    L += ["\t},", "\t-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: glass.", "\tpaints = {"]
+    for name, m in paints.items():
         p = paint(m)
-        L.append(f"\t\t{m['name'][2:]} = {{ color = {{{', '.join(map(str, p['color']))}}}, neon = {str(p['neon']).lower()}, metal = {str(p['metal']).lower()} }},")
+        alpha = f", alpha = {p['alpha']}" if "alpha" in p else ""
+        L.append(f"\t\t{name} = {{ color = {{{', '.join(map(str, p['color']))}}}, neon = {str(p['neon']).lower()}, metal = {str(p['metal']).lower()}{alpha} }},")
     L += ["\t},", "\tteam = \"Team\", -- the material that takes the player's colour", "}"]
     with open(OUT_RIG, "w") as f:
         f.write("\n".join(L) + "\n")
-    print(f"wrote {os.path.relpath(OUT_GLB, ROOT)} ({len(out.nodes)} meshes, {tris} triangles per player) and {os.path.relpath(OUT_RIG, ROOT)}")
+    print(f"wrote {os.path.relpath(OUT_GLB, ROOT)} ({sum(tris[s] * len(SLOTS[s]['parts']) for s in tris)} triangles per player), "
+          f"{os.path.relpath(HELMETS_GLB, ROOT)} ({more_tris}) and {os.path.relpath(OUT_RIG, ROOT)}")
 
 
 if __name__ == "__main__":

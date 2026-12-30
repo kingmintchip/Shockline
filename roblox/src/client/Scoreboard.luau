@@ -19,13 +19,13 @@ local held, tapped, pinned = false, false, false
 local gui = Instance.new("ScreenGui")
 gui.Name = "ShocklineScoreboard"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 gui.DisplayOrder = 5
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.52)
+panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
 panel.BackgroundTransparency = 0.2
 panel.BorderSizePixel = 0
@@ -136,7 +136,7 @@ function Scoreboard.start()
 	-- A clear button over the score in the corner (Hud's scoreText), for touch.
 	local tap = Instance.new("TextButton")
 	tap.AnchorPoint = Vector2.new(1, 0)
-	tap.Position = UDim2.new(1, -24, 0, 16)
+	tap.Position = UDim2.new(1, -24, 0, 4)
 	tap.Size = UDim2.fromOffset(170, 44)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""

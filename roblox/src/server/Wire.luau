@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Flight = require(Shared.Projectiles)
+local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
@@ -190,6 +191,7 @@ function Wire.step(now: number, dt: number)
 	core:SetAttribute("ReturnsIn", if returnAt < math.huge then math.max(0, math.ceil(returnAt - now)) else nil)
 	if carrier and team then
 		Units.state[carrier].hill += dt
+		Events.tell("hill", carrier, dt)
 		if now >= syncAt then
 			syncAt = now + 1
 			Units.syncBoard()

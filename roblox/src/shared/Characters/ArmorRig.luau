@@ -120,7 +120,34 @@ return {
 			},
 		},
 	},
-	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny.
+	-- what can replace the helmet slot, from shockline_helmets.glb
+	helmets = {
+		dome = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {0.0, 1.42, 0.0},
+			pieces = {
+				{ name = "dome__Glass", mat = "Glass", center = {0.0, 0.2232, 0.0} },
+				{ name = "dome__Metal", mat = "Metal", center = {0.0, 0.1023, 0.0} },
+				{ name = "dome__Shell", mat = "Shell", center = {0.0, 0.1116, 0.0} },
+				{ name = "dome__Team", mat = "Team", center = {0.0, 0.1674, 0.0} },
+				{ name = "dome__Visor", mat = "Visor", center = {0.0, 0.2325, -0.1069} },
+			},
+		},
+		porthole = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {0.7, 1.42, 0.0},
+			pieces = {
+				{ name = "porthole__Brass", mat = "Brass", center = {0.0, 0.2395, -0.0684} },
+				{ name = "porthole__Glass", mat = "Glass", center = {0.0, 0.1953, -0.2033} },
+				{ name = "porthole__Shell", mat = "Shell", center = {0.0, 0.1953, 0.0} },
+				{ name = "porthole__Team", mat = "Team", center = {0.0, 0.1953, 0.0} },
+				{ name = "porthole__Visor", mat = "Visor", center = {0.0, 0.1953, -0.208} },
+			},
+		},
+	},
+	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: glass.
 	paints = {
 		Shell = { color = {238, 227, 204}, neon = false, metal = false },
 		Suit = { color = {42, 39, 49}, neon = false, metal = false },
@@ -132,6 +159,8 @@ return {
 		PackLight1 = { color = {63, 246, 255}, neon = true, metal = false },
 		PackLight2 = { color = {63, 246, 255}, neon = true, metal = false },
 		PackLight3 = { color = {63, 246, 255}, neon = true, metal = false },
+		Glass = { color = {159, 232, 255}, neon = false, metal = false, alpha = 0.35 },
+		Brass = { color = {201, 160, 80}, neon = false, metal = true },
 	},
 	team = "Team", -- the material that takes the player's colour
 }
