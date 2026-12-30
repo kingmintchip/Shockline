@@ -52,8 +52,8 @@ snow.SpreadAngle = Vector2.new(25, 25)
 
 local smokePart, smoke = emitterPart("ShocklineSmoke")
 smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
-smoke.Color = ColorSequence.new(Color3.fromRGB(228, 226, 220))
-smoke.LightInfluence = 0.6
+smoke.Color = ColorSequence.new(Color3.fromRGB(196, 198, 206))
+smoke.LightInfluence = 0.25 -- or the lamps turn it orange
 smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2 * S), NumberSequenceKeypoint.new(0.3, 2.8 * S), NumberSequenceKeypoint.new(1, 2.8 * S) })
 smoke.Transparency = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.1), NumberSequenceKeypoint.new(0.6, 0.15), NumberSequenceKeypoint.new(1, 1),
@@ -113,7 +113,8 @@ function Weather.step(now: number)
 	local full = at.Size - Vector3.one * S -- the puffs are wider than where they start
 	smokePart.Size = Vector3.new(full.X, full.Y, full.Z * reach)
 	smokePart.Position = at.Position - Vector3.new(0, 0, full.Z * (1 - reach) / 2)
-	smoke.Rate = PUFFS * math.max(LEAST, Quality.level())
+	-- twice as many at first, so it looks thick as soon as it hides you from bots
+	smoke.Rate = PUFFS * math.max(LEAST, Quality.level()) * (if age < ROLL then 2 else 1)
 end
 
 return Weather

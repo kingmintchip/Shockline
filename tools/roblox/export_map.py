@@ -67,17 +67,18 @@ LIGHTING = {
         "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},
                    {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
-    # Cosmic modernism: a cold winter dusk, slate-blue shade under a low peach sun. Lamps are the browser's three, sodium
-    # orange: one in each lab, one under the saucer. First values, not yet seen in Studio.
+    # Cosmic modernism: a cold winter dusk, slate-blue shade under a sun on the horizon. Any earlier and Roblox's sky is a
+    # midday blue; any later and it is night. Lamps are the browser's three, one in each lab and one under the saucer, kept
+    # weak: brighter ones turned the whole map orange. Picked in Studio.
     "kosmograd": {
-        "lighting": {"ClockTime": 17.2, "Brightness": 2, "ExposureCompensation": 0, "Ambient": [74, 82, 108],
-                     "OutdoorAmbient": [112, 124, 156], "ColorShift_Top": [90, 60, 36]},
-        "atmosphere": {"Density": 0.26, "Haze": 1.4, "Glare": 0.2, "Color": [118, 130, 166], "Decay": [224, 160, 122]},
+        "lighting": {"ClockTime": 17.8, "Brightness": 1.6, "ExposureCompensation": 0, "Ambient": [66, 74, 104],
+                     "OutdoorAmbient": [98, 110, 148], "ColorShift_Top": [60, 40, 26]},
+        "atmosphere": {"Density": 0.36, "Haze": 2.2, "Glare": 0.2, "Color": [92, 106, 148], "Decay": [214, 140, 104]},
         "grade": {"Saturation": 0.1, "TintColor": [244, 246, 255]},
         "bloom": {"Intensity": 0.4, "Size": 22, "Threshold": 1.7},
-        "lights": [{"pos": [-26, 6.4, 0], "range": 16, "color": [255, 150, 60], "brightness": 1.5},
-                   {"pos": [26, 6.4, 0], "range": 16, "color": [255, 150, 60], "brightness": 1.5},
-                   {"pos": [0, 4.8, 3.2], "range": 14, "color": [255, 150, 60], "brightness": 1.5}]},
+        "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5},
+                   {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5},
+                   {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5}]},
 }
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is

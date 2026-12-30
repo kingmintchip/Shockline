@@ -477,8 +477,8 @@ Import `assets/kosmograd_visual.glb` and set `Map` to `kosmograd`. In Studio, ch
 - 77 s into a match a siren and a message warn you, at 80 s smoke rolls south down the trench, and by 90 s it is gone. You
   can't see through it, also at the lowest graphics level, and enemies in it lose their outline. Shots still go through.
 - Snow falls round you on the map, not in the lobby.
-- It reads as a cold dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds
-  first values, not yet compared with the browser.
+- It reads as a cold dusk (not midday, not night), but you can still see enemies in the shade. `LIGHTING` in
+  `tools/roblox/export_map.py` has the values.
 - Frame rate on a phone, standing in the smoke.
 - It is silent so far: the background loop, siren and engine are in `art/audio/roblox/` but have to be uploaded first.
 
