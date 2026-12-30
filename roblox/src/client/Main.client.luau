@@ -13,6 +13,7 @@
 --   Frost      the Chill Ray's frost, on you and on others
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
+--   Weather    snow, and the smoke of Kosmograd's engine test
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped helmets and confetti
@@ -80,6 +81,7 @@ local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
 local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
+local Weather = require(script.Parent.Weather)
 local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
@@ -129,6 +131,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Patterns.step(now)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Audio.step(now, if armed then char else nil)
+	Weather.step(now)
+	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)
 	Hud.step(dt, now, char)

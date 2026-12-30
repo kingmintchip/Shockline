@@ -49,10 +49,13 @@ return {
 	land = { takes = 1, level = 0.0152, own = 0.6, carry = 1.41 },
 	lanesOn = { takes = 1, level = 0.0966, own = 1, carry = 1.32 },
 	lanesOff = { takes = 1, level = 0.0728, own = 1, carry = 1.34 },
+	siren = { takes = 1, level = 0.1547, own = 1, carry = 1.41 },
+	engineTest = { takes = 1, level = 0.6885, own = 1, carry = 1.47 },
 	partyHorn = { takes = 1, level = 0.7068, own = 1, carry = 1.50 },
 	boing = { takes = 1, level = 0.3353, own = 1, carry = 1.26 },
 	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
 	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
 	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
 	amb_halcyon = { takes = 0, level = 0.1874, own = 1, carry = 1 },
+	amb_kosmograd = { takes = 0, level = 0.1943, own = 1, carry = 1 },
 } :: { [string]: Recording }
