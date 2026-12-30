@@ -27,7 +27,7 @@ local HttpService = {
 local function newServer(o: any?)
 	local options = o or {}
 	local s: any = { now = MONDAY, clock = 0, data = {}, granted = {}, state = {}, team = {}, sent = {}, printed = {}, warned = 0, waiting = {} }
-	local loaded: any = nil
+	local loaded = {}
 	local added, removing = {}, {}
 	local remote: any = nil
 	local task = {
@@ -77,7 +77,7 @@ local function newServer(o: any?)
 	local modules: any = {
 		Tuning = T, Levels = Levels,
 		Cosmetics = { grant = function(p, id) s.granted[p] = s.granted[p] or {}; s.granted[p][id] = true; return true end },
-		Profile = { get = function(p) return s.data[p] end, onLoaded = function(f) loaded = f end },
+		Profile = { get = function(p) return s.data[p] end, onLoaded = function(f) table.insert(loaded, f) end },
 		Units = { state = s.state, isPlayer = function(u) return not u.IsBot end, teamIndex = function(u) return s.team[u] end },
 		Config = { analyticsLog = options.log == true }, Host = Host, Modes = { id = "slayer", now = T.Modes.slayer, title = function() return T.Modes.slayer.name end }, World = { map = { title = "Confetti" } },
 		Remotes = { Device = "Device" }, Suspicion = { listen = function(_, f) remote = f end },
@@ -88,13 +88,16 @@ local function newServer(o: any?)
 			game = { GetService = function(_, n) return services[n] end }, script = { Parent = names }, task = task,
 			require = function(m) return modules[m] end, os = { time = function() return math.floor(s.now) end, clock = function() return s.clock end },
 			print = function(m) table.insert(s.printed, m) end, warn = function() s.warned += 1 end,
-			Enum = { AnalyticsCustomFieldKeys = { CustomField01 = { Name = "1" }, CustomField02 = { Name = "2" }, CustomField03 = { Name = "3" } } },
+			Enum = { AnalyticsEconomyFlowType = { Source = "in", Sink = "out" }, AnalyticsEconomyTransactionType = { Gameplay = { Name = "Gameplay" }, Shop = { Name = "Shop" } }, AnalyticsCustomFieldKeys = { CustomField01 = { Name = "1" }, CustomField02 = { Name = "2" }, CustomField03 = { Name = "3" } } },
 		})
 	end
 	modules.Events = load("Events")
 	s.tell = modules.Events.tell
+	modules.Bolts = load("Bolts")
+	s.Bolts = modules.Bolts
 	local Progress = load("Progress")
 	s.Analytics = load("Analytics")
+	modules.Bolts.start()
 	Progress.start()
 	s.Analytics.start()
 	function s.join(name, bot: boolean?)
@@ -109,8 +112,9 @@ local function newServer(o: any?)
 	end
 	function s.load(p, data: any?, new: boolean?)
 		s.data[p] = data or { xp = 0, challenges = { day = 0, daily = {}, week = 0, weekly = {} } }
+		s.data[p].currency, s.data[p].currencyEarned = 0, 0
 		p:SetAttribute("NewPlayer", new ~= false)
-		loaded(p)
+		for _, f in loaded do f(p) end
 	end
 	function s.leave(p)
 		for _, f in removing do f(p) end
@@ -292,6 +296,39 @@ test("what is earned before the data arrives is added, and levels hand out their
 	check(s.data[p].xp >= total and p:GetAttribute("Level") == 5, "early kills lost")
 	check(s.granted[p].trim_gold and s.granted[p].helmet_dome and not s.granted[p].trim_mint, "rewards")
 	check(#events(s, "LogCustomEvent", "LevelReached") == 0, "sent before we know the device")
+end)
+
+test("matches and challenges pay Bolts, once, and also before the data arrives", function()
+	local s = newServer()
+	local p, q, idle, bot = s.join("p"), s.join("q"), s.join("idle"), s.join("bot", true)
+	s.team[p], s.team[q], s.team[idle], s.team[bot] = 1, 2, 1, 2
+	local c = dayWith(s, "shield")
+	for _, x in { p, q, idle } do s.device(x, "phone") end
+	s.load(p)
+	s.load(idle)
+	s.tell("hurt", bot, p, "Frag", "body")
+	s.tell("hurt", p, q, "Frag", "body")
+	s.tell("finished", 1)
+	local function challenges(d)
+		local sum = 0
+		for _, t in { { Levels.daily(d.challenges.day), d.challenges.daily, Levels.BOLTS.daily }, { Levels.weekly(d.challenges.week), d.challenges.weekly, Levels.BOLTS.weekly } } do
+			for _, ch in t[1] do sum += if (t[2][ch.id] or 0) >= ch.goal then t[3] else 0 end
+		end
+		return sum
+	end
+	check(s.data[p].currency == 25 + challenges(s.data[p]), "a win gives 25, got " .. s.data[p].currency)
+	check(s.data[idle].currency == 0, "Bolts for doing nothing")
+	s.load(q)
+	check(s.data[q].currency == 15 + challenges(s.data[q]) and q:GetAttribute("Bolts") == s.data[q].currency, "early Bolts lost")
+	local before = s.data[p].currency
+	for _ = 1, 100 do s.tell("hurt", bot, p, "Frag", "pop") end
+	check(s.data[p].challenges.daily[c.id] == c.goal and s.data[p].currency >= before + Levels.BOLTS.daily and s.data[p].currency == 25 + challenges(s.data[p]), "a challenge pays once")
+	s.run(2)
+	check(serde.decode("json", p:GetAttribute("Progress")).bolts == s.data[p].currencyEarned, "shown")
+	check(s.Bolts.spend(p, 10, "carbine_mint") and not s.Bolts.spend(p, 99999, "x"), "spending")
+	local out = events(s, "LogEconomyEvent")
+	local last = out[#out]
+	check(last[3] == "out" and last[4] == "Bolts" and last[5] == 10 and last[6] == s.data[p].currency and last[8] == "carbine_mint", "economy event")
 end)
 
 -- ---------------------------------------------------------------- analytics

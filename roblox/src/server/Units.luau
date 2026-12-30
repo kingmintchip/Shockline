@@ -309,7 +309,22 @@ function Units.addLeaderstats(p: Player)
 	local d = Instance.new("IntValue")
 	d.Name = "Deaths"
 	d.Parent = ls
+	for _, name in { "Wins", "Streak" } do
+		local v = Instance.new("IntValue")
+		v.Name = name
+		v.Parent = ls
+	end
 	ls.Parent = p
+	Units.showCareer(p)
+end
+
+-- Copies a player's wins and win streak (server Boards.luau) to their leaderstats.
+function Units.showCareer(p: Player)
+	local ls = p:FindFirstChild("leaderstats") :: any
+	if ls then
+		ls.Wins.Value = p:GetAttribute("Wins") or 0
+		ls.Streak.Value = p:GetAttribute("WinStreak") or 0
+	end
 end
 
 -- Everyone, best first: most time on the hill or with the core (in Hill Hop and Live Wire), then most kills, then fewest deaths.
@@ -336,8 +351,10 @@ function Units.syncBoard()
 	local board = {}
 	for i, s in Units.standings() do
 		local u = s.unit
+		local human = Units.isPlayer(u)
 		board[i] = {
-			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not Units.isPlayer(u),
+			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not human,
+			wins = if human then u:GetAttribute("Wins") else nil, streak = if human then u:GetAttribute("WinStreak") else nil,
 			hill = if Modes.isTimed() then s.hill else nil,
 		}
 	end

@@ -1,6 +1,7 @@
 -- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
 -- in Tuning and for the frag, pulse and comet that fly.
--- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns").
+-- Needs roblox/assets/shockline_guns.glb brought in with File > Import 3D (a model named "shockline_guns"). The raised patterns
+-- of the skins come from shockline_skins.glb, a second import, and end up in ReplicatedStorage.ShocklineSkins.
 -- World.luau calls Guns.install() at server start; the client's ViewModel.luau shows the result.
 --
 -- Each finished model has its pivot at the grip and points down -Z:
@@ -13,6 +14,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Parent.Tuning)
 local RIG = require(script.Parent.GunRig)
+local SKINS = require(script.Parent.SkinRig)
 local S = T.S
 
 local Guns = {}
@@ -21,15 +23,19 @@ local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
 end
 
-function Guns.findImport(): Instance?
+local function findModel(name: string): Instance?
 	for _, place in { workspace :: Instance, ServerStorage } do
 		for _, d in place:GetDescendants() do
-			if d:IsA("Model") and string.lower(d.Name) == "shockline_guns" then
+			if d:IsA("Model") and string.lower(d.Name) == name then
 				return d
 			end
 		end
 	end
 	return nil
+end
+
+function Guns.findImport(): Instance?
+	return findModel("shockline_guns")
 end
 
 export type Match = { part: BasePart, want: Vector3 }
@@ -165,8 +171,90 @@ function Guns.build(import: Instance): { [string]: Model }?
 	return out
 end
 
+-- Builds each skin's pattern: a model of loose, anchored parts in the gun's own space, with attributes Piece and Group.
+-- Client Patterns.luau puts copies on guns. A skin that the import lacks is only painted.
+function Guns.buildSkins(import: Instance): { [string]: Model }?
+	local byName: { [string]: BasePart } = {}
+	for _, d in import:GetDescendants() do
+		if d:IsA("BasePart") then
+			byName[d.Name] = d
+		end
+	end
+	local matches: { Match } = {}
+	for _, skin in SKINS do
+		for _, pc in skin.pieces do
+			local part = byName[pc.name]
+			if part then
+				table.insert(matches, { part = part, want = v3(pc.center) + Vector3.new(skin.layout * S, 0, 0) })
+			end
+		end
+	end
+	if #matches == 0 then
+		return nil
+	end
+	local scale, turn, err = Guns.solveImport(matches)
+	if err > 0.01 * S then
+		warn(`[Shockline] shockline_skins doesn't match SkinRig.luau (off by {err / S} m). Run export_skins.py and import again.`)
+		return nil
+	end
+	local out = {}
+	for id, skin in SKINS do
+		local model = Instance.new("Model")
+		model.Name = id
+		for _, pc in skin.pieces do
+			local src = byName[pc.name]
+			if not src then
+				warn(`[Shockline] shockline_skins has no piece "{pc.name}". Import roblox/assets/shockline_skins.glb again.`)
+				continue
+			end
+			local p = src:Clone()
+			p:ClearAllChildren()
+			p.Name = pc.name
+			p.Size = src.Size * scale
+			p.CFrame = CFrame.new(v3(pc.center)) * turn * src.CFrame.Rotation
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = false
+			p.Transparency = 0
+			p:SetAttribute("Piece", pc.piece)
+			p:SetAttribute("Group", pc.group)
+			p.Parent = model
+		end
+		out[id] = model
+	end
+	return out
+end
+
+local function installSkins()
+	local import = findModel("shockline_skins")
+	if not import then
+		warn("[Shockline] No \"shockline_skins\" model found, so skins have no patterns. Import roblox/assets/shockline_skins.glb with File > Import 3D.")
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ShocklineSkins"
+	local built = Guns.buildSkins(import)
+	if built then
+		for _, model in built do
+			model.Parent = folder
+		end
+	end
+	local old = ReplicatedStorage:FindFirstChild("ShocklineSkins")
+	if old then
+		old:Destroy()
+	end
+	folder.Parent = ReplicatedStorage
+	if import:IsDescendantOf(workspace) then
+		import.Parent = ServerStorage
+	end
+end
+
 -- Builds the guns into ReplicatedStorage.ShocklineModels and moves the import out of the arena. Call once on the server.
 function Guns.install(): boolean
+	installSkins()
 	local import = Guns.findImport()
 	if not import then
 		warn("[Shockline] No \"shockline_guns\" model found. Import roblox/assets/shockline_guns.glb with File > Import 3D. Block guns are used instead.")

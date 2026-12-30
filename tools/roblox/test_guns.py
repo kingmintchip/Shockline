@@ -55,7 +55,7 @@ for _, scale in { 1, 3.5714, 0.1 } do
 	for quarter = 0, 3 do
 		for _, baked in { true, false } do
 			local ok, game, warned = run(scale, quarter, baked, nil)
-			assert(ok, "install failed: " .. tostring(warned[1]))
+			assert(ok, "install failed: " .. tostring(warned[2]))
 			local models = game:GetService("ReplicatedStorage"):FindFirstChild("ShocklineModels")
 			for id, g in RIG.guns do
 				local model = models:FindFirstChild(id)
@@ -88,7 +88,7 @@ end
 assert(worst < 0.0005, `pieces are up to {worst} m off`)
 local ok, game, warned = run(1, 2, false, "pistol__Slide__GunCeramic")
 local models = game:GetService("ReplicatedStorage"):FindFirstChild("ShocklineModels")
-assert(ok and #warned == 1, "a missing piece should be reported")
+assert(ok and #warned == 2, "a missing piece should be reported")
 assert(models:FindFirstChild("carbine") and not models:FindFirstChild("pistol"), "only the gun it belongs to is left out")
 print(`ok: {count} pieces checked over 24 import variations, worst error {string.format("%.6f", worst)} m; a gun with a missing piece is reported and left out`)
 '''

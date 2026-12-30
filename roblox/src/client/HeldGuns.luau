@@ -12,6 +12,7 @@ local Cosmetics = require(Shared.Cosmetics)
 local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
+local Patterns = require(script.Parent.Patterns)
 local S = T.S
 
 local HeldGuns = {}
@@ -154,7 +155,7 @@ function HeldGuns.step(dt: number, now: number)
 		local skin = Cosmetics.worn(h.owner, id)
 		if skin ~= h.skin and h.gun then
 			h.skin = skin
-			Guns.wear(h.gun, Cosmetics.paints(skin))
+			Patterns.wear(h.gun, skin)
 		end
 		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
 			continue

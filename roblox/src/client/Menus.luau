@@ -19,7 +19,7 @@ Menus.onToggle = function() end -- Round.luau sets this
 Menus.NARROW, Menus.WIDE = 260, 400
 Menus.NAVY, Menus.CYAN, Menus.WHITE, Menus.GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
 Menus.BUTTON = Color3.fromRGB(48, 56, 92)
--- What the buttons take up on touch, two to a line, from the top left. Touch.luau keeps the fire buttons out of it.
+-- What the buttons take up on touch, three to a line, from the top left. Touch.luau keeps the fire buttons out of it.
 Menus.TOUCH_AREA = Vector2.new(202, 102)
 
 local NAVY, CYAN, WHITE = Menus.NAVY, Menus.CYAN, Menus.WHITE
@@ -163,9 +163,9 @@ local function placeAll(height: number, lobby: boolean)
 	local using = UserInputService.PreferredInput
 	local touch = using == Enum.PreferredInput.Touch
 	local ids = sorted()
-	local w = if touch then 92 else 132
+	local w = if touch then 58 else 132
 	local h = if touch then 44 else 32 -- big enough for a thumb
-	local columns = if touch then 2 else 1
+	local columns = if touch then 3 else 1
 	local lines = math.ceil(#ids / columns)
 	for i, id in ids do
 		local m, b = menus[id], openers[id]
@@ -173,7 +173,7 @@ local function placeAll(height: number, lobby: boolean)
 		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (h + GAP))
 		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (h + GAP)) / 2 - 8)
 		b.Size = UDim2.fromOffset(w, h)
-		b.TextSize = if touch then 13 else 14
+		b.TextSize = if touch then 12 else 14
 		b.Text = (if m.shown then m.shown() else m.title) .. (if using == Enum.PreferredInput.KeyboardAndMouse then `  [{m.key.Name}]` else "")
 		b.BackgroundColor3 = if id == current then CYAN else NAVY
 		b.TextColor3 = if id == current then NAVY else WHITE
@@ -187,9 +187,20 @@ local function placeAll(height: number, lobby: boolean)
 	panel.Position = if right then UDim2.new(1, -EDGE, 0, y) else UDim2.fromOffset(x, y)
 end
 
+local function inLobby(): boolean
+	return player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
+end
+
+-- The width and height a page can have before the panel is shrunk to fit: clear of the buttons, and in the lobby of the vote
+-- cards. page.y ends one GAP below the last row.
+function Menus.room(): Vector2
+	local view = camera.ViewportSize
+	return Vector2.new(view.X - 240 - 2 * EDGE, (view.Y - 100) * (if inLobby() then 0.72 else 1) - 14)
+end
+
 -- Draws the open menu again, and the buttons. With an id, only bothers if that is the menu on screen.
 function Menus.draw(id: string?)
-	local lobby = player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
+	local lobby = inLobby()
 	local m = current and menus[current]
 	panel.Visible = m ~= nil
 	if not m then
@@ -212,9 +223,8 @@ function Menus.draw(id: string?)
 	rows.Size = UDim2.fromOffset(page.width, page.y)
 	local width, height = page.width + 2 * EDGE, page.y + 14
 	panel.Size = UDim2.fromOffset(width, height)
-	-- fit phones; in the lobby, stay above the vote cards
-	local view = camera.ViewportSize
-	scale.Scale = math.min(1, (view.Y - 100) * (if lobby then 0.72 else 1) / height, (view.X - 240) / width)
+	local room = Menus.room() -- fit phones
+	scale.Scale = math.min(1, (room.Y + 14) / height, (room.X + 2 * EDGE) / width)
 	placeAll(height * scale.Scale, lobby)
 	if keep then
 		GuiService.SelectedObject = rows:FindFirstChild(keep, true) :: GuiObject?
@@ -290,6 +300,7 @@ function Menus.add(id: string, menu: Menu)
 	b.Name = "Open_" .. id
 	b.BackgroundTransparency = 0.3
 	b.Font = Enum.Font.GothamBold
+	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Selectable = false
 	b.Visible = false
 	b.Parent = gui
