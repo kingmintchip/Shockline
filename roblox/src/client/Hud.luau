@@ -63,17 +63,33 @@ local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = 
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
--- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle, smaller. The grenades are
+-- on their button (Touch.luau). Tapping the ammo reloads.
+local ammoButton = Instance.new("TextButton")
+ammoButton.Name = "AmmoTap"
+ammoButton.AnchorPoint = Vector2.new(0.5, 1)
+ammoButton.Position = UDim2.new(0.5, 0, 1, 0)
+ammoButton.Size = UDim2.fromOffset(120, 48)
+ammoButton.BackgroundTransparency = 1
+ammoButton.Text = ""
+ammoButton.Selectable = false
+ammoButton.Parent = gui
+Hud.ammoButton = ammoButton
 local function placeAmmo()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
-	for l, up in { [ammoText] = 0, [weaponText] = 40, [grenadeText] = 64 } do
+	local at = if touch then UDim2.new(0.5, 0, 1, -4) else UDim2.new(1, -24, 1, -20)
+	for l, up in { [ammoText] = 0, [weaponText] = if touch then 26 else 40, [grenadeText] = 64 } do
 		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
 		l.Position = at - UDim2.fromOffset(0, up)
 		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
 	end
-	for _, b in { shieldBar, healthBar } do
-		b.Size = UDim2.fromOffset(if touch then 260 else 320, 12) -- clear of the menu buttons on a small phone
+	ammoText.Size = UDim2.fromOffset(300, if touch then 26 else 40)
+	ammoText.TextSize = if touch then 22 else 34
+	weaponText.Size = UDim2.fromOffset(300, if touch then 16 else 20)
+	weaponText.TextSize = if touch then 12 else 16
+	for b, y in { [shieldBar] = 6, [healthBar] = if touch then 17 else 22 } do
+		b.Size = UDim2.fromOffset(if touch then 200 else 320, if touch then 8 else 12)
+		b.Position = UDim2.new(0.5, 0, 0, y)
 	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
@@ -221,13 +237,23 @@ function Hud.center(text: string, seconds: number, color: Color3?)
 	centerUntil = os.clock() + seconds
 end
 
+-- The grenades in words, or on touch the ammo as a button.
+local function showExtras()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	grenadeText.Visible = fighting and not touch
+	ammoButton.Visible = fighting and touch
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(showExtras)
+showExtras()
+
 -- Shows or hides what you only need in a fight. On the practice range nothing hurts you, so the banner stays in place of the
 -- bars.
 function Hud.setFighting(on: boolean, practising: boolean?)
 	fighting = on
-	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, hillText } do
 		g.Visible = on
 	end
+	showExtras()
 	cross.Visible = on and not scoped
 	scope.Visible = on and scoped
 	prompt.Visible = prompt.Visible and on

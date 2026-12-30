@@ -1,5 +1,6 @@
 -- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
--- screen they are a short list, between the thumbstick and the jump button.
+-- screen they are a short list, between the thumbstick and the jump button, which folds up to your pick once you have voted.
+-- Tap that to see all three again.
 -- Click or tap one, press 1, 2 or 3, or use left, up and right on a controller's D-pad.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -17,7 +18,7 @@ local camera = workspace.CurrentCamera
 local Vote = {}
 
 local CARDS, WIDTH, HEIGHT, GAP = 3, 220, 132, 14
-local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 360 -- on a touch screen
+local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 300 -- on a touch screen
 local NAVY, CYAN, WHITE = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1)
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
@@ -25,6 +26,7 @@ local KEYS = {
 }
 
 local mine: number? = nil -- your vote
+local unfolded = false -- on touch: showing all three again after a vote
 local state = nil -- what the server last said, or nil when there is no vote
 
 local gui = Instance.new("ScreenGui")
@@ -68,7 +70,22 @@ end
 local heading = label(panel, 0, 28, 22)
 heading.TextStrokeTransparency = 0.5
 
+local function isTouch(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
+-- On touch, the only card worth showing: the one that won, or your vote. nil for all of them.
+local function only(): number?
+	return if not isTouch() then nil elseif state.picked then state.picked elseif unfolded then nil else mine
+end
+
 local function send(i: number)
+	if state and not state.picked and isTouch() and mine then
+		unfolded = not unfolded -- a tap on your pick opens the list, and any tap in the list closes it
+		if mine == i then
+			Vote.draw()
+		end
+	end
 	if state and not state.picked and mine ~= i then
 		mine = i
 		Remotes.Vote:FireServer(i)
@@ -113,6 +130,7 @@ end
 
 local function layCards()
 	local w, h = CARDS * WIDTH + (CARDS - 1) * GAP, HEIGHT + 34
+	heading.TextSize = 22
 	panel.Position, panel.Size = UDim2.new(0.5, 0, 1, -24), UDim2.fromOffset(w, h)
 	scale.Scale = math.min(1, (camera.ViewportSize.X - 24) / w, camera.ViewportSize.Y * 0.4 / h) -- fit small windows
 	for i, card in cards do
@@ -130,11 +148,13 @@ end
 local function layList()
 	local left, right = Touch.gap()
 	local w = math.min(ROW_WIDTH, right - left - 20)
+	heading.TextSize = 16
 	panel.Position = UDim2.new(0, (left + right) / 2, 1, -8)
-	panel.Size = UDim2.fromOffset(w, 28 + CARDS * (ROW + ROW_GAP))
+	local one = only()
+	panel.Size = UDim2.fromOffset(w, 28 + (if one then 1 else CARDS) * (ROW + ROW_GAP))
 	scale.Scale = 1
 	for i, card in cards do
-		put(card.button, 0, 30 + (i - 1) * (ROW + ROW_GAP), w, ROW)
+		put(card.button, 0, 30 + (if one then 0 else i - 1) * (ROW + ROW_GAP), w, ROW)
 		for k, s in card.stripes do
 			put(s, 10 + (k - 1) * 8, 9, 8, ROW - 18)
 		end
@@ -150,17 +170,17 @@ function Vote.draw()
 	if not state then
 		return
 	end
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local touch, one = isTouch(), only()
 	if touch then
 		layList()
 	else
 		layCards()
 	end
 	local picked = state.picked
-	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` else "Vote for the next match"
+	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` elseif one then "Your vote. Tap to change it" else "Vote for the next match"
 	for i, card in cards do
 		local c = state.choices[i]
-		card.button.Visible = c ~= nil
+		card.button.Visible = c ~= nil and (one == nil or one == i)
 		if not c then
 			continue -- the owner of a private server has picked: one card
 		end
@@ -188,7 +208,7 @@ local function onVote()
 	end)
 	new = if json and ok then new else nil
 	if new == nil or state == nil or new.picked then
-		mine = nil -- a new vote
+		mine, unfolded = nil, false -- a new vote
 	end
 	state = new
 	Vote.draw()

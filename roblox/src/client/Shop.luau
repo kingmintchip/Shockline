@@ -325,6 +325,7 @@ Menus.add("shop", {
 	title = "Shop",
 	key = Enum.KeyCode.B,
 	order = 3.5, -- after the locker
+	quick = true,
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)

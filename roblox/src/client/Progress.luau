@@ -245,6 +245,7 @@ Menus.add("challenges", {
 	shown = function(): string
 		return if Rewards.isReady() then "Reward!" elseif state then `Level {(Levels.of(state.xp))}` else "Challenges"
 	end,
+	alert = Rewards.isReady,
 	toggled = function(open: boolean)
 		opening = not open
 		if not open then

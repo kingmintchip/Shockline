@@ -344,6 +344,36 @@ function Weapons.zoomFactor(): number
 	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
 end
 
+-- What is worth a button on a phone just now (Input.luau).
+function Weapons.canZoom(): boolean
+	return weapon().zoom > 1
+end
+
+-- Half empty or worse. Before that, tapping the ammo reloads too.
+function Weapons.wantsReload(): boolean
+	local d = weapon()
+	local a = ammo[d.id]
+	return a.mag <= d.mag / 2 and a.reserve > 0 and os.clock() >= reloadingUntil
+end
+
+function Weapons.canSwap(): boolean
+	return #carry > 1 and not Weapons.isCore()
+end
+
+-- The grenade you would throw next and how many you have, then the kind you could change to, if you have any.
+function Weapons.nextThrown(): (string, number, string?)
+	local up, other = grenade, nil
+	for _, kind in T.Grenades.order do
+		if kind ~= up and grenades[kind] > 0 then
+			other = kind
+		end
+	end
+	if grenades[up] <= 0 and other then
+		return other, grenades[other], nil -- Weapons.throw changes to it by itself
+	end
+	return up, grenades[up], other
+end
+
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
 function Weapons.range(): number
 	return weapon().range
