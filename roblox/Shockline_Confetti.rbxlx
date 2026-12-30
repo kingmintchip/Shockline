@@ -8530,6 +8530,7 @@ root.Parent = workspace
 
 local function showScores()
 	title.Text = workspace:GetAttribute("Result") or "SHOCKLINE"
+	title.TextColor3 = if Modes.now.team and title.Text == T.Teams[2].name .. " wins" then T.Teams[2].color else T.Teams[1].color
 	local top = Units.standings()
 	for i, row in rows do
 		local s = top[i]
