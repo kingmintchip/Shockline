@@ -9,7 +9,7 @@ local Device = {}
 
 local TABLET = 600 -- the short side of the screen, in Roblox's pixels; phones are well below it
 
-local function kind(): string
+function Device.kind(): string
 	if GuiService:IsTenFootInterface() then
 		return "console"
 	elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
@@ -24,7 +24,7 @@ function Device.start()
 		while workspace.CurrentCamera.ViewportSize.X < 2 do -- not known in the first moments
 			task.wait(0.1)
 		end
-		Remotes.Device:FireServer(kind())
+		Remotes.Device:FireServer(Device.kind())
 	end)
 end
 
