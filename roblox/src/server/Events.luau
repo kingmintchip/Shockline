@@ -12,9 +12,10 @@
 --   level     (player, level)             they reached it
 --   challenge (player, challenge id)      they completed it
 --   bolts     (player, amount, balance, why, item or nil)   earned, or spent if the amount is below zero
+--   reward    (player, kind, which)       they claimed one: "daily" and which day, "playtime" and minutes, "code" or "group"
 local Events = {}
 
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts"
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts" | "reward"
 
 local listeners: { [string]: { (...any) -> () } } = {}
 

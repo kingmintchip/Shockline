@@ -57,7 +57,7 @@ local function perform(id: string?)
 	if not id or not char or player:GetAttribute("InLobby") ~= true or player:GetAttribute("Practice") then
 		return
 	elseif slot == "emote" then
-		task.delay(0.2, Emotes.ask) -- once the server has put it on
+		Emotes.ask(id)
 	elseif slot == "kill" then
 		KillFx.play(id, char:GetPivot() * Vector3.new(0, 0, -6))
 	end

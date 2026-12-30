@@ -3,6 +3,7 @@
 --   Remotes   messages between server and clients
 --   World     the map
 --   Modes     which mode is on: Team Slayer, Hill Hop, free-for-all or Live Wire, and party rules on top
+--   Configs   values from the Configs page, which change without a new build: party modes and codes
 --   Playlist  when party modes are in the vote, and which: weekends, or as the experience's configs say
 --   Units     everyone who fights (players and bots), and their teams
 --   Match     score, clock, winning, and the phases: playing, results, lobby
@@ -21,6 +22,9 @@
 --   Cosmetics  the skins, helmets and trims they own and wear
 --   Bolts     the currency they earn by playing
 --   Shop      selling items for Robux and Bolts, and delivering them
+--   Rewards   daily and playtime Bolts, and the reward for joining the community
+--   Codes     codes players type in for Bolts or an item
+--   Badges    Roblox badges
 --   Events    tells the next three what happens in a match
 --   Progress  levels, and the daily and weekly challenges
 --   Boards    leaderboards and win streaks
@@ -58,6 +62,7 @@ local Host = require(script.Parent.Host)
 local Lobby = require(script.Parent.Lobby)
 local Newcomers = require(script.Parent.Newcomers)
 local Roster = require(script.Parent.Roster)
+local Configs = require(script.Parent.Configs)
 local Playlist = require(script.Parent.Playlist)
 local Profile = require(script.Parent.Profile)
 local Settings = require(script.Parent.Settings)
@@ -68,6 +73,9 @@ local Boards = require(script.Parent.Boards)
 local Analytics = require(script.Parent.Analytics)
 local Bolts = require(script.Parent.Bolts)
 local Shop = require(script.Parent.Shop)
+local Rewards = require(script.Parent.Rewards)
+local Codes = require(script.Parent.Codes)
+local Badges = require(script.Parent.Badges)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
 
@@ -92,6 +100,9 @@ Progress.start()
 Boards.start()
 Analytics.start()
 Shop.start()
+Rewards.start()
+Codes.start()
+Badges.start()
 Settings.start()
 Weapons.start()
 Cleaver.start()
@@ -138,6 +149,7 @@ Friends.start()
 Hill.start()
 Wire.start()
 Playlist.start()
+Configs.start()
 
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()

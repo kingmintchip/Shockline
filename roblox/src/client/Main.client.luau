@@ -21,11 +21,13 @@
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Progress   your level and challenges: a menu, and messages when you complete one
+--   Rewards    the daily reward, playtime, codes and the community's reward, in that menu
 --   Boards     the leaderboards, on the lobby's walls and in a menu
 --   Social     the friends menu: inviting, joining, and a private server's settings
 --   Locker     the menu for skins, helmets and trims
 --   Patterns   skins on guns: their colours and raised patterns, and the ones that move
 --   Emotes     showing off in the lobby and after a win
+--   EmoteWheel  picking one of your emotes
 --   KillFx     what your kills look like, if you have chosen an effect
 --   Shop       the shop menu
 --   Preview    the pictures of them, for it and the shop
@@ -50,6 +52,7 @@ local Boards = require(script.Parent.Boards)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
+local EmoteWheel = require(script.Parent.EmoteWheel)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Funhouse = require(script.Parent.Funhouse)
@@ -101,6 +104,7 @@ Boards.start()
 Device.start()
 Locker.start()
 Emotes.start()
+EmoteWheel.start()
 Shop.start()
 Range.start()
 Funhouse.start()
@@ -135,7 +139,8 @@ RunService.RenderStepped:Connect(function(dt)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
-	Input.step(not Round.isArmed() or Menus.isOpen())
+	EmoteWheel.step()
+	Input.step(not Round.isArmed() or Menus.isOpen() or EmoteWheel.isOpen())
 end)
 
 RunService.PreSimulation:Connect(function(dt)

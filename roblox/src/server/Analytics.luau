@@ -268,10 +268,14 @@ function Analytics.start()
 	Events.on("challenge", function(p: Player, id: string)
 		custom(p, "ChallengeDone", 1, id)
 	end)
+	Events.on("reward", function(p: Player, kind: string, which: any)
+		custom(p, "RewardClaimed", 1, kind, tostring(which))
+	end)
 	-- the Creator Hub's Economy page: where Bolts come from and what they go on
 	Events.on("bolts", function(p: Player, amount: number, balance: number, why: string, item: string?)
 		local flow = if amount > 0 then Enum.AnalyticsEconomyFlowType.Source else Enum.AnalyticsEconomyFlowType.Sink
-		local kind = if amount > 0 then Enum.AnalyticsEconomyTransactionType.Gameplay else Enum.AnalyticsEconomyTransactionType.Shop
+		local Kinds = Enum.AnalyticsEconomyTransactionType
+		local kind = if amount < 0 then Kinds.Shop elseif why == "daily" or why == "playtime" then Kinds.TimedReward else Kinds.Gameplay
 		whenReady(p, function(device)
 			deliver("LogEconomyEvent", p, flow, "Bolts", math.abs(amount), balance, kind.Name, item or why, fields(device))
 		end)

@@ -198,17 +198,30 @@ function Menus.room(): Vector2
 	return Vector2.new(view.X - 240 - 2 * EDGE, (view.Y - 100) * (if inLobby() then 0.72 else 1) - 14)
 end
 
+-- Someone is typing in the open menu. Drawing it again would take their text box away, so that waits until they are done.
+local drawn: string? = nil -- the menu now on the panel
+local waiting = false
+local function isTyping(): boolean
+	local box = UserInputService:GetFocusedTextBox()
+	return box ~= nil and current == drawn and box:IsDescendantOf(rows)
+end
+
 -- Draws the open menu again, and the buttons. With an id, only bothers if that is the menu on screen.
 function Menus.draw(id: string?)
 	local lobby = inLobby()
 	local m = current and menus[current]
 	panel.Visible = m ~= nil
 	if not m then
+		drawn = nil
 		placeAll(0, lobby)
 		return
 	elseif id and id ~= current then
 		return
+	elseif isTyping() then
+		waiting = true
+		return
 	end
+	drawn = current
 	local selected = GuiService.SelectedObject
 	local keep = if selected and selected:IsDescendantOf(rows) then selected.Name else nil
 	for _, d in rows:GetChildren() do
@@ -330,6 +343,12 @@ function Menus.start()
 	player:GetAttributeChangedSignal("Practice"):Connect(redraw)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(redraw)
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(redraw)
+	UserInputService.TextBoxFocusReleased:Connect(function()
+		if waiting then
+			waiting = false
+			task.defer(redraw) -- after the box's own FocusLost
+		end
+	end)
 	UserInputService.InputBegan:Connect(function(input: InputObject)
 		if not current or hidden then
 			return

@@ -232,6 +232,26 @@ In Studio, check:
 - The Level menu opens, counts move during a match, and messages don't cover anything important, on a phone too.
 - Reaching level 3 puts the Gold trim in the locker. XP and challenges survive leaving and rejoining.
 
+## Rewards, codes and badges
+The second page of the Level menu (J). The menu's button says "Reward!" while the daily one waits. Numbers are in
+`src/shared/Rewards.luau`; the server hands everything out (`server/Rewards.luau`, `Codes.luau`, `Badges.luau`).
+- **Daily reward**: 10, 10, 10, 15, 15, 15, then 40 Bolts, and round again. Missing a day doesn't set anyone back. Days change at
+  midnight UTC.
+- **Playtime**: 5, 10 and 15 Bolts at 10, 25 and 45 minutes of fighting in a day. Paid by itself. Standing about doesn't count.
+- **Codes** are on the experience's Configs page, not in this repository, so nobody can read them before they are announced. Add a
+  text config `Codes`, such as `LAUNCH=100, MINTY=carbine_mint, SPRING=150 until 2027-03-01`: Bolts (1 to 1000) or an item, and
+  perhaps the last day (UTC). Live servers pick up changes within a minute or so. Items sold for Robux are refused. Someone who has the
+  item gets its price in Bolts. A used code is saved by name, so don't use a name twice.
+- **Community reward**: the Crew trim, for members of the Roblox community. Hidden until `Rewards.GROUP` has its id.
+- **Badges**: five, listed in `Rewards.BADGES`. Create each in the Creator Hub (five a day are free) with the name and text there,
+  and put its id in the list. Players who have earned one already get it on their next visit.
+- Bolts from here are left out of the "this match" line after a match (`Bolts.gift`).
+- `lune run tools/roblox/test_rewards.luau` tests all of it.
+
+In Studio, set `Codes` (text, as above) on `ServerScriptService.Shockline.Main`, and check:
+- Typing a code works with a keyboard, on a phone (its keyboard mustn't cover the box) and with a controller.
+- Claiming the daily reward adds the Bolts, and it is still claimed after rejoining.
+
 ## Shop
 The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates, keys or anything random, and nothing that changes a fight.
 **Nothing is on sale for Robux until product ids are filled in**; until then those offers say "Coming soon". Bolts offers work.
@@ -240,7 +260,7 @@ The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates
 - **Today**: three skins (one of each rarity, for three different guns) and two Bolts items. They change at midnight UTC with
   the daily challenges, and the menu counts down to it. Sets, helmets and the starter pack are always there.
 - **Bolts** are earned only by playing: 15 for a match you took part in, 10 more for a win, 10 a daily and 50 a weekly challenge
-  (`Levels.BOLTS`). To give some out, `Bolts.earn(player, n, why)` on the server.
+  (`Levels.BOLTS`). Rewards and codes give a few more. To give some out, `Bolts.earn(player, n, why)` on the server.
 - **Delivery**: a Robux purchase is confirmed to Roblox only once the item and the receipt's id are saved in the player's data. If they leave or
   the server crashes first, Roblox asks again on their next visit and they get it then. `src/server/Shop.luau` explains it.
 - **Never paying twice**: a set isn't sold to someone who has any of it, nor a skin to someone with its set, nor anything while a
@@ -289,7 +309,8 @@ In Studio, check (needs access to API services):
 | Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
 | Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |
 | Who visits the shop, and what do they look at and buy? | Funnel `Shop` (opened, looked, asked to buy, bought) and event `ShopItem` |
-| Do Bolts come in as fast as they go out? | The Economy page: matches and challenges in, items out |
+| Are rewards and codes used? | Event `RewardClaimed`: daily (which day), playtime, code (which one) or group |
+| Do Bolts come in as fast as they go out? | The Economy page: matches, challenges, rewards and codes in, items out |
 
 - Roblox only takes events from a published game's servers, not from Studio. To read them in Studio's Output instead, set
   `AnalyticsLog` (true) on `ServerScriptService.Shockline.Main`.
@@ -314,7 +335,7 @@ Roblox's Input Action System.
 | Settings | M | D-pad down (LB and RB change menu) | Settings button |
 | Shop | B | D-pad down, then LB and RB | Shop button |
 | Level and challenges | J | D-pad down, then LB and RB | Level button |
-| Emote (lobby, and after a match) | T | From the Locker | From the Locker |
+| Emotes (lobby, and after a match) | T | Y | Emotes button |
 | Leaderboards | K | D-pad down, then LB and RB | Leaders button |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
@@ -461,8 +482,8 @@ The Swarm Pod, Roblox Server Authority (client prediction with rollback), and ph
 - Gun skins are colours plus raised shapes (`tools/roblox/export_skins.py`), so nothing is uploaded as a picture. The shapes
   are in groups, A to E; `client/Patterns.luau` colours each group, and moves the colours along the gun on Legendary skins.
   See them with `python3 tools/roblox/preview_skins.py lune OUT.jpg carbine_confetti,blade_starlite`.
-- Emotes are poses in code (`client/Emotes.luau`), so they fit every avatar. They play in the lobby and after a match (T, or
-  by picking one in the Locker), and a winner's plays by itself. Walking ends one.
+- Emotes are poses in code (`client/Emotes.luau`), so they fit every avatar. They play in the lobby and after a match:
+  the emote wheel (T, `client/EmoteWheel.luau`) has all of a player's emotes, and a winner's worn one plays by itself. Walking ends one.
 - Kill effects (`client/KillFx.luau`) play where someone you eliminated falls, for everyone, on top of the usual death. For the content rating
   they are only paper, bubbles and light: nothing red, and nothing that looks like part of a body.
 - Players choose in the Locker (L, or the menus on a controller; `src/client/Locker.luau`). `src/server/Cosmetics.luau` checks
