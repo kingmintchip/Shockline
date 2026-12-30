@@ -54,4 +54,5 @@ return {
 	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
 	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
 	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
+	amb_halcyon = { takes = 0, level = 0.1874, own = 1, carry = 1 },
 } :: { [string]: Recording }

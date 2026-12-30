@@ -382,7 +382,7 @@ Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
   `tools/roblox/export_map.py` has the values; the low exposure is what keeps the sunlit floor from washing out.
 - Both jump pads land you on the catwalks, and bots use them.
 - Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
-- It has no ambience yet: its loop has to be uploaded first.
+- Its background loop plays (the expo hall: air, a soft pad, crowd murmur, kiosks chiming).
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
