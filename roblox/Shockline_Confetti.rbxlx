@@ -101,6 +101,13 @@ local COLOR_OFF = Color3.fromRGB(28, 26, 34)
 -- Materials that show the team or the shield, whose colours change during a fight
 local KEEP = { [RIG.team] = true, ShieldGlow = true, PackLight1 = true, PackLight2 = true, PackLight3 = true }
 
+-- Which slots throw a shadow, with their shell only. The rest hugs the body, which throws its own, and a shadow costs a
+-- phone as much as drawing the piece again.
+local SHADOWS = { helmet = true, pack = true }
+for id in RIG.helmets do
+	SHADOWS[id] = true
+end
+
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
@@ -169,7 +176,7 @@ local function read(name: string, slots, without: string): { [string]: { Piece }
 			p.CanQuery = false
 			p.CanTouch = false
 			p.Massless = true
-			p.CastShadow = true
+			p.CastShadow = pc.mat == "Shell" and SHADOWS[id] == true
 			Guns.coat(p, paint)
 			p.Transparency = if paint.alpha then 1 - paint.alpha else 0
 			p:SetAttribute("Mat", pc.mat)
@@ -5369,6 +5376,7 @@ local World = require(script.Parent.World)
 local Analytics = {}
 
 local WAIT = 10 -- seconds
+local FRAMES_GAP = 25 -- seconds between two reports of the frame rate; clients send one a match, after 30 seconds or more
 local DEVICES = { phone = true, tablet = true, computer = true, console = true }
 -- How far someone got, in order. New players' first visits make the funnel "Onboarding" out of these; for everyone, the last
 -- one reached goes with the event for leaving.
@@ -5385,6 +5393,7 @@ type Record = {
 	match: string?, -- the id of the match they are in
 	guns: { [string]: Use }, -- in this match, by the weapon's name
 	shop: string?, -- the id of this visit to the shop
+	framesAt: number, -- when they last said how smoothly a match ran
 }
 local records: { [Player]: Record } = {}
 local live = not RunService:IsStudio()
@@ -5547,7 +5556,7 @@ local function join(p: Player)
 	if records[p] then
 		return
 	end
-	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil }
+	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil, framesAt = -math.huge }
 	records[p] = r
 	reach(p, 1)
 	task.spawn(function()
@@ -5577,6 +5586,18 @@ function Analytics.start()
 		local r = records[p]
 		if r and not r.device and type(device) == "string" and DEVICES[device] then
 			r.device = device
+		end
+	end)
+	Suspicion.listen(Remotes.Frames, function(p: Player, average: any, low: any)
+		local r = records[p]
+		if not r or os.clock() - r.framesAt < FRAMES_GAP then
+			return
+		end
+		for event, rate in { FrameRate = average, FrameRateLow = low } do
+			if type(rate) == "number" and rate > 0 and rate < 1000 then -- not NaN either
+				r.framesAt = os.clock()
+				custom(p, event, math.floor(rate + 0.5), World.map.title, Modes.title(Modes.id))
+			end
 		end
 	end)
 	Events.on("landed", onLanded)
@@ -9967,6 +9988,7 @@ local Remotes = {
 	JoinFriend = remote("JoinFriend"), -- client -> server: take me to this friend's match
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
 	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
+	Frames = remote("Frames"), -- client -> server: how smoothly the match ran: frames a second, on average and at worst
 	Equip = remote("Equip"), -- client -> server: wear this in that slot
 	Emote = remote("Emote"), -- client -> server: play the emote I wear; server -> everyone: who plays which
 	Shop = remote("Shop"), -- client -> server: opened it, looked at an offer, or wants to buy one; server -> one client: what came of it
@@ -13400,7 +13422,7 @@ local Device = {}
 
 local TABLET = 600 -- the short side of the screen, in Roblox's pixels; phones are well below it
 
-local function kind(): string
+function Device.kind(): string
 	if GuiService:IsTenFootInterface() then
 		return "console"
 	elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
@@ -13415,7 +13437,7 @@ function Device.start()
 		while workspace.CurrentCamera.ViewportSize.X < 2 do -- not known in the first moments
 			task.wait(0.1)
 		end
-		Remotes.Device:FireServer(kind())
+		Remotes.Device:FireServer(Device.kind())
 	end)
 end
 
@@ -13741,6 +13763,56 @@ return Emotes
         </Item>
         <Item class="ModuleScript" referent="86">
           <Properties>
+            <string name="Name">Frames</string>
+            <string name="Source"><![CDATA[-- Measures how smoothly the game ran on this device, once a match, for the server's statistics (server Analytics.luau).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
+
+local Frames = {}
+
+local LEAST = 30 -- seconds of play worth reporting
+local AWAY = 1 -- a frame this long means the game was in the background, not slow
+
+local seconds: { number } = {} -- the frame rate in each second of the match so far
+local n, time = 0, 0
+
+-- The average, and the rate it stayed above for 95% of the match.
+local function report()
+	table.sort(seconds)
+	local sum = 0
+	for _, rate in seconds do
+		sum += rate
+	end
+	Remotes.Frames:FireServer(sum / #seconds, seconds[math.ceil(#seconds * 0.05)])
+end
+
+-- Every frame. `playing`: in the arena, while a match is on.
+function Frames.step(dt: number, playing: boolean)
+	if playing and dt < AWAY then
+		n += 1
+		time += dt
+		if time >= 1 then
+			table.insert(seconds, n / time)
+			n, time = 0, 0
+		end
+		return
+	end
+	n, time = 0, 0
+	if not playing and #seconds > 0 then
+		if #seconds >= LEAST then
+			report()
+		end
+		table.clear(seconds)
+	end
+end
+
+return Frames
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="87">
+          <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
 -- The server keeps how cold everyone is in the Chill attribute of their character, 0 to 1.
@@ -13837,7 +13909,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -14204,7 +14276,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="88">
+        <Item class="ModuleScript" referent="89">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -14575,7 +14647,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="89">
+        <Item class="ModuleScript" referent="90">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -14593,6 +14665,7 @@ local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
 local Patterns = require(script.Parent.Patterns)
+local Quality = require(script.Parent.Quality)
 local S = T.S
 
 local HeldGuns = {}
@@ -14601,6 +14674,8 @@ local MELEE_TIME = 0.45
 local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true, Drum = true }
 local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
 local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
+
+local BEHIND = 2 * S -- this far behind you, nobody sees it either: slow devices skip it
 
 type Held = {
 	id: string?,
@@ -14696,7 +14771,9 @@ end
 -- Every frame, after Roblox's own animations (RunService.PreSimulation).
 function HeldGuns.step(dt: number, now: number)
 	local mine = Players.LocalPlayer.Character
-	local eye = workspace.CurrentCamera.CFrame.Position
+	local view = workspace.CurrentCamera.CFrame
+	local eye = view.Position
+	local slow = Quality.level() < 1
 	for char, h in held do
 		if not char:IsDescendantOf(workspace) then
 			drop(h)
@@ -14737,7 +14814,8 @@ function HeldGuns.step(dt: number, now: number)
 			h.skin = skin
 			Patterns.wear(h.gun, skin)
 		end
-		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
+		local off = root.CFrame.Position - eye
+		if off.Magnitude > MAX_DISTANCE or slow and off:Dot(view.LookVector) < -BEHIND then
 			continue
 		end
 		-- Pitch arrives about ten times a second, so glide between values
@@ -14806,7 +14884,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="90">
+        <Item class="ModuleScript" referent="91">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -14933,7 +15011,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="91">
+        <Item class="ModuleScript" referent="92">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -15295,7 +15373,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="93">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -15311,6 +15389,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Flight = require(Shared.Projectiles)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
@@ -15490,6 +15569,9 @@ function Impacts.strike(char: Model)
 	weigh(0.07)
 end
 
+local walls: RaycastParams? = nil -- only the map; made once, because eight fighters can fire over a hundred shots a second
+local wallsOf: Instance? = nil
+
 -- Someone else's shot ended at `to`. If that was a wall, it sparks; bodies are left to Impacts.hit.
 function Impacts.landed(from: Vector3, to: Vector3)
 	local map = workspace:FindFirstChild("ShocklineMap")
@@ -15497,10 +15579,10 @@ function Impacts.landed(from: Vector3, to: Vector3)
 	if not map or way.Magnitude < 1 or Quality.level() < 0.5 then
 		return
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { map:FindFirstChild("Collision") :: Instance }
-	local res = workspace:Raycast(to - way.Unit * 0.5, way.Unit, params)
+	if wallsOf ~= map then
+		walls, wallsOf = Flight.mapParams(map), map
+	end
+	local res = workspace:Raycast(to - way.Unit * 0.5, way.Unit, walls)
 	if res then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	end
@@ -15543,7 +15625,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="93">
+        <Item class="ModuleScript" referent="94">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -15696,7 +15778,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="94">
+        <Item class="ModuleScript" referent="95">
           <Properties>
             <string name="Name">KillFx</string>
             <string name="Source"><![CDATA[-- Kill effects: what the killer has chosen to see where someone falls, on top of the usual death (Ragdolls.luau). Everyone
@@ -15892,7 +15974,7 @@ return KillFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="96">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
@@ -16131,7 +16213,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="96">
+        <Item class="LocalScript" referent="97">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -16171,6 +16253,8 @@ return Locker
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Device     tells the server what you play on
+--   Quality    how many effects this device can take
+--   Frames     tells the server how smoothly each match ran
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -16187,6 +16271,7 @@ local Boards = require(script.Parent.Boards)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
+local Frames = require(script.Parent.Frames)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Funhouse = require(script.Parent.Funhouse)
@@ -16237,6 +16322,7 @@ SettingsMenu.start()
 Progress.start()
 Boards.start()
 Device.start()
+Quality.start(Device.kind())
 Locker.start()
 Emotes.start()
 Shop.start()
@@ -16247,6 +16333,7 @@ Onboarding.start()
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
 	Quality.step(dt)
+	Frames.step(dt, workspace:GetAttribute("Phase") == "Playing" and not Round.inLobby())
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -16393,7 +16480,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="97">
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -16746,7 +16833,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
+        <Item class="ModuleScript" referent="99">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -16891,7 +16978,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="99">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -17213,7 +17300,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">Patterns</string>
             <string name="Source"><![CDATA[-- Puts a skin on a gun: its colours, and the raised pattern from ReplicatedStorage.ShocklineSkins (shared/Weapons/Guns.luau).
@@ -17307,7 +17394,7 @@ return Patterns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -17321,6 +17408,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Guns = require(Shared.Weapons.Guns)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
+local Quality = require(script.Parent.Quality)
 local Weapons = require(script.Parent.Weapons)
 local UserInputService = game:GetService("UserInputService")
 local S = T.S
@@ -17330,6 +17418,8 @@ local Pickups = {}
 local HEALTH = Color3.fromRGB(120, 255, 160)
 local GHOST = 0.8 -- how see-through the next item is while you wait for it
 local FAR = 90 * S -- pads further off than this don't move
+local FAR_SLOW = 30 * S -- the same on a device that struggles
+local BEHIND = 2 * S -- nor do those this far behind you
 
 type Shown = {
 	part: BasePart, -- the server's marker
@@ -17337,6 +17427,10 @@ type Shown = {
 	item: string?,
 	ready: boolean?,
 	model: Model?,
+	parts: { BasePart }, -- of the model
+	rests: { CFrame }, -- where each sits in it
+	fresh: boolean?, -- not yet lifted off the floor
+	at: Vector3?, -- where a dropped gun was last laid down
 	ring: BasePart?,
 	clock: TextLabel?,
 }
@@ -17411,6 +17505,14 @@ local function refresh(s: Shown)
 			end
 		end
 		m:PivotTo(CFrame.new(s.part.Position))
+		local pivot = m:GetPivot()
+		s.parts, s.rests, s.at, s.fresh = {}, {}, nil, true
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(s.parts, d)
+				table.insert(s.rests, pivot:ToObjectSpace(d.CFrame))
+			end
+		end
 		m.Parent = workspace
 		s.model = m
 	end
@@ -17435,7 +17537,7 @@ local function add(part: Instance)
 	if not part:IsA("BasePart") or shown[part] then
 		return
 	end
-	local s: Shown = { part = part, kind = part:GetAttribute("Kind") }
+	local s: Shown = { part = part, kind = part:GetAttribute("Kind"), parts = {}, rests = {} }
 	if not part:GetAttribute("Dropped") then
 		local ring = Instance.new("Part")
 		ring.Shape = Enum.PartType.Cylinder
@@ -17572,26 +17674,39 @@ end
 
 -- Every frame. `char` is your character while you are alive and in the match.
 function Pickups.step(dt: number, now: number, char: Model?)
-	local eye = workspace.CurrentCamera.CFrame.Position
+	local view = workspace.CurrentCamera.CFrame
+	local eye, look = view.Position, view.LookVector
+	local far = if Quality.level() < 1 then FAR_SLOW else FAR
+	local moved, places = {}, {} -- everything that floats, moved in one go: far cheaper than model by model
 	for _, s in shown do
 		refresh(s)
 		local at = s.part.Position
-		if (at - eye).Magnitude < FAR then
-			local model = s.model :: Model
-			if s.ring then
-				local lift = 0.55 + math.sin(now * 2 + at.X) * 0.08
-				model:PivotTo(CFrame.new(at + Vector3.new(0, lift * S, 0)) * CFrame.Angles(0, now * 1.2, 0))
-			else
-				model:PivotTo(CFrame.new(at + Vector3.new(0, 0.1 * S, 0)) * CFrame.Angles(0, at.X, math.pi / 2)) -- dropped: on its side
+		local off = at - eye
+		if not s.ring then
+			if s.at ~= at then -- dropped: on its side, and it stays there
+				s.at = at
+				;(s.model :: Model):PivotTo(CFrame.new(at + Vector3.new(0, 0.1 * S, 0)) * CFrame.Angles(0, at.X, math.pi / 2))
 			end
-			local back = s.part:GetAttribute("ReadyAt")
-			if s.clock and not s.ready and back then
-				local text = tostring(math.max(1, math.ceil(back - workspace:GetServerTimeNow())))
-				if s.clock.Text ~= text then
-					s.clock.Text = text
-				end
+		elseif s.fresh or off.Magnitude < far and off:Dot(look) > -BEHIND then
+			s.fresh = false
+			local lift = 0.55 + math.sin(now * 2 + at.X) * 0.08
+			local place = CFrame.new(at + Vector3.new(0, lift * S, 0)) * CFrame.Angles(0, now * 1.2, 0)
+			for i, rest in s.rests do
+				table.insert(moved, s.parts[i])
+				table.insert(places, place * rest)
 			end
 		end
+		local back = if s.clock and not s.ready and off.Magnitude < FAR then s.part:GetAttribute("ReadyAt") else nil
+		if back then
+			local text = tostring(math.max(1, math.ceil(back - workspace:GetServerTimeNow())))
+			if (s.clock :: TextLabel).Text ~= text then
+				(s.clock :: TextLabel).Text = text
+			end
+		end
+	end
+
+	if #moved > 0 then
+		workspace:BulkMoveTo(moved, places, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
 	offer = if char then findOffer(char) else nil
@@ -17611,7 +17726,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[-- Pictures of what a player can wear, for the locker and the shop: a gun in its skin, a helmet, or yourself in your armor.
@@ -17812,7 +17927,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="103">
+        <Item class="ModuleScript" referent="104">
           <Properties>
             <string name="Name">Progress</string>
             <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), and short messages when you complete one or reach a level.
@@ -18050,7 +18165,7 @@ return Progress
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="105">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -18244,29 +18359,56 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
+        <Item class="ModuleScript" referent="106">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
 local Quality = {}
 
+local BACK = 15 -- seconds of good frames before the extras come back
+local BACK_MOST = 240
+
 local level = 1
 local frame = 1 / 60 -- seconds a frame takes, averaged over a second or so
 local since = 0
+local patience = BACK
+local raised = false -- the last change was for the better
 
 -- 1 for everything, 0.5 for half as many sparks and bodies, 0.25 for the bare minimum.
 function Quality.level(): number
 	return level
 end
 
--- Every frame. Drops quickly when frames get slow, and comes back only after a good while, so it doesn't flicker.
+local function set(to: number)
+	raised = to > level
+	level, since = to, 0
+	-- the glow round bright things is redrawn over the whole screen, so it goes at the bare minimum
+	local bloom = game:GetService("Lighting"):FindFirstChild("ShocklineBloom")
+	if bloom then
+		(bloom :: BloomEffect).Enabled = level > 0.25
+	end
+end
+
+-- Phones and tablets start at half, so the first fight isn't the one that finds out they are slow.
+function Quality.start(device: string)
+	if device == "phone" or device == "tablet" then
+		set(0.5)
+	end
+end
+
+-- Every frame. Drops quickly when frames get slow, and comes back only after a good while. If coming back was too much,
+-- it waits twice as long before the next try, so a phone on the edge doesn't go back and forth all match.
 function Quality.step(dt: number)
 	frame += (math.min(dt, 0.2) - frame) * math.min(1, dt)
 	since += dt
 	local fits = if frame > 1 / 28 then 0.25 elseif frame > 1 / 42 then 0.5 else 1
-	if fits < level and since > 2 or fits > level and since > 15 then
-		level = if fits < level then fits else level * 2
-		since = 0
+	if fits < level and since > 2 then
+		if raised and since < BACK then
+			patience = math.min(BACK_MOST, patience * 2)
+		end
+		set(fits)
+	elseif fits > level and since > patience then
+		set(level * 2)
 	end
 end
 
@@ -18274,7 +18416,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="107">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -18628,12 +18770,15 @@ local function drawMelt(b: Body, age: number)
 	local m = b.melt :: any
 	local t = math.min(1, age / MELT_TIME)
 	-- sinks into its own puddle, slowly at first; the last of it fades, so nothing hangs out under a catwalk
-	b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
-	for _, d in b.model:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
-			d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+	if not m.gone then
+		b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
+		for _, d in b.model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
+				d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+			end
 		end
+		m.gone = t >= 1 -- only the puddle is left to change
 	end
 	local wide = 1.5 * S * (1 - (1 - t) ^ 2)
 	m.puddle.Size = Vector3.new(0.1, math.max(0.1, wide), math.max(0.1, wide))
@@ -18679,7 +18824,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="108">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -18810,7 +18955,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="109">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -18877,7 +19022,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="110">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -19003,7 +19148,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="111">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
@@ -19171,7 +19316,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="111">
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -19276,7 +19421,7 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="113">
           <Properties>
             <string name="Name">SettingsMenu</string>
             <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
@@ -19441,7 +19586,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="113">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -19813,7 +19958,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="114">
+        <Item class="ModuleScript" referent="115">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -19994,7 +20139,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="115">
+        <Item class="ModuleScript" referent="116">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -20096,7 +20241,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="116">
+        <Item class="ModuleScript" referent="117">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -20119,7 +20264,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="117">
+        <Item class="ModuleScript" referent="118">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -20236,7 +20381,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="118">
+        <Item class="ModuleScript" referent="119">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -20479,7 +20624,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="119">
+        <Item class="ModuleScript" referent="120">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -20620,7 +20765,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="120">
+        <Item class="ModuleScript" referent="121">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -20726,7 +20871,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="121">
+        <Item class="ModuleScript" referent="122">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -21057,7 +21202,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="122">
+        <Item class="ModuleScript" referent="123">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -21274,7 +21419,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="123">
+        <Item class="ModuleScript" referent="124">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -21740,7 +21885,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="124">
+        <Item class="ModuleScript" referent="125">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -21865,7 +22010,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="125">
+        <Item class="ModuleScript" referent="126">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,
