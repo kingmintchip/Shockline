@@ -111,7 +111,7 @@ function Touch.shape(class: string, name: string): any
 	g.Name = name
 	g.AnchorPoint = Vector2.new(0.5, 0.5)
 	g.BackgroundColor3 = NAVY
-	g.BackgroundTransparency = 0.6
+	g.BackgroundTransparency = 0.5 -- white pictures have to show on white floors, too
 	g.BorderSizePixel = 0
 	g.Text = ""
 	local corner = Instance.new("UICorner")
