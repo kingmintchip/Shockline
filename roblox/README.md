@@ -8,6 +8,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
 - `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
 - `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
+- `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -45,7 +46,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb` and `assets/starlite_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb` and `assets/halcyon_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -101,16 +102,20 @@ In Studio, check:
 ## Hits and deaths
 All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
 - **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
-  and a body hit is red with a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
+  and a body hit is a red flash with orange sparks and a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
 - **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
 - **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
-  yours until you respawn. Power weapons sometimes blow the body apart, and the Ion Cleaver melts it (`Tuning.Deaths`).
+  yours until you respawn. Power weapons sometimes burst the body into armor plates, sparks and confetti,
+  and the Ion Cleaver melts it (`Tuning.Deaths`).
+- **Content rating**: unlike in the browser, no limb or head ever comes off a body, and nothing sprays red. Roblox counts
+  those as gore and blood, and the rating answers say there is none. Keep it so in new effects.
 - New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
 - Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
 
 In Studio, check:
 - The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
 - Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
+- A burst body leaves only plates, orange sparks and confetti, and it reads as a big hit.
 - Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
 - Nobody trips over a body, and you get first person back when you respawn.
 
@@ -315,7 +320,8 @@ As in the browser game: party rules go on top of any mode, by adding their ids t
 - **Live Wire** (`wire`, a mode of its own): carry the core and your team scores a point a second, first to 100. You can't
   shoot while you have it: fire or melee swings it. It falls where you die and goes back to its pad after 15 seconds.
 - **Funhouse**: Big Head (`bighead`), Big Hands (`bighands`: longer melee reach, harder shove), Bobblehead (`bobble`) and
-  Confetti Kills (`confetti`). Popped heads and confetti stay until the next match. There are fewer scraps than in the
+  Confetti Kills (`confetti`). With Big Head or
+  Bobblehead a death knocks the helmet off and leaves the head on. Those helmets and the confetti stay until the next match. There are fewer scraps than in the
   browser, because each one is a Part: 70 a death and 2,100 in all, less on slow devices (`Tuning.Party.confetti`).
 
 **Turning them on without a new build** (`server/Playlist.luau`). By default one of the three cards in a vote is a party
@@ -337,7 +343,7 @@ In Studio, check:
 - Live Wire: the core in your hand and in others', the GRAB, KILL and ESCORT markers, and bots going for it on all maps.
 - Big heads and hands sit right on the armor and on the robots, in Grab Bag's guns too, and a shot at the edge of a big
   head hits it.
-- Heads wobble without shaking, popped heads bounce and come to rest, and confetti lands flat. Watch the frame rate on a
+- Heads wobble without shaking, popped helmets bounce and come to rest with the avatar's own head left on the body, and confetti lands flat. Watch the frame rate on a
   phone once the floor is covered.
 
 ## How players and bots look
@@ -365,6 +371,18 @@ Import `assets/starlite_visual.glb` and set `Map` to `starlite`. In Studio, chec
 - The two middle pads land you on the rocket sign's platform, and the two outer pads on the canopies.
 - It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first
   values, not yet compared with the browser.
+
+## Halcyon Expo
+Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
+- The orange deck is on the west side (-X), under the Ember spawns, and the lime pod is in the north-east (+X, -Z). The
+  map looks almost the same after a half turn.
+- The frosted dome shows from inside. The exporter turns it to face in (`INWARD`), in case Studio draws one side only.
+- The frosted walls let you see shapes through them, but stop bodies and shots. Look through two at once for flicker.
+- Whites aren't blown out, and an enemy in white armor stands out against the walls. `LIGHTING` in
+  `tools/roblox/export_map.py` has the values; the low exposure is what keeps the sunlit floor from washing out.
+- Both jump pads land you on the catwalks, and bots use them.
+- Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
+- It has no ambience yet: its loop has to be uploaded first.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to

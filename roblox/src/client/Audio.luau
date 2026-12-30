@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Party = require(Shared.Party)
 local T = require(Shared.Tuning)
 local Quality = require(script.Parent.Quality)
 local Recordings = require(script.Parent.Recordings)
@@ -363,9 +362,6 @@ function Audio.died(char: Model?, special: string?)
 	if special then
 		Audio.from(if special == "explode" then "gib" elseif special == "confetti" then "partyHorn" else "melt", char)
 	end
-	if Party.has("bighead") or Party.has("bobble") then
-		Audio.from("boing", char) -- their head springs off
-	end
 end
 
 function Audio.boom(kind: string, at: Vector3)
@@ -491,7 +487,7 @@ function Audio.reset()
 end
 
 -- Every frame. `char` is your character while you are alive and fighting.
-function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
+function Audio.step(now: number, char: Model?)
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
@@ -512,6 +508,7 @@ function Audio.step(now: number, char: Model?, hum: Humanoid?, root: BasePart?)
 		nextBeep = now + 0.5
 		Audio.own("beep")
 	end
+	local hum, root = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hum and root then
 		if hum.FloorMaterial == Enum.Material.Air then
 			fall = -root.AssemblyLinearVelocity.Y

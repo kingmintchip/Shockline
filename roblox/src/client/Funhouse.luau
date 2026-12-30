@@ -1,6 +1,6 @@
 -- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
--- necks (Bobblehead), heads that pop off and bounce (Bobblehead and Big Head), and bursts of confetti in place of a body
--- (Confetti Kills). The mess stays until the next match. How big heads and hands are is up to the server (BigParts.luau).
+-- necks (Bobblehead), helmets that pop off and bounce (Bobblehead and Big Head), and bursts of confetti in place of a body
+-- (Confetti Kills). In the browser the whole head comes off; here it stays on, for the content rating (Ragdolls.luau). The mess stays until the next match. How big heads and hands are is up to the server (BigParts.luau).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -106,42 +106,48 @@ function Funhouse.pose(dt: number)
 	end
 end
 
--- ---------------------------------------------------------------- heads that pop off
-local MOST_HEADS = 40
+-- ---------------------------------------------------------------- helmets that pop off
+local MOST_HELMETS = 40
 type Loose = { model: Model, ball: BasePart?, still: number, fall: number, bounces: number }
-local heads: { Loose } = {}
+local helmets: { Loose } = {}
 
--- What a body's head is made of: the helmet over an avatar's, the robot's own pieces, or the plain head if it has neither.
-local function headPieces(body: Model): { BasePart }
-	local head = body:FindFirstChild("Head")
+-- The helmet over an avatar's head. The robots' helmets are their heads, so they have none to lose.
+local function helmetPieces(body: Model, head: BasePart): { BasePart }
 	local list = {}
-	for _, name in { "Armor", "Skin" } do
-		local folder = body:FindFirstChild(name)
-		for _, d in if folder then folder:GetChildren() else {} do
-			local w = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
-			if w and (w :: any).Part0 == head then
-				table.insert(list, d :: BasePart)
-			end
+	local armor = body:FindFirstChild("Armor")
+	for _, d in if armor then armor:GetChildren() else {} do
+		local w = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
+		if w and (w :: any).Part0 == head then
+			table.insert(list, d :: BasePart)
 		end
-	end
-	if #list == 0 and head then
-		table.insert(list, head :: BasePart)
 	end
 	return list
 end
 
--- Takes the head off `body` (the copy that Ragdolls.luau drops) and sends it flying. `away`: the way the blow went.
-function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
-	local pieces = headPieces(body)
+-- Knocks the helmet off `body` (the copy that Ragdolls.luau drops) in a puff of confetti. The head under it, which
+-- Armor.luau hides, shows again and stays where it is. `away`: the way the blow went.
+function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
+	local head = body:FindFirstChild("Head") :: BasePart?
+	if not head then
+		return
+	end
+	Funhouse.burst(head.CFrame.Position, vel, away, C.puff)
+	local pieces = helmetPieces(body, head)
 	if #pieces == 0 then
 		return
+	end
+	head.Transparency = 0
+	for _, d in head:GetChildren() do
+		if d:IsA("Decal") then
+			d.Transparency = 0
+		end
 	end
 	local middle = Vector3.zero
 	for _, p in pieces do
 		middle += p.CFrame.Position / #pieces
 	end
 	local model = Instance.new("Model")
-	model.Name = "LooseHead"
+	model.Name = "LooseHelmet"
 	local ball = Instance.new("Part")
 	ball.Name = "Ball"
 	ball.Shape = Enum.PartType.Ball
@@ -184,9 +190,10 @@ function Funhouse.popHead(body: Model, vel: Vector3, away: Vector3)
 	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
-	table.insert(heads, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
-	while #heads > math.max(4, MOST_HEADS * Quality.level()) do
-		(table.remove(heads, 1) :: Loose).model:Destroy()
+	table.insert(helmets, { model = model, ball = ball, still = 0, fall = 0, bounces = 0 })
+	Audio.at("boing", middle)
+	while #helmets > math.max(4, MOST_HELMETS * Quality.level()) do
+		(table.remove(helmets, 1) :: Loose).model:Destroy()
 	end
 end
 
@@ -201,14 +208,14 @@ local function settle(h: Loose)
 	h.ball = nil
 end
 
-local function stepHeads(dt: number)
-	for i = #heads, 1, -1 do
-		local h = heads[i]
+local function stepHelmets(dt: number)
+	for i = #helmets, 1, -1 do
+		local h = helmets[i]
 		if not h.ball then
 			continue
 		elseif not h.ball:IsDescendantOf(workspace) then -- fell out of the world
 			h.model:Destroy()
-			table.remove(heads, i)
+			table.remove(helmets, i)
 			continue
 		end
 		local up = h.ball.AssemblyLinearVelocity.Y
@@ -261,10 +268,10 @@ local function takeScrap(): BasePart
 	return p
 end
 
--- A body bursts. `away`: the way the blow went, or zero.
-function Funhouse.burst(middle: Vector3, vel: Vector3, away: Vector3)
+-- A body bursts. `away`: the way the blow went, or zero. `pieces`: how many scraps, if not the full C.pieces.
+function Funhouse.burst(middle: Vector3, vel: Vector3, away: Vector3, pieces: number?)
 	mess.Parent = workspace
-	for _ = 1, math.max(16, math.floor(C.pieces * Quality.level())) do
+	for _ = 1, math.max(8, math.floor((pieces or C.pieces) * Quality.level())) do
 		local out = Vector3.new(between(-1, 1), between(-0.2, 1), between(-1, 1))
 		out = if out.Magnitude > 0.01 then out.Unit else Vector3.yAxis
 		local p = takeScrap()
@@ -321,16 +328,16 @@ end
 -- ----------------------------------------------------------------
 -- Every frame.
 function Funhouse.step(dt: number)
-	stepHeads(dt)
+	stepHelmets(dt)
 	stepScraps(dt)
 end
 
 -- Sweeps up, for a new match or a new map.
 function Funhouse.clear()
-	for _, h in heads do
+	for _, h in helmets do
 		h.model:Destroy()
 	end
-	table.clear(heads)
+	table.clear(helmets)
 	table.clear(flying)
 	for _, p in scraps do
 		p.CFrame = AWAY
