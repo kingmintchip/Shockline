@@ -36,7 +36,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
-  (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
+  (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
@@ -112,7 +112,7 @@ All of this is drawn by each client; the server only says what happened (`Remote
 - **Content rating**: unlike in the browser, no limb or head ever comes off a body, and nothing sprays red. Roblox counts
   those as gore and blood, and the rating answers say there is none. Keep it so in new effects.
 - New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
-- Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
+- Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate. See "Phones".
 
 In Studio, check:
 - The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
@@ -278,6 +278,15 @@ In Studio, check (needs access to API services):
 - Both walls can be read from the middle of the lobby on a computer, the Leaders menu on a phone, and the names fit.
 - After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
 
+## Phones
+The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
+- `client/Quality.luau` watches the frame rate and gives a level: 1 (everything), 0.5 or 0.25. Phones and tablets start at
+  0.5. New effects should multiply their counts by `Quality.level()`.
+- Below 1, guns on pads more than 30 m away stop turning, and bodies behind you aren't posed. At 0.25 the bloom goes too.
+- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each. Only the helmet and
+  backpack shells throw shadows, since the body under the rest throws its own. Keep `CastShadow` off on small or moving parts.
+- `client/Frames.luau` measures each match on the player's device; see `FrameRateLow` under Analytics.
+
 ## Analytics
 `server/Analytics.luau` sends counts to Roblox's own Creator Dashboard. No names or ids, and nothing to a third party.
 
@@ -287,6 +296,7 @@ In Studio, check (needs access to API services):
 | How far did those who left get, and after how long? | Event `Left`: seconds played, by device, new or returning, and last step |
 | Do matches get finished? | Funnel `Match`, by device, mode and map (not private servers) |
 | Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
+| Does it run well on phones? | Events `FrameRate` (average) and `FrameRateLow` (95% of the match was faster), once a match, by device, map and mode |
 | Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |
 | Who visits the shop, and what do they look at and buy? | Funnel `Shop` (opened, looked, asked to buy, bought) and event `ShopItem` |
 | Do Bolts come in as fast as they go out? | The Economy page: matches and challenges in, items out |

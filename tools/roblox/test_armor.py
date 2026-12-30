@@ -56,7 +56,7 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 
 local env, loaded = nil, { ["client/Audio"] = { at = function() end } } -- no sound here
-local TREE = { Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
+local TREE = { Quality = "client/Quality", Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
 	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
 local function load(path)
 	if not loaded[path] then
@@ -492,7 +492,7 @@ for _, shape in SHAPES do
 end
 print("ok: every shape holds, reloads, strikes, slashes and throws with all eleven weapons and the Live Wire core, and shots start at the barrel")
 -- ---------------------------------------------------------------- 5. ragdolls: a limp body starts exactly as it stood
-TREE.Hitbox, TREE.Projectiles, TREE.Quality, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Quality", "client/Round"
+TREE.Hitbox, TREE.Projectiles, TREE.Round = "Characters/Hitbox", "Projectiles", "client/Round"
 TREE.Funhouse = "client/Funhouse"
 loaded["client/Round"] = { watch = function() end }
 TREE.Audio = "client/Audio"

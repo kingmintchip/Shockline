@@ -47,6 +47,13 @@ local COLOR_OFF = Color3.fromRGB(28, 26, 34)
 -- Materials that show the team or the shield, whose colours change during a fight
 local KEEP = { [RIG.team] = true, ShieldGlow = true, PackLight1 = true, PackLight2 = true, PackLight3 = true }
 
+-- Which slots throw a shadow, with their shell only. The rest hugs the body, which throws its own, and a shadow costs a
+-- phone as much as drawing the piece again.
+local SHADOWS = { helmet = true, pack = true }
+for id in RIG.helmets do
+	SHADOWS[id] = true
+end
+
 local function v3(t): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
@@ -115,7 +122,7 @@ local function read(name: string, slots, without: string): { [string]: { Piece }
 			p.CanQuery = false
 			p.CanTouch = false
 			p.Massless = true
-			p.CastShadow = true
+			p.CastShadow = pc.mat == "Shell" and SHADOWS[id] == true
 			Guns.coat(p, paint)
 			p.Transparency = if paint.alpha then 1 - paint.alpha else 0
 			p:SetAttribute("Mat", pc.mat)
