@@ -29,7 +29,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
-  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Seasons` (seasonal hats), `Analytics` (counts for the Creator Dashboard), `Events` (how
   modules tell those five what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
@@ -316,6 +316,27 @@ In Studio, check:
 - The crown sits clear of the tallest helmets (Mast, Hare) and teammates' names, moves with the head, and is gone from a body that falls.
 - You don't see your own in first person, and do in the lobby.
 - After a match the messages fit on a phone, and don't cover the vote.
+
+## Seasonal hats
+Hats that come back every year on the same days. Only for show: a hat stands on any helmet and never changes the hitbox.
+- **Seasons and numbers**: `shared/Seasons.luau`. So far Spring, March 20 to April 20 (UTC): Propeller cap, Flower crown, Rain hat.
+- **Getting one** (`server/Seasons.luau`): 10 finished matches in the season earn its first hat. Any finished match has a 1 in 15
+  chance of turning up one of the others, at most one a season, and by the 30th match it is certain. Never one you have.
+- **The shop** has a Hats page while there is something on it: the two that can be found (249 Robux), in their season only.
+  Nothing random is sold. Like the rest of the shop, none of it is on sale until its products exist.
+- **When it shows**: in its season, or all year for whoever has its `year_` item. That comes with a hat that is bought, or for
+  99 Robux with one that was earned or found. The crown takes a hat's place while you wear it.
+- **Shapes**: `shared/Characters/Hats.luau`, built from plain parts, so there is nothing to import. To add a season, add its hats
+  there and to `shared/Cosmetics.luau`, and a line to `Seasons.list`.
+- **Test in Studio**: set `Season` to `spring` (text) on `ServerScriptService.Shockline.Main`, with `UnlockAll` to wear them all.
+- `lune run tools/roblox/test_hats.luau` tests the days and the handing out; `test_armor.py` puts every hat on every helmet, and
+  `preview_armor.py <folder> hats` draws them.
+
+In Studio, check:
+- Each hat sits right on every helmet, moves with the head, and falls with the body.
+- The Hat tab in the locker and the Hats page in the shop show their pictures, also on a phone.
+- With `Season` off, a hat is gone from your head and the locker says when it is back.
+- Wearing the crown hides your hat, and losing it brings the hat back.
 
 ## Phones
 The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.

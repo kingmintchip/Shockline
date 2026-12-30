@@ -34,7 +34,7 @@ local function newServer(file: string)
 	}
 	local modules: any = {
 		Tuning = T, Units = s.Units,
-		Cosmetics = { grant = function(p, id) s.granted[p.DisplayName .. " " .. id] = true return true end },
+		Cosmetics = { grant = function(p, id) s.granted[p.DisplayName .. " " .. id] = true return true end, hat = function() end },
 		Events = { on = function(name, f) s.listeners[name] = f end, tell = function(...) table.insert(s.told, { ... }) end },
 		Profile = {
 			get = function(p) return p.data end, onLoaded = function(f) loaded = f end,

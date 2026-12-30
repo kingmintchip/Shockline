@@ -29,6 +29,7 @@ local START = {
 	currencyGiven = 0, -- the part of that from codes and rewards
 	rewards = { day = 0, days = 0, playDay = 0, played = 0, group = false }, -- Rewards.luau: the last day claimed, how many days in all, and seconds played on playDay
 	codes = {}, -- Codes.luau: [code] = true for those they used
+	season = { id = "", year = 0, matches = 0, found = false }, -- Seasons.luau: the last season they played in
 	badges = {}, -- Badges.luau: [key] = true for those Roblox has given them
 	-- Cosmetics.luau
 	owned = {}, -- [item id] = true

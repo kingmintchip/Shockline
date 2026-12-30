@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local GunRig = require(Shared.Weapons.GunRig)
 local ArmorRig = require(Shared.Characters.ArmorRig)
+local Seasons = require(Shared.Seasons)
 local Remotes = Shared:WaitForChild("Remotes")
 local Emotes = require(script.Parent.Emotes)
 local KillFx = require(script.Parent.KillFx)
@@ -21,7 +22,7 @@ local Locker = {}
 
 local WIDTH, HEIGHT = 440, 214 -- of the panel, and of the preview, which leaves room for five choices beside it
 
-local ON_BODY = { helmet = true, trim = true, emote = true, kill = true } -- the rest are guns
+local ON_BODY = { helmet = true, hat = true, trim = true, emote = true, kill = true } -- the rest are guns
 local TABS = 4 -- to a line
 local ROW, GAP = 38, 6
 -- On a phone there is width to spare but no height, so the tabs share one line, which scrolls if they don't fit, and everything
@@ -34,7 +35,7 @@ local slot = "carbine" -- the one on screen
 local preview = Preview.new((WIDTH - 6) / 2, HEIGHT)
 local function drawPreview()
 	local worn = Cosmetics.worn(player, slot)
-	preview:show(if ON_BODY[slot] then (if slot == "emote" or slot == "kill" then worn and Preview.items({ worn }) else nil) or Preview.figure(slot == "helmet") else Preview.gun(slot, worn))
+	preview:show(if ON_BODY[slot] then (if slot == "emote" or slot == "kill" then worn and Preview.items({ worn }) else nil) or Preview.figure(slot == "helmet", nil, nil, if slot == "hat" then worn else nil) else Preview.gun(slot, worn))
 end
 
 -- ---------------------------------------------------------------- the choices
@@ -45,6 +46,10 @@ local function swatch(id: string?): Color3?
 		return effect.make(0).color
 	elseif slot == "emote" or slot == "kill" then
 		return nil
+	end
+	local item: any = id and Cosmetics.items[id]
+	if slot == "hat" then
+		return if item then Color3.fromRGB(item.color[1], item.color[2], item.color[3]) else nil
 	end
 	local paints: any = Cosmetics.paints(id) or {}
 	local c = if ON_BODY[slot] then paints.Shell or ArmorRig.paints.Shell else paints.GunCeramic or GunRig.paints.GunCeramic
@@ -91,6 +96,18 @@ local function choice(id: string?, name: string, list: Instance, n: number, row:
 		dot.BackgroundColor3 = team :: Color3
 	end
 	dot.Parent = b
+end
+
+-- "Rain hat", or "Rain hat, back Mar 20" while it doesn't show.
+local function nameOf(id: string): string
+	local item = Cosmetics.items[id]
+	local season = Seasons.get(item.season)
+	if not season or Seasons.shows(id, item.season, workspace:GetAttribute("Season"), function(other)
+		return Cosmetics.owns(player, other)
+	end) then
+		return item.name
+	end
+	return `{item.name}, back {Seasons.day(season)}`
 end
 
 local scrolledSlot, scrolled = "", 0
@@ -189,7 +206,7 @@ local function draw(page: Menus.Page)
 	list.Selectable = false
 	choice(nil, standard, list, 0, row)
 	for i, id in choices do
-		choice(id, Cosmetics.items[id].name, list, i, row)
+		choice(id, nameOf(id), list, i, row)
 	end
 	list.CanvasSize = UDim2.fromOffset(0, (#choices + 1) * (row + GAP) - GAP)
 	list.CanvasPosition = Vector2.new(0, if slot == scrolledSlot then scrolled else 0)
@@ -219,6 +236,7 @@ function Locker.start()
 		Menus.draw("locker")
 	end
 	player:GetAttributeChangedSignal("Owned"):Connect(redraw)
+	workspace:GetAttributeChangedSignal("Season"):Connect(redraw)
 	player.CharacterAdded:Connect(function(char)
 		char:WaitForChild("Armor", 10)
 		task.delay(0.3, redraw) -- there was no one to show while you were down

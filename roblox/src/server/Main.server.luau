@@ -30,6 +30,7 @@
 --   Boards    leaderboards and win streaks
 --   Crown     the crown: who wears it, and what for
 --   Rivals    who you have a score to settle with
+--   Seasons   which season it is, and its hats
 --   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
@@ -74,6 +75,7 @@ local Progress = require(script.Parent.Progress)
 local Boards = require(script.Parent.Boards)
 local Crown = require(script.Parent.Crown)
 local Rivals = require(script.Parent.Rivals)
+local Seasons = require(script.Parent.Seasons)
 local Analytics = require(script.Parent.Analytics)
 local Bolts = require(script.Parent.Bolts)
 local Shop = require(script.Parent.Shop)
@@ -97,6 +99,7 @@ Match.onNewMatch = function()
 	Roster.newMatch()
 	Spawns.all()
 end
+Seasons.start()
 Profile.start()
 Career.start()
 Cosmetics.start()

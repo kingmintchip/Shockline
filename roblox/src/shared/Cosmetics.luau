@@ -12,6 +12,8 @@
 --   model    helmets only: the shape, from ArmorRig.helmets
 --   pattern  gun skins with raised shapes (tools/roblox/export_skins.py): a colour for each group of them
 --   cycle    the same, for shapes whose colours move along the gun
+--   color    hats only: the dot beside its name. Its shape is in Characters/Hats.luau
+--   season   hats only: when it shows (Seasons.luau). Its year_ item, which nobody wears, makes it show all year
 --   rarity   "common", "rare" or "legendary", for the shop
 --   free     everyone has it
 -- Rules, checked by tools/roblox/test_cosmetics.luau: never paint Team (it shows whose side you're on), or anything cyan or
@@ -21,6 +23,7 @@ local HttpService = game:GetService("HttpService")
 export type Paint = { color: { number }, neon: boolean?, metal: boolean? }
 export type Item = {
 	name: string, slot: string, free: boolean?, model: string?, rarity: string?,
+	color: { number }?, season: string?,
 	paints: { [string]: Paint }?, pattern: { [string]: Paint }?, cycle: { Paint }?,
 }
 
@@ -31,6 +34,7 @@ Cosmetics.slots = {
 	{ id = "pistol", name = "Pistol", standard = "Standard" },
 	{ id = "blade", name = "Ion Cleaver", standard = "Standard" },
 	{ id = "helmet", name = "Helmet", standard = "Slot" },
+	{ id = "hat", name = "Hat", standard = "None" },
 	{ id = "trim", name = "Trim", standard = "Cream" },
 	{ id = "emote", name = "Emote", standard = "None" },
 	{ id = "kill", name = "Kill effect", standard = "None" },
@@ -96,6 +100,12 @@ Cosmetics.items = {
 	helmet_dome = { name = "Dome", slot = "helmet", model = "dome" },
 	helmet_porthole = { name = "Porthole", slot = "helmet", model = "porthole" },
 	helmet_regent = { name = "Regent", slot = "helmet", paints = { Shell = paint(92, 58, 128), Metal = GOLD } }, -- for keeping the crown
+	hat_propeller = { name = "Propeller cap", slot = "hat", season = "spring", color = { 104, 190, 98 } },
+	hat_flowers = { name = "Flower crown", slot = "hat", season = "spring", color = { 245, 150, 205 } },
+	hat_rain = { name = "Rain hat", slot = "hat", season = "spring", color = { 255, 214, 74 } },
+	year_propeller = { name = "Propeller cap all year", slot = "year" },
+	year_flowers = { name = "Flower crown all year", slot = "year" },
+	year_rain = { name = "Rain hat all year", slot = "year" },
 	trim_gold = { name = "Gold", slot = "trim", paints = { Shell = GOLD } },
 	trim_mint = { name = "Mint", slot = "trim", paints = { Shell = { color = { 150, 214, 172 } } } },
 	trim_violet = { name = "Violet", slot = "trim", paints = { Shell = { color = { 132, 96, 190 } } } },
@@ -129,6 +139,12 @@ end
 function Cosmetics.paints(id: string?): { [string]: Paint }?
 	local item = if id then Cosmetics.items[id] else nil
 	return item and item.paints
+end
+
+-- Has a player got this item? For clients; false until their saved data is in.
+function Cosmetics.owns(p: Player, id: string): boolean
+	local json = p:GetAttribute("Owned")
+	return json ~= nil and table.find(HttpService:JSONDecode(json :: string), id) ~= nil
 end
 
 -- What a player may wear in a slot, by name. nil until their saved data is in.

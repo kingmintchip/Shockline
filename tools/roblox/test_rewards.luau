@@ -20,7 +20,7 @@ local HttpService = {
 }
 local Levels = run("shared/Levels.luau", {})
 local Items = run("shared/Cosmetics.luau", { game = { GetService = function() return HttpService end } })
-local Offers = run("shared/Shop.luau", { script = { Parent = { Cosmetics = Items, Levels = Levels } }, require = function(m) return m end })
+local Offers = run("shared/Shop.luau", { script = { Parent = { Cosmetics = Items, Levels = Levels, Seasons = run("shared/Seasons.luau", {}) } }, require = function(m) return m end })
 
 local function newServer(o: any?)
 	local options = o or {}
@@ -75,10 +75,10 @@ local function newServer(o: any?)
 	end
 	s.R = R
 	local modules: any = { Levels = Levels, Shop = Offers, Rewards = R }
-	local shared_ = { Levels = "Levels", Shop = "Shop", Rewards = "Rewards", Cosmetics = "Items", Characters = { Armor = "Armor" } }
+	local shared_ = { Levels = "Levels", Shop = "Shop", Rewards = "Rewards", Cosmetics = "Items", Characters = { Armor = "Armor", Hats = "Hats" }, Seasons = "Seasons" }
 	services.ReplicatedStorage = { WaitForChild = function() return shared_ end }
 	modules.Items = Items
-	modules.Armor = {}
+	modules.Armor, modules.Hats, modules.Seasons = {}, {}, run("shared/Seasons.luau", {})
 	modules.Config = { codes = options.codes, unlockAll = false }
 	modules.Profile = {
 		get = function(p) return s.data[p] end,

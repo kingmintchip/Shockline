@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
+local Hats = require(Shared.Characters.Hats)
 local Guns = require(Shared.Weapons.Guns)
 local GunRig = require(Shared.Weapons.GunRig)
 local Emotes = require(script.Parent.Emotes)
@@ -90,9 +91,16 @@ function Preview.helmet(id: string): Picture?
 	return { model = helmet, middle = at.Position, from = Vector3.new(0.5, 0.15, -1), size = math.max(size.X, size.Y, size.Z) * 1.1 }
 end
 
+-- A hat on its own.
+function Preview.hat(id: string): Picture
+	local model = Hats.model(id)
+	local at, size = model:GetBoundingBox()
+	return { model = model, middle = at.Position, from = Vector3.new(0.5, 0.3, -1), size = math.max(size.X, size.Y, size.Z) * 1.1 }
+end
+
 -- Your armor on a plain figure, from your own character, in what it wears now. `trim`: in this trim instead. `emote`:
--- in the middle of it. nil while you are dead or have no armor.
-function Preview.figure(close: boolean, trim: string?, emote: string?): Picture?
+-- in the middle of it. `hat`: in this hat, even if it doesn't show now. nil while you are dead or have no armor.
+function Preview.figure(close: boolean, trim: string?, emote: string?, hat: string?): Picture?
 	local char = player.Character
 	local armor, hum = char and char:FindFirstChild("Armor"), char and char:FindFirstChildOfClass("Humanoid")
 	local head, chest = char and char:FindFirstChild("Head"), char and char:FindFirstChild("UpperTorso")
@@ -106,7 +114,11 @@ function Preview.figure(close: boolean, trim: string?, emote: string?): Picture?
 	local function add(d: Instance, body: boolean)
 		if d:IsA("BasePart") and d.Transparency < 1 then
 			local p = d:Clone()
-			p:ClearAllChildren()
+			for _, c in p:GetChildren() do
+				if not c:IsA("SpecialMesh") then -- the shape of a hat's pieces
+					c:Destroy()
+				end
+			end
 			if places then
 				local on = if body then d else (d:FindFirstChildOfClass("Weld") :: any).Part0 -- what a piece of armor sits on
 				local place = places[on.Name]
@@ -131,11 +143,18 @@ function Preview.figure(close: boolean, trim: string?, emote: string?): Picture?
 		add(d, true)
 	end
 	for _, d in armor:GetChildren() do
-		add(d, false)
+		if not (hat and d:GetAttribute("Slot") == "hat") then
+			add(d, false)
+		end
+	end
+	if hat then
+		Hats.model(hat, char).Parent = figure
 	end
 	local facing = (root :: BasePart).CFrame
 	local front = facing:VectorToWorldSpace(Vector3.new(0.5, 0.15, -1))
-	if close then
+	if hat then
+		return { model = figure, middle = (head :: BasePart).Position + Vector3.new(0, 0.7, 0), from = front, size = 3.4 }
+	elseif close then
 		return { model = figure, middle = (head :: BasePart).Position + Vector3.new(0, 0.2, 0), from = front, size = 2.6 }
 	end
 	return { model = figure, middle = facing.Position, from = front, size = 6.6 }
@@ -181,6 +200,10 @@ function Preview.items(items: { string }): Picture?
 		return Preview.gun(Cosmetics.items[guns[1]].slot, guns[1])
 	elseif slot == "helmet" then
 		return Preview.helmet(items[1])
+	elseif slot == "hat" then
+		return Preview.hat(items[1])
+	elseif slot == "year" then
+		return Preview.hat("hat" .. string.sub(items[1], 5))
 	elseif slot == "trim" then
 		return Preview.figure(false, items[1])
 	elseif slot == "emote" then

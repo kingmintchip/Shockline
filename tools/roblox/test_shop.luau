@@ -106,8 +106,11 @@ local function load(path: string, env)
 end
 local Items = load("shared/Cosmetics.luau", { game = { GetService = function() return HttpService end } })
 local Levels = load("shared/Levels.luau", {})
+local SeasonRules = load("shared/Seasons.luau", { os = os })
+local season = nil -- the one that is on
 local function loadCatalogue()
-	return load("shared/Shop.luau", { script = { Parent = { Cosmetics = Items, Levels = Levels } }, require = function(m) return m end })
+	return load("shared/Shop.luau", { script = { Parent = { Cosmetics = Items, Levels = Levels, Seasons = SeasonRules } }, require = function(m) return m end,
+		workspace = { GetAttribute = function() return season end } })
 end
 local Catalogue = loadCatalogue()
 local real = table.clone(Items.items)
@@ -155,9 +158,9 @@ local function newServer(o: any?)
 		end },
 	}
 	local names = setmetatable({}, { __index = function(_, k) return k end })
-	services.ReplicatedStorage = { WaitForChild = function() return { Shop = "Catalogue", Cosmetics = "Items", Characters = { Armor = "Armor" } } end }
+	services.ReplicatedStorage = { WaitForChild = function() return { Shop = "Catalogue", Cosmetics = "Items", Characters = { Armor = "Armor", Hats = "Hats" }, Seasons = "Seasons" } end }
 	local modules: any = {
-		Catalogue = Catalogue, Items = Items, Armor = { wear = function() end }, Config = { shopTest = options.test == true, unlockAll = false },
+		Catalogue = Catalogue, Items = Items, Armor = { wear = function() end }, Hats = { wear = function() end }, Seasons = SeasonRules, Config = { shopTest = options.test == true, unlockAll = false },
 		Remotes = { Equip = "Equip", Emote = "Emote", Shop = { FireClient = function(_, p, ...) table.insert(s.said, { p.UserId, ... }) end } },
 		Suspicion = { listen = function(remote, f) if remote ~= "Equip" and remote ~= "Emote" then request = f end end },
 		Analytics = { shop = function(_, step, id) table.insert(s.steps, `{step} {id or ""}`) end },
@@ -255,6 +258,9 @@ local TODAY = Catalogue.today(Levels.day(NOON))
 test("the launch list is the approved one: 16 offers for Robux and 12 for Bolts, at the approved prices", function()
 	local robux, bolts, seen = {}, {}, {}
 	for id, o in Catalogue.offers do
+		if o.season or o.needs then
+			continue -- hats: see below
+		end
 		check((o.robux == nil) ~= (o.bolts == nil), id .. " needs one price")
 		local list = if o.robux then robux else bolts
 		list[o.robux or o.bolts] = (list[o.robux or o.bolts] or 0) + 1
@@ -267,6 +273,31 @@ test("the launch list is the approved one: 16 offers for Robux and 12 for Bolts,
 	for _, item in Catalogue.offers.starter.items do
 		check(not seen[item], item .. " is sold apart from the starter pack too")
 	end
+end)
+
+test("hats: two for sale in their season, and the whole year for any that you have", function()
+	local list = {}
+	for id, o in Catalogue.offers do
+		if o.season or o.needs then
+			list[id] = o.robux
+			check(not table.find(TODAY, id) and not table.find(Catalogue.ALWAYS, id), id .. " is on another page")
+		end
+	end
+	check(list.hat_flowers == 249 and list.hat_rain == 249 and list.hat_propeller == nil, "hats for sale")
+	check(list.year_flowers == 99 and list.year_rain == 99 and list.year_propeller == 99, "whole years")
+	check(Catalogue.inStock("hat_rain", NOON) == false and Catalogue.inStock("year_rain", NOON), "out of season")
+	season = "spring"
+	check(Catalogue.inStock("hat_rain", NOON), "in season")
+	season = nil
+	local function page(now, ...)
+		local has = { ... }
+		return table.concat(Catalogue.hats(now, function(id) return table.find(has, id) ~= nil end), " ")
+	end
+	check(page(nil) == "", "nothing between seasons")
+	check(page("spring") == "hat_flowers hat_rain", "for sale in spring")
+	check(page(nil, "hat_rain") == "year_rain", "a hat you found")
+	check(page("spring", "hat_propeller", "hat_rain") == "year_propeller hat_flowers year_rain", "some of each")
+	check(page(nil, "hat_rain", "year_rain") == "", "a hat you bought")
 end)
 
 test("five slots a day: three skins for different guns and two for Bolts, and everything comes round", function()

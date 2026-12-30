@@ -16,6 +16,7 @@
 --   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
 --   AnalyticsLog: true to print what would go to Roblox's analytics to the server log instead (default false)
 --   UnlockAll: true to own every skin, helmet and trim. Ignored outside Studio.
+--   Season: spring to try a season's hats at any time of year. Ignored outside Studio.
 --   ShopTest: true to buy things in the shop that have no product yet, for nothing. Ignored outside Studio.
 local RunService = game:GetService("RunService")
 
@@ -37,5 +38,6 @@ return {
 	analyticsLog = main:GetAttribute("AnalyticsLog") == true,
 	cheatKicks = main:GetAttribute("CheatKicks") == true,
 	shopTest = main:GetAttribute("ShopTest") == true and RunService:IsStudio(),
+	season = if RunService:IsStudio() then main:GetAttribute("Season") :: string? else nil,
 	unlockAll = main:GetAttribute("UnlockAll") == true and RunService:IsStudio(),
 }
