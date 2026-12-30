@@ -12,10 +12,12 @@
 --   level     (player, level)             they reached it
 --   challenge (player, challenge id)      they completed it
 --   bolts     (player, amount, balance, why, item or nil)   earned, or spent if the amount is below zero
+--   crown     (player)                    they wore the crown at the end of a match
+--   rival     (player, human)             they beat their rival; whether that was a player and not a bot
 --   reward    (player, kind, which)       they claimed one: "daily" and which day, "playtime" and minutes, "code" or "group"
 local Events = {}
 
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts" | "reward"
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts" | "reward" | "crown" | "rival"
 
 local listeners: { [string]: { (...any) -> () } } = {}
 

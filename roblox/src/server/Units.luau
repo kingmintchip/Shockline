@@ -44,6 +44,8 @@ Units.state = state
 local byChar: { [Model]: any } = {} -- character model -> unit
 Units.byChar = byChar
 
+Units.crown = nil :: any -- who wears the crown (server Crown.luau)
+
 local teamObjs = {}
 for i, t in T.Teams do
 	local team = Instance.new("Team")
@@ -155,6 +157,9 @@ function Units.remove(u)
 		byChar[u.Character] = nil
 	end
 	state[u] = nil
+	if Units.crown == u then
+		Units.crown = nil
+	end
 end
 
 -- Takes a bot's body off the map.
@@ -356,6 +361,7 @@ function Units.syncBoard()
 			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not human,
 			wins = if human then u:GetAttribute("Wins") else nil, streak = if human then u:GetAttribute("WinStreak") else nil,
 			hill = if Modes.isTimed() then s.hill else nil,
+			crown = if u == Units.crown then true else nil,
 		}
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))

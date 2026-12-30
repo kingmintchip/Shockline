@@ -91,7 +91,7 @@ local function draw()
 	local function addUnit(s, place: number)
 		n += 1
 		addRow(n, {
-			`{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
+			`{place}.  {if s.crown then "👑 " else ""}{s.name}{if s.id == player:GetAttribute("Rival") then "  (rival)" elseif s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
 			if s.streak then tostring(s.streak) else "", if s.wins then tostring(s.wins) else "",
 		}, white, s.id == player.UserId)
 	end

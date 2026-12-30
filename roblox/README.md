@@ -29,8 +29,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
-  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Analytics` (counts for the Creator Dashboard), `Events` (how
-  modules tell those three what happened), `Combat`
+  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  modules tell those five what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -39,7 +39,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -300,6 +300,23 @@ In Studio, check (needs access to API services):
 - Both walls can be read from the middle of the lobby on a computer, the Leaders menu on a phone, and the names fit.
 - After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
 
+## The crown and rivals
+Reasons to play one more match. Both are only for show: they change nothing in a fight.
+- **The crown** (`server/Crown.luau`, drawn by `client/Crown.luau`): with nobody wearing it, the next kill takes it. Kill its
+  wearer and it is yours. It stays on into the next match; falling to your death or leaving drops it. Wearing it at the
+  final whistle, with a kill in that match, gives 10 Bolts and 50 XP. Bots can take it, and get nothing.
+- **Rivals** (`server/Rivals.luau`): after a match, whoever killed you at least twice, and as often as you them, becomes your rival,
+  players before bots. Kill them more often than they kill you in a later match for 10 Bolts and 50 XP, or half for a bot.
+  Until then they stay your rival, as long as you are both on the server. The scoreboard says who it is.
+- Ten crowns kept unlock the Regent helmet, ten rivals beaten the Grudge pistol skin. The counts are saved as `stats.crowns` and
+  `stats.rivals`. All the numbers are in `Tuning.Crown` and `Tuning.Rivals`.
+- `lune run tools/roblox/test_crown.luau` tests both.
+
+In Studio, check:
+- The crown sits clear of the tallest helmets (Mast, Hare) and teammates' names, moves with the head, and is gone from a body that falls.
+- You don't see your own in first person, and do in the lobby.
+- After a match the messages fit on a phone, and don't cover the vote.
+
 ## Phones
 The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
 - `client/Quality.luau` watches the frame rate and gives a level: 1 (everything), 0.5 or 0.25. Phones and tablets start at
@@ -317,6 +334,8 @@ The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
 | Where do new players quit? | Funnel `Onboarding`, by device: joined, landed on a map, fired, hit someone, finished a match, started another |
 | How far did those who left get, and after how long? | Event `Left`: seconds played, by device, new or returning, and last step |
 | Do matches get finished? | Funnel `Match`, by device, mode and map (not private servers) |
+| Do people play one more? | Event `AnotherMatch` against `FinishedMatch`: matches started right after finishing one |
+| Do the crown and rivals work? | Events `CrownKept` and `RivalBeaten` (a player or a bot) |
 | Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
 | Does it run well on phones? | Events `FrameRate` (average) and `FrameRateLow` (95% of the match was faster), once a match, by device, map and mode |
 | Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |

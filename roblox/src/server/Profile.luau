@@ -19,7 +19,7 @@ local Profile = {}
 -- Only a change of meaning (a rename, new units) needs a new VERSION and a step in UPGRADES.
 local VERSION = 1
 local START = {
-	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0 }, -- the last two: Boards.luau
+	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0, crowns = 0, rivals = 0 }, -- the last four: Boards.luau, Crown.luau and Rivals.luau
 	week = { id = 0, wins = 0, kills = 0 }, -- Boards.luau: the board totals as this week began
 	streak = 0, -- Boards.luau: wins in a row
 	xp = 0,

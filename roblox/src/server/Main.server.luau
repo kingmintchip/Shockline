@@ -25,9 +25,11 @@
 --   Rewards   daily and playtime Bolts, and the reward for joining the community
 --   Codes     codes players type in for Bolts or an item
 --   Badges    Roblox badges
---   Events    tells the next three what happens in a match
+--   Events    tells the next five what happens in a match
 --   Progress  levels, and the daily and weekly challenges
 --   Boards    leaderboards and win streaks
+--   Crown     the crown: who wears it, and what for
+--   Rivals    who you have a score to settle with
 --   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
@@ -70,6 +72,8 @@ local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Progress = require(script.Parent.Progress)
 local Boards = require(script.Parent.Boards)
+local Crown = require(script.Parent.Crown)
+local Rivals = require(script.Parent.Rivals)
 local Analytics = require(script.Parent.Analytics)
 local Bolts = require(script.Parent.Bolts)
 local Shop = require(script.Parent.Shop)
@@ -99,6 +103,8 @@ Cosmetics.start()
 Bolts.start()
 Progress.start()
 Boards.start()
+Crown.start()
+Rivals.start()
 Analytics.start()
 Shop.start()
 Rewards.start()
