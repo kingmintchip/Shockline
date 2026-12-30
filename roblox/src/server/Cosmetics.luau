@@ -102,9 +102,13 @@ end
 local EMOTE_GAP = 1 -- seconds between two from the same player
 local lastEmote: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 
--- Plays the emote a player wears, for everyone: in the lobby, or once the match is over. Never in a fight.
-function Cosmetics.emote(p: Player): boolean
+-- Plays one of a player's emotes, or the one they wear, for everyone: in the lobby, or once the match is over. Never in a
+-- fight. Takes anything as `which`, since clients send it.
+function Cosmetics.emote(p: Player, which: any): boolean
 	local id, char = Catalogue.worn(p, "emote"), p.Character
+	if which ~= nil then
+		id = if type(which) == "string" and Cosmetics.owns(p, which) and Catalogue.items[which].slot == "emote" then which else nil
+	end
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local idle = p:GetAttribute("Practice") ~= true and (p:GetAttribute("InLobby") == true or workspace:GetAttribute("Phase") == "Results")
 	local now = os.clock()

@@ -1,4 +1,4 @@
--- Your level, and the daily and weekly challenges: a menu (J), and short messages when you complete one or reach a level.
+-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
 -- The server keeps the counts and sends them in the player's Progress attribute (server Progress.luau); the numbers and
 -- texts are in shared/Levels.luau.
 local HttpService = game:GetService("HttpService")
@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
 local Menus = require(script.Parent.Menus)
+local Rewards = require(script.Parent.Rewards)
 
 local player = Players.LocalPlayer
 
@@ -23,6 +24,8 @@ local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP ha
 
 type State = { xp: number, bolts: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
 local state: State? = nil -- nil until your data has loaded
+local onRewards = false -- the page on screen
+local opening = true -- the next draw is the first since it was opened
 local start: State? = nil -- what you had as this match began
 
 -- ---------------------------------------------------------------- messages
@@ -144,6 +147,10 @@ end
 
 local function draw(page: Menus.Page)
 	page.width = WIDTH
+	if opening then
+		opening = false
+		onRewards = Rewards.isReady()
+	end
 	local s = state
 	if not s then
 		Menus.heading("Loading your level...")
@@ -151,10 +158,27 @@ local function draw(page: Menus.Page)
 	end
 	local level, into, needed = Levels.of(s.xp)
 	local at, item = Levels.nextReward(level)
-	local top = Menus.row(36)
+	local top = Menus.row(36, 1)
+	top.Size -= UDim2.fromOffset(COLUMN_GAP, 0)
+	page.y = 0 -- the two pages beside it
+	local tabs = Menus.row(36, 2)
+	for i, name in { "Challenges", "Rewards" } do
+		local rewards = i == 2
+		local b = Menus.makeButton("page_" .. name, name, onRewards == rewards, function()
+			onRewards = rewards
+			Menus.draw("challenges")
+		end)
+		b.Size = UDim2.new(0.5, -3, 1, 0)
+		b.Position = UDim2.new((i - 1) / 2, if rewards then 3 else 0, 0, 0)
+		b.Parent = tabs
+	end
 	text(top, `Level {level}`, 22, Menus.WHITE)
 	text(top, `{into} / {needed} XP`, 15, Menus.GREY, true)
 	bar(top, 6, into / needed, Menus.CYAN)
+	if onRewards then
+		Rewards.draw(page)
+		return
+	end
 	Menus.heading(if at and item then `Level {at} unlocks: {rewardName(item)}` else "You have every level reward")
 	-- today on the left, the week on the right
 	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
@@ -219,7 +243,13 @@ Menus.add("challenges", {
 	order = 4,
 	draw = draw,
 	shown = function(): string
-		return if state then `Level {(Levels.of(state.xp))}` else "Challenges"
+		return if Rewards.isReady() then "Reward!" elseif state then `Level {(Levels.of(state.xp))}` else "Challenges"
+	end,
+	toggled = function(open: boolean)
+		opening = not open
+		if not open then
+			Rewards.closed()
+		end
 	end,
 })
 
@@ -227,6 +257,7 @@ function Progress.start()
 	player:GetAttributeChangedSignal("Progress"):Connect(onProgress)
 	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	onProgress()
+	Rewards.start(Progress.say)
 end
 
 return Progress

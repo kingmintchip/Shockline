@@ -1,15 +1,15 @@
 -- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
 -- experience's Configs page (Creator Hub, or File > Open Configs in Studio). Servers pick up a change within a minute or so,
--- and use it from their next vote. A key that isn't there, or makes no sense, falls back to T.Playlist in Tuning.luau.
+-- and use it from their next vote (Configs.luau). A key that isn't there, or makes no sense, falls back to T.Playlist in Tuning.luau.
 --   PartyWhen      text: weekend, always or off
 --   PartyCards     number: how many of the three choices are party modes, 0 to 3
 --   PartyPlaylist  text: the modes, with commas between them: slayer+grabbag, wire, hill+orbit+confetti (ids: Modes.luau)
 -- In Studio, set the Party attribute on the Main script to always, weekend or off instead.
-local ConfigService = game:GetService("ConfigService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
+local Configs = require(script.Parent.Configs)
 local Modes = require(script.Parent.Modes)
 local D = T.Playlist
 
@@ -18,33 +18,7 @@ local Playlist = {}
 Playlist.onChange = function() end -- the settings may have changed (Host.luau sets this)
 
 local HOURS = { weekend = true, always = true, off = true }
-local RETRY = 60
-
-local snapshot: any = nil -- the experience's configs, once they have loaded
-local warned: { [string]: boolean } = {} -- so a mistake is logged once, not at every vote
-
-local function complain(text: string)
-	if not warned[text] then
-		warned[text] = true
-		warn(`[Shockline] {text}`)
-	end
-end
-
-local function read(key: string, kind: string): any
-	if not snapshot then
-		return nil
-	end
-	local ok, value = pcall(function()
-		return snapshot:GetValue(key)
-	end)
-	if not ok or value == nil then
-		return nil
-	elseif type(value) ~= kind then
-		complain(`The config {key} should be a {kind}. Using the default.`)
-		return nil
-	end
-	return value
-end
+local complain, read = Configs.complain, Configs.read
 
 local function when(): string
 	local set = Config.party or read("PartyWhen", "string")
@@ -100,27 +74,10 @@ function Playlist.modes(): { string }
 	return list
 end
 
-local function load()
-	while not snapshot do
-		local ok, got = pcall(function()
-			return (ConfigService :: any):GetConfigAsync()
-		end)
-		if ok then
-			snapshot = got
-		else
-			complain(`The experience's configs didn't load, so party modes use the defaults for now: {got}`)
-			task.wait(RETRY)
-		end
-	end
-	snapshot.UpdateAvailable:Connect(function()
-		snapshot:Refresh()
+function Playlist.start()
+	Configs.onChange(function()
 		Playlist.onChange()
 	end)
-	Playlist.onChange()
-end
-
-function Playlist.start()
-	task.spawn(load)
 end
 
 return Playlist

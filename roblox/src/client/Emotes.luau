@@ -1,6 +1,6 @@
 -- Emotes: short moves to show off with in the lobby and after a win. Posed in code like the gun holds (GunPose.luau), so they
 -- fit every avatar and need no uploaded animations. The server says who plays one (server Cosmetics.luau, Remotes.Emote).
--- Walking or jumping ends it. T, or picking it in the locker, plays yours.
+-- Walking or jumping ends it. Picked on the wheel (EmoteWheel.luau) or in the locker.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -185,10 +185,10 @@ function Emotes.play(char: Model?, id: string)
 	end
 end
 
--- Plays yours, if you wear one. The server knows when it is allowed.
-function Emotes.ask()
-	if Cosmetics.worn(player, "emote") then
-		Remotes.Emote:FireServer()
+-- Plays one of yours, or the one you wear. The server knows when it is allowed.
+function Emotes.ask(id: string?)
+	if id or Cosmetics.worn(player, "emote") then
+		Remotes.Emote:FireServer(id)
 	end
 end
 
