@@ -26,6 +26,10 @@ local START = {
 	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
 	currency = 0, -- Bolts.luau: what they have now
 	currencyEarned = 0, -- and all they ever got
+	currencyGiven = 0, -- the part of that from codes and rewards
+	rewards = { day = 0, days = 0, playDay = 0, played = 0, group = false }, -- Rewards.luau: the last day claimed, how many days in all, and seconds played on playDay
+	codes = {}, -- Codes.luau: [code] = true for those they used
+	badges = {}, -- Badges.luau: [key] = true for those Roblox has given them
 	-- Cosmetics.luau
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id

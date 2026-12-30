@@ -2,7 +2,7 @@
 -- The numbers and texts are in shared/Levels.luau. Bots count as opponents, so an empty server still gets you somewhere.
 -- Saved as `xp` and `challenges` (server Profile.luau). Clients read two attributes on the player, nil until loaded:
 --   Level     anyone's
---   Progress  JSON: { xp, bolts (all they ever earned), day, week, daily = { [challenge id] = count }, weekly = the same }
+--   Progress  JSON: { xp, bolts (all they ever earned by playing), day, week, daily = { [challenge id] = count }, weekly = the same }
 -- A match that is under way keeps its players' counts here, so what they earn before their data arrives is added then.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -62,7 +62,7 @@ end
 local function show(p: Player, data)
 	local c = current(data)
 	p:SetAttribute("Level", (Levels.of(data.xp)))
-	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, bolts = data.currencyEarned, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
+	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, bolts = data.currencyEarned - data.currencyGiven, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
 end
 
 -- Everything up to this level. Granting twice does no harm, so rewards added to a level later reach those already past it.

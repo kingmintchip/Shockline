@@ -4,6 +4,7 @@
 --   Party: always, weekend or off: when party modes are in the vote (default: what Playlist.luau says)
 --   Map: the first match's map, by its name in shared/Maps (default confetti)
 --   Vote: false to play that map and mode every time, instead of letting players vote between matches
+--   Codes: codes to try, in place of those on the Configs page: TEST=100, MINTY=carbine_mint (Codes.luau)
 --   Slots: how many fighters a match is filled up to (default: the mode's own, 8 for teams and 6 for free-for-all).
 --     Players come first; bots take what is left.
 --   Bots: the most bots there may be (default: no limit beyond Slots). 0 turns them off.
@@ -24,6 +25,7 @@ return {
 	mode = string.lower(main:GetAttribute("Mode") or "slayer"),
 	map = string.lower(main:GetAttribute("Map") or "confetti"),
 	party = main:GetAttribute("Party") :: string?,
+	codes = main:GetAttribute("Codes") :: string?,
 	vote = main:GetAttribute("Vote") ~= false,
 	testPrivate = main:GetAttribute("Private") == true and RunService:IsStudio(),
 	slots = main:GetAttribute("Slots"),

@@ -100,6 +100,7 @@ Cosmetics.items = {
 	trim_rose = { name = "Rose", slot = "trim", paints = { Shell = paint(238, 134, 188) } },
 	trim_midnight = { name = "Midnight", slot = "trim", paints = { Shell = paint(48, 44, 68) } },
 	trim_starter = { name = "First Light", slot = "trim", paints = { Shell = paint(250, 214, 96) } },
+	trim_crew = { name = "Crew", slot = "trim", paints = { Shell = paint(172, 206, 84) } }, -- for members of our community
 	emote_wave = { name = "Big Wave", slot = "emote" },
 	emote_dance = { name = "Diner Shuffle", slot = "emote" },
 	emote_robot = { name = "The Robot", slot = "emote" },

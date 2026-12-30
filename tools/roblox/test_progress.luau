@@ -88,7 +88,7 @@ local function newServer(o: any?)
 			game = { GetService = function(_, n) return services[n] end }, script = { Parent = names }, task = task,
 			require = function(m) return modules[m] end, os = { time = function() return math.floor(s.now) end, clock = function() return s.clock end },
 			print = function(m) table.insert(s.printed, m) end, warn = function() s.warned += 1 end,
-			Enum = { AnalyticsEconomyFlowType = { Source = "in", Sink = "out" }, AnalyticsEconomyTransactionType = { Gameplay = { Name = "Gameplay" }, Shop = { Name = "Shop" } }, AnalyticsCustomFieldKeys = { CustomField01 = { Name = "1" }, CustomField02 = { Name = "2" }, CustomField03 = { Name = "3" } } },
+			Enum = { AnalyticsEconomyFlowType = { Source = "in", Sink = "out" }, AnalyticsEconomyTransactionType = { Gameplay = { Name = "Gameplay" }, Shop = { Name = "Shop" }, TimedReward = { Name = "TimedReward" } }, AnalyticsCustomFieldKeys = { CustomField01 = { Name = "1" }, CustomField02 = { Name = "2" }, CustomField03 = { Name = "3" } } },
 		})
 	end
 	modules.Events = load("Events")
@@ -112,7 +112,7 @@ local function newServer(o: any?)
 	end
 	function s.load(p, data: any?, new: boolean?)
 		s.data[p] = data or { xp = 0, challenges = { day = 0, daily = {}, week = 0, weekly = {} } }
-		s.data[p].currency, s.data[p].currencyEarned = 0, 0
+		s.data[p].currency, s.data[p].currencyEarned, s.data[p].currencyGiven = 0, 0, 0
 		p:SetAttribute("NewPlayer", new ~= false)
 		for _, f in loaded do f(p) end
 	end
