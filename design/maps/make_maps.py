@@ -276,7 +276,7 @@ s.mpick(-4, -3.5, 'hp'); s.mpick(-22.5, -20, 'hp'); s.mpick(-22.5, 20, 'hp')
 s.mpick(-2.5, -16, 'gren'); s.mpick(-2.5, 16, 'gren')
 s.mpick(-7, -23.75, 'lift'); s.mpick(-7, 23.75, 'lift')
 for sx, col in ((-1, EMBER), (1, TIDE)):
-    for x, z in ((21.5, -3), (21.5, 3), (23, -12), (23, 12), (12, -20), (12, 20), (16, -3.5), (8, -13)): s.spawn(sx * x, z, col)
+    for x, z in ((21.5, -3), (21.5, 3), (23, -12), (23, 12), (12, -20), (12, 20), (16, -1), (8, -13)): s.spawn(sx * x, z, col)
 # callouts
 s.callout(0, 1.7, 'Big Top', 11, '#160c24'); s.callout(0, -4.4, 'Food court', 10)
 s.callout(-14, -10.2, 'Pink Steps', 11, '#ff9ec8'); s.callout(14, -10.2, 'Mint Steps', 11, '#9ee6c8')
