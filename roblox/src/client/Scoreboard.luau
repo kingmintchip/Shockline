@@ -4,6 +4,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 
@@ -14,6 +15,9 @@ local Scoreboard = {}
 
 local WIDTH, ROW = 600, 28
 local COLUMNS = { 0.42, 0.11, 0.11, 0.12, 0.12, 0.12 } -- how much of the width each gets
+
+-- For the final scores on touch: kept free above for who won and the menu buttons, and below for messages (Progress.luau).
+local TOP, BOTTOM = 54, 36
 
 local held, tapped, pinned = false, false, false
 
@@ -91,7 +95,7 @@ local function draw()
 	local function addUnit(s, place: number)
 		n += 1
 		addRow(n, {
-			`{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
+			`{place}.  {if s.crown then "👑 " else ""}{s.name}{if s.id == player:GetAttribute("Rival") then "  (rival)" elseif s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
 			if s.streak then tostring(s.streak) else "", if s.wins then tostring(s.wins) else "",
 		}, white, s.id == player.UserId)
 	end
@@ -117,7 +121,10 @@ local function draw()
 	local height = n * ROW + 20
 	panel.Size = UDim2.fromOffset(WIDTH, height)
 	local view = camera.ViewportSize
-	scale.Scale = math.min(1, (view.Y - 110) / height, (view.X - 20) / WIDTH) -- fit small phones
+	local final = pinned and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local room = if final then gui.AbsoluteSize.Y - TOP - BOTTOM else view.Y - 110
+	scale.Scale = math.min(1, room / height, (view.X - 20) / WIDTH) -- fit small phones
+	panel.Position = UDim2.new(0.5, 0, 0.5, if final then (TOP - BOTTOM) / 2 else 0)
 end
 
 local function refresh()

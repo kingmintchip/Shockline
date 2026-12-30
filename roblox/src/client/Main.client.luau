@@ -13,6 +13,7 @@
 --   Frost      the Chill Ray's frost, on you and on others
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
+--   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
@@ -52,6 +53,7 @@ local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Audio = require(script.Parent.Audio)
 local Boards = require(script.Parent.Boards)
+local Crown = require(script.Parent.Crown)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
@@ -100,6 +102,7 @@ Pickups.start()
 Scoreboard.start()
 Round.start()
 TeamMarks.start()
+Crown.start()
 Vote.start()
 Menus.start()
 Social.start()
@@ -201,6 +204,8 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Hud.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
+	elseif kind == "say" then
+		Progress.say(a)
 	elseif kind == "center" then
 		Hud.center(a, b)
 	end

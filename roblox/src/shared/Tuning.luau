@@ -267,6 +267,15 @@ T.Teams = {
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
 }
 
+-- The crown and rivals (server Crown.luau and Rivals.luau). `goal` times earns `item`. What they give is only for show.
+T.Crown = { bolts = 10, xp = 50, goal = 10, item = "helmet_regent" }
+T.Rivals = {
+	deaths = 2, -- to the same opponent, before they can become your rival
+	bolts = 10, xp = 50,
+	botBolts = 5, botXp = 25, -- for beating a bot
+	goal = 10, item = "pistol_grudge",
+}
+
 -- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills", "hill" or "wire".
 -- party: only in the vote while party modes are on (T.Playlist).
 T.Modes = {

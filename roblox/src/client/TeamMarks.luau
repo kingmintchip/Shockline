@@ -12,6 +12,17 @@ local player = Players.LocalPlayer
 
 local TeamMarks = {}
 
+-- The name sits just over the head. The crown (Crown.luau) goes there too, so on whoever wears it the name stands on top of that:
+-- it is as big from far away as from close by, so it has to grow upward from the crown.
+local function placeTag(char: Model)
+	local tag = char:FindFirstChild("TeamName") :: BillboardGui?
+	if tag then
+		local crowned = char:GetAttribute("Crown") == true
+		tag.StudsOffsetWorldSpace = Vector3.new(0, if crowned then 2.5 else 2.4, 0)
+		tag.SizeOffset = Vector2.new(0, if crowned then 0.5 else 0)
+	end
+end
+
 local function clear(char: Model)
 	for _, name in { "TeamOutline", "TeamName" } do
 		local old = char:FindFirstChild(name)
@@ -46,7 +57,6 @@ local function mark(char: Model)
 	tag.AlwaysOnTop = true
 	tag.LightInfluence = 0
 	tag.Size = UDim2.fromOffset(140, 34)
-	tag.StudsOffsetWorldSpace = Vector3.new(0, 2.4, 0)
 	local who = Players:GetPlayerFromCharacter(char)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
@@ -59,6 +69,7 @@ local function mark(char: Model)
 	l.Text = `{if who then who.DisplayName else char.Name}\n▼`
 	l.Parent = tag
 	tag.Parent = char
+	placeTag(char)
 end
 
 local function markAll()
@@ -84,6 +95,9 @@ local function watch(char: Model)
 		end
 	end
 	char:GetAttributeChangedSignal("Team"):Connect(refresh)
+	char:GetAttributeChangedSignal("Crown"):Connect(function()
+		placeTag(char)
+	end)
 	refresh()
 end
 

@@ -40,6 +40,7 @@ type Record = {
 	waiting: { () -> () },
 	stage: number,
 	match: string?, -- the id of the match they are in
+	over: boolean, -- they have finished one, and not started another yet
 	guns: { [string]: Use }, -- in this match, by the weapon's name
 	shop: string?, -- the id of this visit to the shop
 	framesAt: number, -- when they last said how smoothly a match ran
@@ -164,6 +165,10 @@ local function onLanded(u)
 		r.match = id
 		reach(u, if r.stage >= 5 then 6 else 2)
 		step(u, id, 1, "Started")
+		if r.over then
+			r.over = false
+			custom(u, "AnotherMatch", 1)
+		end
 	end
 end
 
@@ -173,6 +178,8 @@ local function onOver(finished: boolean)
 			if finished then
 				step(p, r.match, 2, "Finished")
 				reach(p, 5)
+				r.over = true
+				custom(p, "FinishedMatch", 1)
 			end
 			sendGuns(p, r)
 			r.match = nil
@@ -205,7 +212,7 @@ local function join(p: Player)
 	if records[p] then
 		return
 	end
-	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil, framesAt = -math.huge }
+	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, over = false, guns = {}, shop = nil, framesAt = -math.huge }
 	records[p] = r
 	reach(p, 1)
 	task.spawn(function()
@@ -281,6 +288,12 @@ function Analytics.start()
 	end)
 	Events.on("challenge", function(p: Player, id: string)
 		custom(p, "ChallengeDone", 1, id)
+	end)
+	Events.on("crown", function(p: Player)
+		custom(p, "CrownKept", 1)
+	end)
+	Events.on("rival", function(p: Player, human: boolean)
+		custom(p, "RivalBeaten", 1, if human then "player" else "bot")
 	end)
 	Events.on("reward", function(p: Player, kind: string, which: any)
 		custom(p, "RewardClaimed", 1, kind, tostring(which))

@@ -87,12 +87,15 @@ Cosmetics.items = {
 	pistol_mint = { name = "Mint", slot = "pistol", paints = MINT },
 	pistol_starter = { name = "First Light", slot = "pistol", paints = {
 		GunCeramic = paint(250, 214, 96), GunDark = paint(58, 44, 96), GunOrange = paint(250, 246, 238) } },
+	pistol_grudge = { name = "Grudge", slot = "pistol", paints = { -- for beating rivals
+		GunCeramic = paint(46, 42, 52), GunDark = paint(92, 86, 100), GunOrange = paint(196, 40, 72) } },
 	helmet_mast = { name = "Mast", slot = "helmet", model = "mast" },
 	helmet_bulwark = { name = "Bulwark", slot = "helmet", model = "bulwark" },
 	helmet_hare = { name = "Hare", slot = "helmet", model = "hare" },
 	helmet_night = { name = "Night Slot", slot = "helmet", free = true, paints = { Shell = { color = { 44, 46, 60 } }, Metal = GOLD } },
 	helmet_dome = { name = "Dome", slot = "helmet", model = "dome" },
 	helmet_porthole = { name = "Porthole", slot = "helmet", model = "porthole" },
+	helmet_regent = { name = "Regent", slot = "helmet", paints = { Shell = paint(92, 58, 128), Metal = GOLD } }, -- for keeping the crown
 	trim_gold = { name = "Gold", slot = "trim", paints = { Shell = GOLD } },
 	trim_mint = { name = "Mint", slot = "trim", paints = { Shell = { color = { 150, 214, 172 } } } },
 	trim_violet = { name = "Violet", slot = "trim", paints = { Shell = { color = { 132, 96, 190 } } } },
