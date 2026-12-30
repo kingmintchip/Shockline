@@ -16,6 +16,7 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
 local Party = require(Shared.Party)
+local Smoke = require(Shared.Smoke)
 local S = T.S
 
 local Bots = {}
@@ -197,7 +198,7 @@ local function sight(from: Vector3, to: Vector3): boolean
 	local p = RaycastParams.new()
 	p.FilterType = Enum.RaycastFilterType.Include
 	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
-	return workspace:Raycast(from, to - from, p) == nil
+	return workspace:Raycast(from, to - from, p) == nil and not Smoke.hides(from, to)
 end
 
 local function aimDir(m): Vector3

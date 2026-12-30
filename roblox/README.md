@@ -9,6 +9,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
 - `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
 - `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
+- `assets/kosmograd_visual.glb` - Kosmograd's look (54 pieces in Studio, about 9,500 triangles).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -21,6 +22,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
   `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
+  `Smoke.luau` times Kosmograd's engine test and says who its smoke hides.
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -48,7 +50,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb` and `assets/halcyon_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb` and `assets/kosmograd_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -303,8 +305,8 @@ The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
 - `client/Quality.luau` watches the frame rate and gives a level: 1 (everything), 0.5 or 0.25. Phones and tablets start at
   0.5. New effects should multiply their counts by `Quality.level()`.
 - Below 1, guns on pads more than 30 m away stop turning, and bodies behind you aren't posed. At 0.25 the bloom goes too.
-- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each. Only the helmet and
-  backpack shells throw shadows, since the body under the rest throws its own. Keep `CastShadow` off on small or moving parts.
+- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each, 52 on a robot. Only the helmet and
+  backpack shells throw shadows, since the body under the rest throws its own. Robots (bots) throw 16 of 52. Keep `CastShadow` off on small or moving parts.
 - `client/Frames.luau` measures each match on the player's device; see `FrameRateLow` under Analytics.
 
 ## Analytics
@@ -466,6 +468,21 @@ Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
 - Both jump pads land you on the catwalks, and bots use them.
 - Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
 - Its background loop plays (the expo hall: air, a soft pad, crowd murmur, kiosks chiming).
+
+## Kosmograd
+Import `assets/kosmograd_visual.glb` and set `Map` to `kosmograd`. In Studio, check:
+- The deck with orange trim and a red front is on the west side (-X), under the Ember spawns, the engine at the north end of the trench (-Z), and the
+  cosmonaut statues in the south (+Z).
+- The two pads on the rim land you on the saucer's roof, and the two at the north wall on the gantry. Bots use them.
+- 77 s into a match a siren and a message warn you, at 80 s smoke rolls south down the trench, and by 90 s it is gone. You
+  can't see through it, also at the lowest graphics level, and enemies in it lose their outline. Shots still go through.
+- Snow falls round you on the map, not in the lobby.
+- It reads as a cold dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds
+  first values, not yet compared with the browser.
+- Frame rate on a phone, standing in the smoke.
+- It is silent so far: the background loop, siren and engine are in `art/audio/roblox/` but have to be uploaded first.
+
+`lune run tools/roblox/test_smoke.luau` checks when the smoke comes and who it hides.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to

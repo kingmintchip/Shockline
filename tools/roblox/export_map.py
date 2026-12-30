@@ -22,6 +22,8 @@ LOOKS = {
                  "skyGrad": [0x050607, 0x0e1013, 0x2a3038]},
     "halcyon": {"sky": 0xf4faff, "ground": 0xc8d4e4, "sun": 0xf4faff, "fog": [0xe4eefa, 70, 200],
                 "skyGrad": [0x4fb3e6, 0xb8a4ec, 0xffc28a]},
+    "kosmograd": {"sky": 0xb8c8e8, "ground": 0x3a3c48, "sun": 0xffc8a0, "fog": [0x56607a, 45, 150],
+                  "skyGrad": [0x141c34, 0x4a5a82, 0xe0a07a]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -65,6 +67,17 @@ LIGHTING = {
         "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},
                    {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
+    # Cosmic modernism: a cold winter dusk, slate-blue shade under a low peach sun. Lamps are the browser's three, sodium
+    # orange: one in each lab, one under the saucer. First values, not yet seen in Studio.
+    "kosmograd": {
+        "lighting": {"ClockTime": 17.2, "Brightness": 2, "ExposureCompensation": 0, "Ambient": [74, 82, 108],
+                     "OutdoorAmbient": [112, 124, 156], "ColorShift_Top": [90, 60, 36]},
+        "atmosphere": {"Density": 0.26, "Haze": 1.4, "Glare": 0.2, "Color": [118, 130, 166], "Decay": [224, 160, 122]},
+        "grade": {"Saturation": 0.1, "TintColor": [244, 246, 255]},
+        "bloom": {"Intensity": 0.4, "Size": 22, "Threshold": 1.7},
+        "lights": [{"pos": [-26, 6.4, 0], "range": 16, "color": [255, 150, 60], "brightness": 1.5},
+                   {"pos": [26, 6.4, 0], "range": 16, "color": [255, 150, 60], "brightness": 1.5},
+                   {"pos": [0, 4.8, 3.2], "range": 14, "color": [255, 150, 60], "brightness": 1.5}]},
 }
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
@@ -74,6 +87,11 @@ LANES = {
         {"box": [-11.6, -9.4, -9.6, 2], "y": 0, "dir": [0, 1]}, {"box": [9.6, -2, 11.6, 9.4], "y": 0, "dir": [0, -1]},
         {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
 }
+
+# An engine test that fills a box with smoke, copied from look.smoke in src/world.js: it fires at the end of every `every`
+# seconds of a match and lasts `lasts`, after a siren `warn` seconds long. min and max are x, y, z in metres.
+SMOKE = {"kosmograd": {"every": 90, "lasts": 10, "warn": 3, "min": [-3, -2, -14], "max": [3, 3.2, 14]}}
+SNOW = ["kosmograd"]  # maps where it snows
 
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
@@ -274,6 +292,10 @@ def main(name):
         L.append(f"\tlighting = {lua(LIGHTING[name])},")
     if name in LANES:
         L.append(f"\tlanes = {lua(LANES[name])},")
+    if name in SMOKE:
+        L.append(f"\tsmoke = {lua(SMOKE[name])},")
+    if name in SNOW:
+        L.append("\tsnow = true,")
     if name in HOPS:
         L.append(f"\thops = {lua(HOPS[name])},")
     L.append(f"\tprobes = {lua(probes)},")
