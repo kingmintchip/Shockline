@@ -143,7 +143,7 @@ function Preview.figure(close: boolean, trim: string?, emote: string?, hat: stri
 		add(d, true)
 	end
 	for _, d in armor:GetChildren() do
-		if not (hat and d:GetAttribute("Slot") == "hat") then
+		if not (hat and (d:GetAttribute("Slot") == "hat" or Hats.covers(hat, d, armor:GetAttribute("Helmet") :: string?))) then
 			add(d, false)
 		end
 	end

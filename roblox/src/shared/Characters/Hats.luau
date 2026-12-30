@@ -43,9 +43,9 @@ Hats.shapes = {
 	},
 	hat_flowers = flowers(),
 	hat_rain = {
-		{ kind = "ball", size = { 0.4, 0.3, 0.42 }, at = { 0, -0.02, 0 }, color = YELLOW },
-		{ kind = "ball", size = { 0.58, 0.06, 0.66 }, at = { 0, -0.085, 0.04 }, turn = { 9, 0, 0 }, color = YELLOW }, -- the brim, long and low at the back
-		{ kind = "can", size = { 0.035, 0.405, 0.405 }, at = { 0, -0.045, 0 }, turn = { 0, 0, 90 }, color = DARK },
+		{ kind = "ball", size = { 0.41, 0.3, 0.41 }, at = { 0, -0.02, 0 }, color = YELLOW },
+		{ kind = "ball", size = { 0.58, 0.12, 0.66 }, at = { 0, -0.085, 0.04 }, turn = { 5, 0, 0 }, color = YELLOW }, -- the brim, long and low at the back
+		{ kind = "can", size = { 0.035, 0.418, 0.418 }, at = { 0, -0.025, 0 }, turn = { 0, 0, 90 }, color = DARK },
 		{ kind = "ball", size = { 0.05, 0.035, 0.05 }, at = { 0, 0.133, 0 }, color = DARK },
 	},
 } :: { [string]: { Shape } }
@@ -53,6 +53,14 @@ Hats.shapes = {
 -- How high the top of each helmet is above the neck, in metres. Aerials and ears stick out past a hat.
 local TOP = { slot = 0.375, dome = 0.415, porthole = 0.405, mast = 0.375, bulwark = 0.45, hare = 0.385 }
 Hats.TOP = TOP
+
+-- The Slot, the helmet everyone starts with, has a flat plate on top whose corners would stick out of these. It is hidden under them.
+local COVERS = { hat_propeller = true, hat_rain = true }
+
+-- Is this piece of someone's armor hidden under this hat?
+function Hats.covers(id: string?, piece: Instance, helmet: string?): boolean
+	return id ~= nil and COVERS[id] == true and helmet == nil and piece:GetAttribute("Slot") == "helmet" and piece:GetAttribute("Mat") == "Shell"
+end
 
 -- `by`: how many times its size.
 local function make(id: string, by: number): { { part: BasePart, at: CFrame } }
@@ -102,6 +110,8 @@ function Hats.wear(char: Model, id: string?)
 	for _, d in folder:GetChildren() do
 		if d:GetAttribute("Slot") == "hat" then
 			d:Destroy()
+		elseif d:GetAttribute("Slot") == "helmet" and d:GetAttribute("Mat") == "Shell" then
+			(d :: BasePart).Transparency = if Hats.covers(id, d, folder:GetAttribute("Helmet") :: string?) then 1 else 0
 		end
 	end
 	if not id then

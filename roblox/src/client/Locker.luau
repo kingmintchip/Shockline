@@ -86,6 +86,19 @@ local function choice(id: string?, name: string, list: Instance, n: number, row:
 	dot.Size = UDim2.fromOffset(18, 18)
 	dot.BackgroundColor3 = color
 	Menus.round(dot)
+	if #name > 18 then -- "Flower crown, back Mar 20": beside the dot, and small enough to fit
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 34)
+		pad.PaddingRight = UDim.new(0, 6)
+		pad.Parent = b
+		dot.Position = UDim2.new(0, 10 - 34, 0.5, 0) -- the padding moves it too
+		if not b.TextScaled then
+			b.TextScaled, b.TextWrapped = true, true
+			local limit = Instance.new("UITextSizeConstraint")
+			limit.MaxTextSize = 15
+			limit.Parent = b
+		end
+	end
 	local char = player.Character
 	local team = char and char:GetAttribute("Color")
 	if slot == "helmet" and team then -- mostly your team's colour, with the item's own round the edge

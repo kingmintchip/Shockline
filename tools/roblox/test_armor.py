@@ -305,7 +305,10 @@ for _, shape in SHAPES do
 					end
 				end
 				assert(n == #Hats.shapes[id] and low < 0.05, `{id}: {n} pieces`)
+				local plate = char.Armor:FindFirstChild("helmet__Shell")
+				assert(not plate or (plate.Transparency == 1) == (id ~= "hat_flowers"), id .. " and the Slot's plate")
 				Hats.wear(char, nil)
+				assert(not plate or plate.Transparency == 0, "the plate is back")
 			end
 		end
 	end
