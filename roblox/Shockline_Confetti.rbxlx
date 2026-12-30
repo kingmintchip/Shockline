@@ -3939,6 +3939,10 @@ local S = T.S
 
 local Spaceman = {}
 
+-- Which piece of each limb throws its shadow: one is enough, and a shadow costs a phone as much as drawing the piece again.
+-- The suit, unless this says otherwise. The body parts under it are invisible and throw none.
+local SHADOWS = { Head = "Shell", LeftLowerArm = "Shell", RightLowerArm = "Shell" }
+
 local robot: Model? = nil
 
 local function v3(t): Vector3
@@ -4047,7 +4051,7 @@ function Spaceman.build(import: Model): Model
 				d.CanQuery = false
 				d.CanTouch = false
 				d.Massless = true
-				d.CastShadow = true
+				d.CastShadow = mat == (SHADOWS[partName] or "Suit") or partName == "UpperTorso" and mat == "Shell"
 				local c = RIG.paints[mat]
 				if c then
 					d.Color = Color3.fromRGB(c[1], c[2], c[3])
