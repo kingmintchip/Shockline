@@ -31,10 +31,13 @@ local LAYOUT = {
 }
 -- The pictures on them, drawn from plain shapes: { "bar", middle x, y, length, thickness, turn in degrees }, { "disc", x, y,
 -- width } or { "ring", x, y, width }, all in button widths from the top left corner.
-local ARROWS = {
-	{ "bar", 0.5, 0.39, 0.42, 0.06, 0 }, { "bar", 0.66, 0.335, 0.17, 0.06, 45 }, { "bar", 0.66, 0.445, 0.17, 0.06, -45 },
-	{ "bar", 0.5, 0.61, 0.42, 0.06, 0 }, { "bar", 0.34, 0.555, 0.17, 0.06, -45 }, { "bar", 0.34, 0.665, 0.17, 0.06, 45 },
-}
+-- An arrow going round, clockwise.
+local ROUND: { any } = { { "bar", 0.555, 0.235, 0.18, 0.065, 45 }, { "bar", 0.555, 0.345, 0.18, 0.065, -45 } }
+for i = 0, 11 do
+	local a = math.rad(-20 + i * 26) -- from the right, clockwise, leaving a gap at the arrowhead
+	table.insert(ROUND, { "bar", 0.5 + 0.21 * math.cos(a), 0.5 + 0.21 * math.sin(a), 0.12, 0.065, math.deg(a) + 90 })
+end
+local GRENADE = { { "disc", 0.47, 0.55, 0.36 }, { "bar", 0.47, 0.34, 0.14, 0.1, 0 }, { "bar", 0.6, 0.36, 0.22, 0.05, 35 } }
 local ICONS: { [string]: { any } } = {
 	Fire = {
 		{ "ring", 0.5, 0.5, 0.34 }, { "disc", 0.5, 0.5, 0.07 },
@@ -42,14 +45,19 @@ local ICONS: { [string]: { any } } = {
 		{ "bar", 0.28, 0.5, 0.13, 0.045, 0 }, { "bar", 0.72, 0.5, 0.13, 0.045, 0 },
 	},
 	Zoom = { { "ring", 0.45, 0.45, 0.32 }, { "bar", 0.66, 0.66, 0.24, 0.08, 45 } },
-	Swap = ARROWS,
+	Swap = { -- a gun, with an arrow each way under it
+		{ "bar", 0.5, 0.36, 0.5, 0.11, 0 }, { "bar", 0.76, 0.34, 0.14, 0.05, 0 }, { "bar", 0.36, 0.46, 0.2, 0.09, 110 }, { "bar", 0.55, 0.45, 0.14, 0.08, 80 },
+		{ "bar", 0.5, 0.7, 0.4, 0.05, 0 }, { "bar", 0.34, 0.665, 0.12, 0.05, -45 }, { "bar", 0.34, 0.735, 0.12, 0.05, 45 },
+		{ "bar", 0.66, 0.665, 0.12, 0.05, 45 }, { "bar", 0.66, 0.735, 0.12, 0.05, -45 },
+	},
 	Melee = { { "bar", 0.57, 0.43, 0.46, 0.1, -45 }, { "bar", 0.4, 0.6, 0.26, 0.06, 45 }, { "bar", 0.32, 0.68, 0.16, 0.08, -45 } },
-	Reload = { { "bar", 0.35, 0.5, 0.36, 0.1, 90 }, { "bar", 0.5, 0.5, 0.36, 0.1, 90 }, { "bar", 0.65, 0.5, 0.36, 0.1, 90 } },
-	Throw = { { "disc", 0.47, 0.55, 0.36 }, { "bar", 0.47, 0.34, 0.14, 0.1, 0 }, { "bar", 0.6, 0.36, 0.22, 0.05, 35 } },
-	Kind = ARROWS,
-	Crouch = {
-		{ "bar", 0.43, 0.38, 0.22, 0.07, 45 }, { "bar", 0.57, 0.38, 0.22, 0.07, -45 },
-		{ "bar", 0.43, 0.58, 0.22, 0.07, 45 }, { "bar", 0.57, 0.58, 0.22, 0.07, -45 },
+	Reload = ROUND,
+	Throw = GRENADE,
+	Kind = GRENADE, -- the other kind, in its own colour
+	Crouch = { -- someone on one knee
+		{ "disc", 0.52, 0.27, 0.15 }, { "bar", 0.46, 0.45, 0.24, 0.11, 105 },
+		{ "bar", 0.55, 0.56, 0.24, 0.085, 0 }, { "bar", 0.65, 0.67, 0.22, 0.085, 90 },
+		{ "bar", 0.42, 0.64, 0.2, 0.085, 100 }, { "bar", 0.32, 0.75, 0.24, 0.075, 0 },
 	},
 }
 local NAVY, WHITE = Color3.fromRGB(20, 24, 40), Color3.new(1, 1, 1)
