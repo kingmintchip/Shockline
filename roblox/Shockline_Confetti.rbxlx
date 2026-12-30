@@ -2676,7 +2676,7 @@ return {
 	-- bounding box of kosmograd_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-31, -2.5, -25.1741}, visualMax = {31, 15.5296, 25.6388},
 	look = { sky = 12110056, ground = 3816520, sun = 16763040, fog = {5660794, 45, 150}, skyGrad = {1317940, 4872834, 14721146} },
-	lighting = { lighting = { ClockTime = 17.2, Brightness = 2, ExposureCompensation = 0, Ambient = {74, 82, 108}, OutdoorAmbient = {112, 124, 156}, ColorShift_Top = {90, 60, 36} }, atmosphere = { Density = 0.26, Haze = 1.4, Glare = 0.2, Color = {118, 130, 166}, Decay = {224, 160, 122} }, grade = { Saturation = 0.1, TintColor = {244, 246, 255} }, bloom = { Intensity = 0.4, Size = 22, Threshold = 1.7 }, lights = {{ pos = {-26, 6.4, 0}, range = 16, color = {255, 150, 60}, brightness = 1.5 }, { pos = {26, 6.4, 0}, range = 16, color = {255, 150, 60}, brightness = 1.5 }, { pos = {0, 4.8, 3.2}, range = 14, color = {255, 150, 60}, brightness = 1.5 }} },
+	lighting = { lighting = { ClockTime = 17.8, Brightness = 1.6, ExposureCompensation = 0, Ambient = {66, 74, 104}, OutdoorAmbient = {98, 110, 148}, ColorShift_Top = {60, 40, 26} }, atmosphere = { Density = 0.36, Haze = 2.2, Glare = 0.2, Color = {92, 106, 148}, Decay = {214, 140, 104} }, grade = { Saturation = 0.1, TintColor = {244, 246, 255} }, bloom = { Intensity = 0.4, Size = 22, Threshold = 1.7 }, lights = {{ pos = {-26, 6.4, 0}, range = 9.5, color = {255, 176, 110}, brightness = 0.5 }, { pos = {26, 6.4, 0}, range = 9.5, color = {255, 176, 110}, brightness = 0.5 }, { pos = {0, 4.8, 3.2}, range = 9.5, color = {255, 176, 110}, brightness = 0.5 }} },
 	smoke = { every = 90, lasts = 10, warn = 3, min = {-3, -2, -14}, max = {3, 3.2, 14} },
 	snow = true,
 	probes = {{ name = "Decks-col", center = {-26.0, 1.5, 0.0} }, { name = "Decks-col2", center = {26.0, 1.5, 0.0} }, { name = "Catwalks-col", center = {0.0, 4.35, -5.5} }},
@@ -22941,8 +22941,8 @@ snow.SpreadAngle = Vector2.new(25, 25)
 
 local smokePart, smoke = emitterPart("ShocklineSmoke")
 smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
-smoke.Color = ColorSequence.new(Color3.fromRGB(228, 226, 220))
-smoke.LightInfluence = 0.6
+smoke.Color = ColorSequence.new(Color3.fromRGB(196, 198, 206))
+smoke.LightInfluence = 0.25 -- or the lamps turn it orange
 smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2 * S), NumberSequenceKeypoint.new(0.3, 2.8 * S), NumberSequenceKeypoint.new(1, 2.8 * S) })
 smoke.Transparency = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.1), NumberSequenceKeypoint.new(0.6, 0.15), NumberSequenceKeypoint.new(1, 1),
@@ -23002,7 +23002,8 @@ function Weather.step(now: number)
 	local full = at.Size - Vector3.one * S -- the puffs are wider than where they start
 	smokePart.Size = Vector3.new(full.X, full.Y, full.Z * reach)
 	smokePart.Position = at.Position - Vector3.new(0, 0, full.Z * (1 - reach) / 2)
-	smoke.Rate = PUFFS * math.max(LEAST, Quality.level())
+	-- twice as many at first, so it looks thick as soon as it hides you from bots
+	smoke.Rate = PUFFS * math.max(LEAST, Quality.level()) * (if age < ROLL then 2 else 1)
 end
 
 return Weather
