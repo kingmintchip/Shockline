@@ -1,4 +1,4 @@
--- The scoreboard: everyone in the match, bots included. It stands in for Roblox's player list, which can't show bots.
+-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
 -- Hold Tab (or View on a controller), or tap the score in the corner. It opens by itself when a match ends.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -12,7 +12,8 @@ local camera = workspace.CurrentCamera
 
 local Scoreboard = {}
 
-local WIDTH, ROW = 460, 28
+local WIDTH, ROW = 600, 28
+local COLUMNS = { 0.42, 0.11, 0.11, 0.12, 0.12, 0.12 } -- how much of the width each gets
 
 local held, tapped, pinned = false, false, false
 
@@ -43,8 +44,8 @@ rows.Position = UDim2.fromOffset(12, 10)
 rows.Size = UDim2.new(1, -24, 1, -20)
 rows.Parent = panel
 
--- One line: text on the left, then the points (Hill Hop's seconds on the hill), kills and deaths columns.
-local function addRow(i: number, name: string, points: string, kills: string, deaths: string, color: Color3, mine: boolean?)
+-- One line: a name on the left, then the points (Hill Hop's seconds on the hill), kills, deaths, win streak and wins.
+local function addRow(i: number, cells: { string }, color: Color3, mine: boolean?)
 	local row = Instance.new("Frame")
 	row.Position = UDim2.fromOffset(0, (i - 1) * ROW)
 	row.Size = UDim2.new(1, 0, 0, ROW - 2)
@@ -52,19 +53,21 @@ local function addRow(i: number, name: string, points: string, kills: string, de
 	row.BackgroundTransparency = if mine then 0.85 else 1
 	row.BorderSizePixel = 0
 	row.Parent = rows
-	local center = Enum.TextXAlignment.Center
-	for _, cell in { { name, 0, 0.55, Enum.TextXAlignment.Left }, { points, 0.55, 0.15, center }, { kills, 0.7, 0.15, center }, { deaths, 0.85, 0.15, center } } do
+	local x = 0
+	for c, words in cells do
+		local inset = if c == 1 then 8 else 0
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
-		l.Position = UDim2.new(cell[2], if cell[2] == 0 then 8 else 0, 0, 0)
-		l.Size = UDim2.new(cell[3], if cell[2] == 0 then -8 else 0, 1, 0)
+		l.Position = UDim2.new(x, inset, 0, 0)
+		l.Size = UDim2.new(COLUMNS[c], -inset, 1, 0)
 		l.Font = Enum.Font.GothamBold
 		l.TextSize = 17
 		l.TextColor3 = color
-		l.TextXAlignment = cell[4]
+		l.TextXAlignment = if c == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
 		l.TextTruncate = Enum.TextTruncate.AtEnd
-		l.Text = cell[1]
+		l.Text = words
 		l.Parent = row
+		x += COLUMNS[c]
 	end
 end
 
@@ -82,17 +85,22 @@ local function draw()
 	local grey, white = Color3.fromRGB(170, 176, 200), Color3.new(1, 1, 1)
 	local n = 1
 	local hill = board[1] ~= nil and board[1].hill ~= nil
-	addRow(n, `{workspace:GetAttribute("Mode") or ""}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, if hill then (if string.find(workspace:GetAttribute("Mode") or "", T.Modes.wire.name, 1, true) then "Core" else "Hill") else "", "Kills", "Deaths", grey)
+	local mode = workspace:GetAttribute("Mode") or ""
+	local points = if not hill then "" elseif string.find(mode, T.Modes.wire.name, 1, true) then "Core" else "Hill"
+	addRow(n, { `{mode}, first to {workspace:GetAttribute("ScoreLimit") or 0}`, points, "Kills", "Deaths", "Streak", "Wins" }, grey)
 	local function addUnit(s, place: number)
 		n += 1
-		addRow(n, `{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths), white, s.id == player.UserId)
+		addRow(n, {
+			`{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
+			if s.streak then tostring(s.streak) else "", if s.wins then tostring(s.wins) else "",
+		}, white, s.id == player.UserId)
 	end
 	local scores = workspace:GetAttribute("TeamScore")
 	if scores then
-		local points = string.split(scores, " - ")
+		local totals = string.split(scores, " - ")
 		for i, team in T.Teams do
 			n += 1
-			addRow(n, team.name, if hill then points[i] else "", if hill then "" else points[i], "", team.color)
+			addRow(n, { team.name, if hill then totals[i] else "", if hill then "" else totals[i] }, team.color)
 			local place = 0
 			for _, s in board do
 				if s.team == i then

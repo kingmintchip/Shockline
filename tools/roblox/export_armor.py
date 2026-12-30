@@ -42,11 +42,18 @@ SLOTS = {
 }
 
 # Helmets to swap for the Slot: how each one's materials change. The largest surface takes the team colour, as on the Slot.
-# "forward" brings a material that far towards the front, in metres. "layout" spreads them out in their GLB.
+# "forward" brings a material that far towards the front, in metres. "aerial" shortens what a material has
+# above a height: (height, how much is left). "shift" moves one. "layout" spreads them out in their GLB.
 HELMETS = {
     "dome": {"swap": {"Shell": "Team", "Suit": "Team", "Team": "Shell", "ShellShade": "Shell"}, "layout": [0, 1.42, 0]},
     # its window and visor lie inside the solid shell, so they go just in front of it
     "porthole": {"swap": {"Shell": "Team", "Team": "Shell"}, "forward": {"Glass": 0.022, "Visor": 0.022}, "layout": [0.7, 1.42, 0]},
+    # its lamp glowed orange, like a team: now it takes the wearer's. The aerial is half as long, or it would show over cover
+    "mast": {"swap": {"Shell": "Team", "ShellShade": "Shell", "Team": "Shell", "AccentGlow": "Team"}, "layout": [1.4, 1.42, 0],
+             "shift": {"ShellShade": [0.036, 0, 0]},  # its dish hung in the air beside the head
+             "aerial": {"Metal": (0.321, 0.5), "AccentGlow": (0.321, 0.5)}},
+    "bulwark": {"swap": {"Shell": "Team", "ShellShade": "Shell", "Team": "Shell"}, "layout": [2.1, 1.42, 0]},
+    "hare": {"swap": {"Shell": "Team", "ShellShade": "Shell", "Team": "Shell", "Accent": "Team"}, "layout": [2.8, 1.42, 0]},
 }
 
 
@@ -63,13 +70,21 @@ def ring(R, t, n=28, m=8):
     return P, N, np.array(I)
 
 
-def helmet(path, swap):
+def helmet(path, swap, aerial={}, shift={}):
     """A helmet's [(material, (positions, normals, triangles))], turned to face -Z, and its glTF materials by name."""
     j, binc = read_glb(path)
     out = []
     for prim in j["meshes"][0]["primitives"]:
         mat = j["materials"][prim["material"]]["name"][2:]
         P, N = (acc(j, binc, prim["attributes"][k]).astype(float) @ TURN.T for k in ("POSITION", "NORMAL"))
+        P += shift.get(mat, [0, 0, 0])
+        if mat in aerial:
+            foot, left = aerial[mat]
+            tall = P[:, 1].max() - P[:, 1].min()
+            if tall > 0.1:  # the rod gets shorter; the lamp on top of it only comes down
+                P[:, 1] = foot + (P[:, 1] - foot) * left
+            else:
+                P[:, 1] -= (P[:, 1].min() - foot) * (1 - left)
         out.append((swap.get(mat, mat), (P, N, acc(j, binc, prim["indices"]).reshape(-1, 3).astype(int))))
     return out, {m["name"][2:]: m for m in j["materials"]}
 
@@ -165,7 +180,7 @@ def main():
     pieces, tris = write_glb(OUT_GLB, build(), {k: sp["layout"] for k, sp in SLOTS.items()}, looks, paints)
     geometry, more = {}, {}
     for name, sp in HELMETS.items():
-        parts, own = helmet(os.path.join(ROOT, f"art/export/godot/helmets/helmet_{name}.glb"), sp["swap"])
+        parts, own = helmet(os.path.join(ROOT, f"art/export/godot/helmets/helmet_{name}.glb"), sp["swap"], sp.get("aerial", {}), sp.get("shift", {}))
         more = {**own, **more}
         for mat, (P, N, I) in parts:
             geo = (P - [0, 0, sp.get("forward", {}).get(mat, 0)], N, I)

@@ -1,5 +1,5 @@
 -- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
--- scores on the wall. Requiring this builds it. Bots don't come here; they leave the map until the next match.
+-- scores on one wall and the leaderboards on two more (client Boards.luau draws those). Requiring this builds it. Bots don't come here; they leave the map until the next match.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
@@ -22,8 +22,9 @@ local root = Instance.new("Folder")
 root.Name = "ShocklineLobby"
 root:SetAttribute("Center", CENTER) -- for the practice targets (client Range.luau)
 
-local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?): Part
+local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?, name: string?): Part
 	local p = Instance.new("Part")
+	p.Name = name or "Part"
 	p.Anchored = true
 	p.Size = size
 	p.CFrame = CFrame.new(CENTER + offset)
@@ -40,8 +41,8 @@ block(Vector3.new(HALF_X * 2, 2, HALF_Z * 2), Vector3.new(0, -1, 0), CREAM)
 block(Vector3.new(HALF_X, 0.2, HALF_Z), Vector3.new(0, 0.1, 0), NAVY)
 local screen = block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, -HALF_Z - 0.5), NAVY)
 block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, HALF_Z + 0.5), NAVY)
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(-HALF_X - 0.5, WALL / 2, 0), EMBER)
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(HALF_X + 0.5, WALL / 2, 0), TIDE)
+block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(-HALF_X - 0.5, WALL / 2, 0), EMBER, false, "WeekWall")
+block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(HALF_X + 0.5, WALL / 2, 0), TIDE, false, "AllTimeWall")
 block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, -HALF_Z + 0.2), EMBER, true)
 block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, HALF_Z - 0.2), TIDE, true)
 -- An unseen lid, so nobody jumps out.

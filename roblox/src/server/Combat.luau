@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Cosmetics = require(Shared.Cosmetics)
 local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
 local Events = require(script.Parent.Events)
@@ -28,7 +29,8 @@ local function sendDeath(victim, killer, how: string, from: Vector3?)
 		elseif math.random() < (D.melt[weapon] or 0) then "melt"
 		elseif math.random() < (D.explode[weapon] or 0) then "explode"
 		else nil
-	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special)
+	Remotes.Death:FireAllClients(victim.Character, from or (kc and kc:GetPivot().Position), D.kick[weapon] or D.otherKick, special,
+		if kc and Units.isPlayer(killer) then Cosmetics.worn(killer, "kill") else nil)
 end
 
 -- `from`: where the blow came from, if not from the killer (a blast).

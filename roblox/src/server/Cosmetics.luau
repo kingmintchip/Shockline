@@ -9,9 +9,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Armor = require(Shared.Characters.Armor)
 local Catalogue = require(Shared.Cosmetics)
 local Config = require(script.Parent.Config)
+local Events = require(script.Parent.Events)
 local Profile = require(script.Parent.Profile)
 local Remotes = require(script.Parent.Remotes)
 local Suspicion = require(script.Parent.Suspicion)
+local Units = require(script.Parent.Units)
 
 local Cosmetics = {}
 
@@ -96,9 +98,38 @@ function Cosmetics.equip(p: Player, slot: any, id: any): boolean
 	return true
 end
 
+-- ---------------------------------------------------------------- emotes
+local EMOTE_GAP = 1 -- seconds between two from the same player
+local lastEmote: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Plays the emote a player wears, for everyone: in the lobby, or once the match is over. Never in a fight.
+function Cosmetics.emote(p: Player): boolean
+	local id, char = Catalogue.worn(p, "emote"), p.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local idle = p:GetAttribute("Practice") ~= true and (p:GetAttribute("InLobby") == true or workspace:GetAttribute("Phase") == "Results")
+	local now = os.clock()
+	if not id or not hum or hum.Health <= 0 or not idle or now - (lastEmote[p] or -math.huge) < EMOTE_GAP then
+		return false
+	end
+	lastEmote[p] = now
+	Remotes.Emote:FireAllClients(char, id)
+	return true
+end
+
+-- The winners show theirs without being asked.
+local function finished(winner)
+	for u in Units.state do
+		if Units.isPlayer(u) and winner ~= nil and (u == winner or Units.teamIndex(u) == winner) then
+			Cosmetics.emote(u)
+		end
+	end
+end
+
 function Cosmetics.start()
 	Profile.onLoaded(loaded)
 	Suspicion.listen(Remotes.Equip, Cosmetics.equip)
+	Suspicion.listen(Remotes.Emote, Cosmetics.emote)
+	Events.on("finished", finished)
 end
 
 return Cosmetics

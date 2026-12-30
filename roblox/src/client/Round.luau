@@ -17,6 +17,7 @@ local LOBBY_ZOOM = 12 -- studs behind your character in the lobby
 local DEATH_ZOOM = 9 -- and behind your body when you die
 
 local fallen = false -- watching your own body
+local celebrating = false -- watching your own emote after a win
 
 local function inLobby(): boolean
 	return player:GetAttribute("InLobby") == true
@@ -25,7 +26,7 @@ Round.inLobby = inLobby
 
 -- With a gun in hand: on the map, or on the practice range.
 function Round.isArmed(): boolean
-	return not inLobby() or Range.isOpen()
+	return (not inLobby() and not celebrating) or Range.isOpen()
 end
 
 local function phase(): string
@@ -36,7 +37,7 @@ local function refresh()
 	local practising = Range.isOpen()
 	local lobby = inLobby() and not practising
 	-- First person to fight, third person to hang around.
-	if lobby or fallen then
+	if lobby or fallen or celebrating then
 		player.CameraMode = Enum.CameraMode.Classic
 		player.CameraMinZoomDistance = if lobby then LOBBY_ZOOM else DEATH_ZOOM
 	else
@@ -60,6 +61,15 @@ function Round.watch(body: BasePart?)
 	end
 end
 
+-- You play an emote after a match: the camera steps back to show it.
+function Round.celebrate(on: boolean)
+	on = on and not inLobby()
+	if on ~= celebrating then
+		celebrating = on
+		refresh()
+	end
+end
+
 -- The mode, how to win it and which side you're on, once you're on the map: the server marks your body with your team, then
 -- last of all with your gun.
 local announced = false
@@ -76,6 +86,7 @@ local function announce()
 end
 
 local function onPhase()
+	celebrating = false
 	refresh()
 	if phase() == "Playing" then
 		announced = false

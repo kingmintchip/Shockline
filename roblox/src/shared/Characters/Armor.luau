@@ -11,6 +11,7 @@
 -- Armor.wear then puts on the player's own helmet and trim (Cosmetics.luau). Helmets other than the Slot come from
 -- roblox/assets/shockline_helmets.glb, a second import.
 -- Hitbox.luau is separate, and the same for everyone.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Parent.Tuning)
@@ -127,6 +128,26 @@ local function read(name: string, slots, without: string): { [string]: { Piece }
 	return out
 end
 
+-- Each helmet on its own, for clients to draw in menus (client Preview.luau): ReplicatedStorage.ShocklineHelmets.
+local function display()
+	local folder = Instance.new("Folder")
+	folder.Name = "ShocklineHelmets"
+	local all = table.clone(helmets)
+	all.slot = (templates :: any).helmet
+	for id, pieces in all do
+		local model = Instance.new("Model")
+		model.Name = id
+		for _, pc in pieces do
+			local p = pc.part:Clone()
+			p.Anchored = true
+			p.CFrame = CFrame.new(pc.center) * pc.turn
+			p.Parent = model
+		end
+		model.Parent = folder
+	end
+	folder.Parent = ReplicatedStorage
+end
+
 -- Call once on the server.
 function Armor.install(): boolean
 	templates = read("shockline_armor", RIG.slots, "Players go without armor.")
@@ -134,6 +155,7 @@ function Armor.install(): boolean
 		return false
 	end
 	helmets = read("shockline_helmets", RIG.helmets, "Everyone wears the Slot helmet.") or {}
+	display()
 	return true
 end
 

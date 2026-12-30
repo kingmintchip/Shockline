@@ -146,6 +146,42 @@ return {
 				{ name = "porthole__Visor", mat = "Visor", center = {0.0, 0.1953, -0.208} },
 			},
 		},
+		mast = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {1.4, 1.42, 0.0},
+			pieces = {
+				{ name = "mast__Metal", mat = "Metal", center = {0.1209, 0.4488, 0.0744} },
+				{ name = "mast__Shell", mat = "Shell", center = {-0.0815, 0.2511, 0.0} },
+				{ name = "mast__Suit", mat = "Suit", center = {0.0, 0.2, -0.0565} },
+				{ name = "mast__Team", mat = "Team", center = {0.0, 0.3127, 0.0} },
+				{ name = "mast__Visor", mat = "Visor", center = {0.0, 0.1953, -0.2065} },
+			},
+		},
+		bulwark = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {2.1, 1.42, 0.0},
+			pieces = {
+				{ name = "bulwark__Metal", mat = "Metal", center = {0.0, 0.425, 0.0} },
+				{ name = "bulwark__Shell", mat = "Shell", center = {0.0, 0.2074, 0.0} },
+				{ name = "bulwark__Suit", mat = "Suit", center = {0.0, 0.2139, -0.1953} },
+				{ name = "bulwark__Team", mat = "Team", center = {0.0, 0.1767, 0.0} },
+				{ name = "bulwark__Visor", mat = "Visor", center = {0.0, 0.2139, -0.2195} },
+			},
+		},
+		hare = {
+			parts = {"Head"},
+			anchor = "NeckRigAttachment",
+			layout = {2.8, 1.42, 0.0},
+			pieces = {
+				{ name = "hare__Glass", mat = "Glass", center = {0.0, 0.2046, -0.1813} },
+				{ name = "hare__Shell", mat = "Shell", center = {0.0, 0.4464, 0.0} },
+				{ name = "hare__Suit", mat = "Suit", center = {0.0, 0.1953, -0.0512} },
+				{ name = "hare__Team", mat = "Team", center = {0.0, 0.2836, 0.0} },
+				{ name = "hare__Visor", mat = "Visor", center = {0.0, 0.2046, -0.2102} },
+			},
+		},
 	},
 	-- sRGB colours, because Studio's importer drops them. neon: glows. metal: shiny. alpha: glass.
 	paints = {

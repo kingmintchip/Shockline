@@ -1,4 +1,5 @@
--- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby.
+-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
+-- screen they are a short list, between the thumbstick and the jump button.
 -- Click or tap one, press 1, 2 or 3, or use left, up and right on a controller's D-pad.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -7,12 +8,15 @@ local UserInputService = game:GetService("UserInputService")
 
 local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
 
+local Touch = require(script.Parent.Touch)
+
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local Vote = {}
 
 local CARDS, WIDTH, HEIGHT, GAP = 3, 220, 132, 14
+local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 360 -- on a touch screen
 local NAVY, CYAN, WHITE = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1)
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
@@ -31,8 +35,6 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 1)
-panel.Position = UDim2.new(0.5, 0, 1, -24)
-panel.Size = UDim2.fromOffset(CARDS * WIDTH + (CARDS - 1) * GAP, HEIGHT + 34)
 panel.BackgroundTransparency = 1
 panel.Parent = gui
 local scale = Instance.new("UIScale")
@@ -77,8 +79,6 @@ local cards = {}
 for i = 1, CARDS do
 	local b = Instance.new("TextButton")
 	b.Name = "Choice" .. i
-	b.Position = UDim2.fromOffset((i - 1) * (WIDTH + GAP), 34)
-	b.Size = UDim2.fromOffset(WIDTH, HEIGHT)
 	b.BackgroundColor3 = NAVY
 	b.BackgroundTransparency = 0.1
 	b.AutoButtonColor = true
@@ -97,8 +97,6 @@ for i = 1, CARDS do
 	for k = 1, 3 do
 		local s = Instance.new("Frame")
 		s.BorderSizePixel = 0
-		s.Position = UDim2.new((k - 1) / 3, if k == 1 then 10 else 0, 0, 12)
-		s.Size = UDim2.new(1 / 3, if k == 2 then 0 else -10, 0, 26)
 		s.Parent = b
 		stripes[k] = s
 	end
@@ -108,10 +106,54 @@ for i = 1, CARDS do
 	cards[i] = { button = b, edge = edge, stripes = stripes, mode = modeLabel(b), map = label(b, 70, 22, 16), votes = label(b, 98, 22, 16) }
 end
 
+local function put(g: GuiObject, x: number, y: number, w: number, h: number)
+	g.Position, g.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h)
+end
+
+local function layCards()
+	local w, h = CARDS * WIDTH + (CARDS - 1) * GAP, HEIGHT + 34
+	panel.Position, panel.Size = UDim2.new(0.5, 0, 1, -24), UDim2.fromOffset(w, h)
+	scale.Scale = math.min(1, (camera.ViewportSize.X - 24) / w, camera.ViewportSize.Y * 0.4 / h) -- fit small windows
+	for i, card in cards do
+		put(card.button, (i - 1) * (WIDTH + GAP), 34, WIDTH, HEIGHT)
+		for k, s in card.stripes do
+			put(s, 10 + (k - 1) * (WIDTH - 20) / 3, 12, (WIDTH - 20) / 3, 26)
+		end
+		put(card.mode, 10, 40, WIDTH - 20, 32)
+		put(card.map, 10, 70, WIDTH - 20, 22)
+		put(card.votes, 10, 98, WIDTH - 20, 22)
+		card.votes.TextXAlignment = Enum.TextXAlignment.Center
+	end
+end
+
+local function layList()
+	local left, right = Touch.gap()
+	local w = math.min(ROW_WIDTH, right - left - 20)
+	panel.Position = UDim2.new(0, (left + right) / 2, 1, -8)
+	panel.Size = UDim2.fromOffset(w, 28 + CARDS * (ROW + ROW_GAP))
+	scale.Scale = 1
+	for i, card in cards do
+		put(card.button, 0, 30 + (i - 1) * (ROW + ROW_GAP), w, ROW)
+		for k, s in card.stripes do
+			put(s, 10 + (k - 1) * 8, 9, 8, ROW - 18)
+		end
+		put(card.mode, 42, 4, w - 118, 20)
+		put(card.map, 42, 23, w - 118, 18)
+		put(card.votes, w - 74, 11, 64, 22)
+		card.votes.TextXAlignment = Enum.TextXAlignment.Right
+	end
+end
+
 function Vote.draw()
 	gui.Enabled = state ~= nil and player:GetAttribute("InLobby") == true and player:GetAttribute("Practice") ~= true
 	if not state then
 		return
+	end
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	if touch then
+		layList()
+	else
+		layCards()
 	end
 	local picked = state.picked
 	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` else "Vote for the next match"
@@ -124,7 +166,8 @@ function Vote.draw()
 		card.mode.Text = c.mode
 		card.map.Text = c.title
 		local n = state.counts[i]
-		card.votes.Text = if state.host then `{state.host}'s pick` else `[{i}]   {n} {if n == 1 then "vote" else "votes"}`
+		local votes = `{n} {if n == 1 then "vote" else "votes"}`
+		card.votes.Text = if state.host then `{state.host}'s pick` elseif touch then votes else `[{i}]   {votes}`
 		for k, s in card.stripes do
 			local rgb = c.colors[k]
 			s.BackgroundColor3 = Color3.fromRGB(rgb // 65536, rgb // 256 % 256, rgb % 256)
@@ -135,8 +178,6 @@ function Vote.draw()
 		card.votes.TextColor3 = if on then CYAN else WHITE
 		card.button.BackgroundTransparency = if picked and not on then 0.6 else 0.1
 	end
-	local size = panel.Size
-	scale.Scale = math.min(1, (camera.ViewportSize.X - 24) / size.X.Offset, camera.ViewportSize.Y * 0.4 / size.Y.Offset) -- fit phones
 end
 
 local function onVote()
@@ -156,6 +197,8 @@ function Vote.start()
 	workspace:GetAttributeChangedSignal("Vote"):Connect(onVote)
 	player:GetAttributeChangedSignal("InLobby"):Connect(Vote.draw)
 	player:GetAttributeChangedSignal("Practice"):Connect(Vote.draw)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(Vote.draw)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Vote.draw)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		local i = KEYS[input.KeyCode]
 		if i and gui.Enabled and not processed then

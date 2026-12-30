@@ -104,6 +104,13 @@ function Touch.stickArea(area: Vector2): (Vector2, Vector2)
 	return Vector2.new(0, area.Y / 3), Vector2.new(area.X * 0.4, area.Y * 2 / 3)
 end
 
+-- What is free along the bottom of the screen, from the thumbstick's area to the jump button: its left and right edge.
+function Touch.gap(): (number, number)
+	local area, middle, size = measure()
+	local _, stick = Touch.stickArea(area)
+	return stick.X, middle.X - size / 2
+end
+
 -- The nearest place to `at` for a button `w` wide that is on screen and out of those.
 local function fit(at: Vector2, w: number, area: Vector2): Vector2
 	local half = w / 2

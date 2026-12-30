@@ -14,7 +14,9 @@ local HttpService = {
 	JSONDecode = function(_, v) return serde.decode("json", v) end,
 }
 local Catalogue = run("shared/Cosmetics.luau", { game = { GetService = function() return HttpService end } })
-local GunRig, ArmorRig = run("shared/Weapons/GunRig.luau", {}), run("shared/Characters/ArmorRig.luau", {})
+local GunRig, ArmorRig, SkinRig = run("shared/Weapons/GunRig.luau", {}), run("shared/Characters/ArmorRig.luau", {}), run("shared/Weapons/SkinRig.luau", {})
+-- the effects and emotes themselves are checked by test_armor.py; here, only that each item has one
+local EMOTES, KILLS = fs.readFile(SRC .. "client/Emotes.luau"), fs.readFile(SRC .. "client/KillFx.luau")
 local Tuning = run("shared/Tuning.luau", { Color3 = roblox.Color3, Vector3 = roblox.Vector3, Enum = roblox.Enum })
 
 -- ---------------------------------------------------------------- the catalogue keeps its rules
@@ -26,12 +28,27 @@ local function hue(r: number, g: number, b: number): (number, number)
 	local h, s = roblox.Color3.fromRGB(r, g, b):ToHSV()
 	return h * 360, s
 end
+local function allowed(id: string, what: string, paint)
+	local h, s = hue(table.unpack(paint.color))
+	assert(not paint.neon or s < 0.3 or not (h < 25 or h > 335 or (h > 160 and h < 205)), `{id}: {what} glows like a shield`)
+	for _, team in Tuning.Teams do
+		local c = team.color
+		local th = hue(c.R * 255, c.G * 255, c.B * 255)
+		local off = math.abs(h - th)
+		assert(s < 0.4 or math.min(off, 360 - off) > 18, `{id}: {what} is too close to {team.name}`)
+	end
+end
 for id, item in Catalogue.items do
 	assert(slots[item.slot], `{id}: no slot "{item.slot}"`)
 	slots[item.slot] += 1
 	assert(id:sub(1, #item.slot + 1) == item.slot .. "_", `{id} should start with its slot`)
 	assert(not item.model or (item.slot == "helmet" and ArmorRig.helmets[item.model]), `{id}: no helmet "{item.model}"`)
+	if item.slot == "emote" or item.slot == "kill" then
+		assert((if item.slot == "emote" then EMOTES else KILLS):find(`\t{id} = \{`, 1, true), `{id} does nothing`)
+		continue
+	end
 	assert(item.model or item.paints, `{id} looks like the standard one`)
+	assert((item.pattern or item.cycle) == nil or SkinRig[id], `{id} has colours for a pattern, but no pattern`)
 	local rig = if item.slot == "helmet" or item.slot == "trim" then ArmorRig else GunRig
 	local used = {}
 	local places = if item.slot == "helmet" then { if item.model then ArmorRig.helmets[item.model] else ArmorRig.slots.helmet }
@@ -45,14 +62,17 @@ for id, item in Catalogue.items do
 	for mat, paint in item.paints or {} do
 		assert(used[mat], `{id} paints "{mat}", which isn't on it`)
 		assert(mat ~= rig.team and mat ~= "ShieldGlow" and mat:sub(1, 9) ~= "PackLight", `{id} paints over {mat}`)
-		local h, s = hue(table.unpack(paint.color))
-		assert(not paint.neon or s < 0.3 or not (h < 25 or h > 335 or (h > 160 and h < 205)), `{id}: {mat} glows like a shield`)
-		for _, team in Tuning.Teams do
-			local c = team.color
-			local th = hue(c.R * 255, c.G * 255, c.B * 255)
-			local off = math.abs(h - th)
-			assert(s < 0.4 or math.min(off, 360 - off) > 18, `{id}: {mat} is too close to {team.name}`)
-		end
+		allowed(id, mat, paint)
+	end
+	for group, paint in item.pattern or item.cycle or {} do
+		allowed(id, `pattern {group}`, paint)
+	end
+end
+for id, skin in SkinRig do
+	local item = Catalogue.items[id]
+	assert(item and (item.pattern or item.cycle), `no item wears the pattern {id}`)
+	for _, pc in skin.pieces do
+		assert(item.cycle or item.pattern[pc.group], `{id} has no colour for {pc.group}`)
 	end
 end
 for slot, n in slots do
@@ -60,7 +80,8 @@ for slot, n in slots do
 end
 
 -- ---------------------------------------------------------------- owning and wearing
-local onLoaded, onEquip
+local onLoaded, onEquip, onEmote, onFinished
+local shown, phase, clock = {}, "Playing", 100
 local data = {}
 local dressed = {}
 local Config = { unlockAll = false }
@@ -69,8 +90,10 @@ local MODULES = {
 	Cosmetics = Catalogue,
 	Config = Config,
 	Profile = { get = function(p) return data[p] end, onLoaded = function(fn) onLoaded = fn end },
-	Remotes = { Equip = "Equip" },
-	Suspicion = { listen = function(_, fn) onEquip = fn end },
+	Remotes = { Equip = "Equip", Emote = { FireAllClients = function(_, char, id) table.insert(shown, { char, id }) end } },
+	Suspicion = { listen = function(remote, fn) if remote == "Equip" then onEquip = fn else onEmote = fn end end },
+	Events = { on = function(_, fn) onFinished = fn end },
+	Units = { state = {}, isPlayer = function(u) return u.GetAttribute ~= nil end, teamIndex = function(u) return u.team end },
 }
 local tree = setmetatable({}, { __index = function(self, k) return MODULES[k] or self end })
 local ReplicatedStorage = { WaitForChild = function() return tree end }
@@ -78,6 +101,8 @@ local Cosmetics = run("server/Cosmetics.luau", {
 	script = { Parent = tree },
 	game = { GetService = function(_, name) return if name == "HttpService" then HttpService else ReplicatedStorage end },
 	require = function(m) return m end,
+	workspace = { GetAttribute = function() return phase end },
+	os = { clock = function() return clock end },
 })
 Cosmetics.start()
 
@@ -101,9 +126,12 @@ assert(Catalogue.worn(p, "carbine") == nil and Catalogue.worn(nil, "carbine") ==
 
 data[p] = profile()
 onLoaded(p)
-assert(has(p, "carbine", "carbine_slate") and not has(p, "helmet", "helmet_dome"))
+assert(has(p, "helmet", "helmet_night") and not has(p, "helmet", "helmet_dome") and not has(p, "carbine", "carbine_slate"))
 
--- a free skin
+-- a skin of their own, and one that isn't
+onEquip(p, "carbine", "carbine_mint")
+assert(Catalogue.worn(p, "carbine") == nil)
+Cosmetics.grant(p, "carbine_slate")
 onEquip(p, "carbine", "carbine_slate")
 assert(Catalogue.worn(p, "carbine") == "carbine_slate" and data[p].equipped.carbine == "carbine_slate")
 assert(Catalogue.paints(Catalogue.worn(p, "carbine")) == Catalogue.items.carbine_slate.paints)
@@ -135,6 +163,38 @@ assert(Catalogue.worn(back, "helmet") == "helmet_porthole")
 assert(not Catalogue.worn(back, "carbine") and not Catalogue.worn(back, "pistol") and not Catalogue.worn(back, "trim"))
 assert(data[back].equipped.carbine == "retired_thing" and data[back].owned.retired_thing)
 assert(not dressed[back.Character], "the dead aren't dressed")
+
+-- emotes: only what they wear, only in the lobby or after the match, and not all the time
+local state = MODULES.Units.state
+state[p] = {}
+onEmote(p)
+Cosmetics.grant(p, "emote_wave")
+onEquip(p, "emote", "emote_wave")
+onEmote(p)
+assert(#shown == 0, "not in a fight")
+p:SetAttribute("InLobby", true)
+onEmote(p)
+onEmote(p)
+assert(#shown == 1 and shown[1][2] == "emote_wave" and shown[1][1] == p.Character)
+clock += 2
+p:SetAttribute("Practice", true)
+onEmote(p)
+assert(#shown == 1, "not on the practice range")
+p:SetAttribute("InLobby", nil)
+p:SetAttribute("Practice", nil)
+phase = "Results"
+p.team = 2
+local bot = {}
+state[bot] = {}
+onFinished(1)
+onFinished(nil)
+assert(#shown == 1, "only winners celebrate")
+onFinished(2)
+clock += 2
+onFinished(p)
+clock += 2
+onFinished(bot)
+assert(#shown == 3)
 
 -- everything, for a test in Studio, without it being saved as owned
 Config.unlockAll = true
