@@ -1,0 +1,31 @@
+{
+  "name": "Shockline_Confetti",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shockline": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Shockline": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Shockline": {
+          "$path": "src/client"
+        }
+      },
+      "StarterCharacterScripts": {
+        "$path": "src/character"
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future"
+      }
+    }
+  }
+}

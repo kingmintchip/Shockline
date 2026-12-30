@@ -1,0 +1,2 @@
+-- Replaces Roblox's default "Health" script, which slowly regenerates Humanoid health.
+-- Shockline keeps its own shield and health (see Combat on the server); health only comes back from health packs.

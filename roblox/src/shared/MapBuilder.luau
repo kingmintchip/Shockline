@@ -1,0 +1,369 @@
+-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
+--   * Invisible collision parts from the level's slabs, the same boxes the browser game collides with.
+--     Solid slabs block bodies and shots; railings block bodies only; an invisible fence keeps everyone inside.
+--   * Fits the imported look (File > Import 3D of roblox/assets/<map>_visual.glb) onto that collision.
+--   * Lighting and gravity for the map.
+-- Safe to run more than once: it replaces what it built before.
+local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
+
+local T = require(script.Parent.Tuning)
+local Lanes = require(script.Parent.Lanes)
+local Pads = require(script.Parent.Pads)
+local Party = require(script.Parent.Party)
+local S = T.S
+
+local MapBuilder = {}
+
+local function v3(t: { number }): Vector3
+	return Vector3.new(t[1], t[2], t[3]) * S
+end
+
+local function hex(n: number): Color3
+	return Color3.fromRGB(bit32.band(bit32.rshift(n, 16), 255), bit32.band(bit32.rshift(n, 8), 255), bit32.band(n, 255))
+end
+
+local function collider(parent: Instance, kind: string, size: Vector3, cf: CFrame, role: string): BasePart
+	local p: BasePart = if kind == "wedge" then Instance.new("WedgePart") else Instance.new("Part")
+	p.Name = if role == "rail" then "Rail" else "Solid"
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Transparency = 1
+	p.CanCollide = true
+	p.CanQuery = role ~= "rail" -- shots fly through railings and the fence
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = if role == "rail" then Color3.fromRGB(255, 80, 80) else Color3.fromRGB(80, 200, 255)
+	p.Parent = parent
+	return p
+end
+
+-- One slab: {x0, z0, x1, z1, bottom, t0, t1, t2, t3, role}; corners (x0,z0) (x1,z0) (x1,z1) (x0,z1).
+local function addSlab(parent: Instance, c)
+	local x0, z0, x1, z1, b = c[1], c[2], c[3], c[4], c[5]
+	local t0, t1, t3 = c[6], c[7], c[9]
+	local role = c[10]
+	local hi = math.max(c[6], c[7], c[8], c[9])
+	local lo = math.min(c[6], c[7], c[8], c[9])
+	if hi - b < 0.01 then
+		return
+	end
+	if hi - lo < 0.01 then
+		local size = Vector3.new(x1 - x0, hi - b, z1 - z0) * S
+		local center = Vector3.new((x0 + x1) / 2, (b + hi) / 2, (z0 + z1) / 2) * S
+		collider(parent, "box", size, CFrame.new(center), role)
+		return
+	end
+	-- A ramp: a box up to its low edge, and a wedge from there to its high edge.
+	local alongX = math.abs(t1 - t0) > 0.01
+	local h0 = t0
+	local h1 = if alongX then t1 else t3
+	local width = if alongX then (z1 - z0) else (x1 - x0)
+	local length = if alongX then (x1 - x0) else (z1 - z0)
+	local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+	if lo - b > 0.01 then
+		collider(parent, "box", Vector3.new(x1 - x0, lo - b, z1 - z0) * S, CFrame.new(Vector3.new(cx, (b + lo) / 2, cz) * S), role)
+	end
+	-- A WedgePart is tall at its back (+Z) and slopes down to its front (-Z), so face its front toward the low end.
+	local center = Vector3.new(cx, (lo + hi) / 2, cz) * S
+	local lowDir
+	if alongX then
+		lowDir = if h0 < h1 then Vector3.new(-1, 0, 0) else Vector3.new(1, 0, 0)
+	else
+		lowDir = if h0 < h1 then Vector3.new(0, 0, -1) else Vector3.new(0, 0, 1)
+	end
+	local cf = CFrame.lookAt(center, center + lowDir)
+	collider(parent, "wedge", Vector3.new(width, hi - lo, length) * S, cf, role)
+end
+
+local function addFence(parent: Instance, map)
+	local hw, hd = map.size[1] / 2, map.size[2] / 2
+	local y0, y1, t = -3, 60, 3
+	for _, r in { { -hw - t, -hd - t, hw + t, -hd }, { -hw - t, hd, hw + t, hd + t }, { -hw - t, -hd, -hw, hd }, { hw, -hd, hw + t, hd } } do
+		local size = Vector3.new(r[3] - r[1], y1 - y0, r[4] - r[2]) * S
+		local center = Vector3.new((r[1] + r[3]) / 2, (y0 + y1) / 2, (r[2] + r[4]) / 2) * S
+		local p = collider(parent, "box", size, CFrame.new(center), "rail")
+		p.Name = "Fence"
+	end
+end
+
+-- Finds the model File > Import 3D made from <map>_visual.glb, anywhere in Workspace.
+function MapBuilder.findVisual(map): Model?
+	local want = map.name .. "_visual"
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("Model") and string.lower(d.Name) == want then
+			return d
+		end
+	end
+	return nil
+end
+
+-- Whether this map's look has been imported, in use or put away.
+function MapBuilder.hasVisual(map): boolean
+	local store = ServerStorage:FindFirstChild("ShocklineVisuals")
+	for _, d in if store then store:GetChildren() else {} do
+		if string.lower(d.Name) == map.name .. "_visual" then
+			return true
+		end
+	end
+	return MapBuilder.findVisual(map) ~= nil
+end
+
+-- Keeps the looks of the maps not being played out of the world, so one place file can hold them all, and players only
+-- load the one they see. Brings this map's look back if it was put away before.
+function MapBuilder.stowOthers(map)
+	local want = map.name .. "_visual"
+	local store = ServerStorage:FindFirstChild("ShocklineVisuals") or Instance.new("Folder")
+	store.Name = "ShocklineVisuals"
+	store.Parent = ServerStorage
+	for _, d in workspace:GetDescendants() do
+		local name = string.lower(d.Name)
+		if d:IsA("Model") and string.sub(name, -7) == "_visual" and name ~= want then
+			d.Parent = store
+		end
+	end
+	for _, d in store:GetChildren() do
+		if string.lower(d.Name) == want then
+			d.Parent = workspace
+		end
+	end
+end
+
+-- File > Import 3D sometimes turns a model around the vertical axis (Confetti came in turned 180 degrees). Probes say
+-- where a few off-centre pieces belong (metres, relative to the same origin as `origin`); this tries the four quarter
+-- turns about `pivot` and keeps the one that puts them there.
+function MapBuilder.orient(model: Model, probes, origin: Vector3, pivot: Vector3)
+	if not probes or #probes == 0 then
+		return
+	end
+	local function err(): number
+		local e, found = 0, 0
+		for _, pr in probes do
+			for _, d in model:GetDescendants() do
+				if d:IsA("BasePart") and d.Name == pr.name then
+					e += (d.Position - (origin + v3(pr.center))).Magnitude
+					found += 1
+					break
+				end
+			end
+		end
+		return if found > 0 then e else 0
+	end
+	local turn = CFrame.new(pivot) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.new(-pivot)
+	local best, bestErr = 0, err()
+	for i = 1, 3 do
+		model:PivotTo(turn * model:GetPivot())
+		local e = err()
+		if e < bestErr - 0.01 then
+			best, bestErr = i, e
+		end
+	end
+	model:PivotTo(turn * model:GetPivot()) -- back where it started (four quarter turns)
+	for _ = 1, best do
+		model:PivotTo(turn * model:GetPivot())
+	end
+end
+
+-- Scales and moves the imported model so its bounding box lands where the collision expects it.
+function MapBuilder.fitVisual(map, model: Model)
+	local wantMin, wantMax = v3(map.visualMin), v3(map.visualMax)
+	local wantSize = wantMax - wantMin
+	local _, size = model:GetBoundingBox()
+	local factor = wantSize.X / math.max(size.X, 0.001)
+	if math.abs(factor - 1) > 0.002 then
+		model:ScaleTo(model:GetScale() * factor)
+	end
+	local cf = model:GetBoundingBox()
+	local delta = (wantMin + wantMax) / 2 - cf.Position
+	model:PivotTo(model:GetPivot() + delta)
+	local mid = (wantMin + wantMax) / 2
+	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
+	local cf2 = model:GetBoundingBox()
+	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
+	local paints = map.paints or {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local paint = paints[d.Name]
+			if paint then
+				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
+				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
+				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
+			d.Anchored = true
+			d.CanCollide = false -- the invisible slabs do the colliding
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = not (paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+		end
+	end
+end
+
+-- Lays a map's own values over an instance's properties. {r, g, b} is a colour.
+local function override(inst: Instance, props)
+	for k, v in props or {} do
+		(inst :: any)[k] = if type(v) == "table" then Color3.fromRGB(v[1], v[2], v[3]) else v
+	end
+end
+
+function MapBuilder.applyLighting(map)
+	-- The defaults here are Confetti's; a map changes them with its `lighting` table (LIGHTING in export_map.py).
+	-- Tuned by eye in Studio against the browser build: Roblox's defaults wash Confetti's whites out.
+	local look = map.look or {}
+	workspace.Gravity = Party.gravity()
+	Lighting.ClockTime = 13
+	Lighting.Brightness = 2
+	Lighting.ExposureCompensation = -0.4
+	Lighting.EnvironmentDiffuseScale = 0.5
+	Lighting.EnvironmentSpecularScale = 0.4
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.3
+	Lighting.Ambient = Color3.fromRGB(70, 62, 78)
+	Lighting.OutdoorAmbient = Color3.fromRGB(150, 138, 156)
+	Lighting.ColorShift_Top = Color3.new(0, 0, 0)
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
+	atmo.Density = 0.18
+	atmo.Haze = 0.2
+	atmo.Glare = 0
+	atmo.Color = if look.fog then hex(look.fog[1]) else Color3.fromRGB(242, 236, 250)
+	atmo.Decay = Color3.fromRGB(190, 200, 235)
+	atmo.Parent = Lighting
+	local cc = Lighting:FindFirstChild("ShocklineGrade") or Instance.new("ColorCorrectionEffect")
+	cc.Name = "ShocklineGrade"
+	cc.Saturation = 0.15
+	cc.Contrast = 0.1
+	cc.Brightness = -0.02
+	cc.TintColor = Color3.new(1, 1, 1)
+	cc.Parent = Lighting
+	local bloom = Lighting:FindFirstChild("ShocklineBloom") or Instance.new("BloomEffect")
+	bloom.Name = "ShocklineBloom"
+	bloom.Intensity = 0.25
+	bloom.Size = 18
+	bloom.Threshold = 2.2
+	bloom.Parent = Lighting
+	local own = map.lighting or {}
+	override(Lighting, own.lighting)
+	override(atmo, own.atmosphere)
+	override(cc, own.grade)
+	override(bloom, own.bloom)
+end
+
+-- An unlit box round the whole map in one colour, for maps with no sky. Neon ignores the lighting.
+local function addBackdrop(parent: Instance, color: { number })
+	local half, t = 160, 4 -- studs from the middle; far enough that fog and walls hide the corners
+	for _, side in { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis } do
+		local p = Instance.new("Part")
+		p.Name = "Backdrop"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(color[1], color[2], color[3])
+		p.Size = Vector3.one * 2 * half - side:Abs() * (2 * half - t)
+		p.Position = side * half
+		p.Parent = parent
+	end
+end
+
+local function addLights(parent: Instance, lights)
+	for _, l in lights do
+		local p = Instance.new("Part")
+		p.Name = "Lamp"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Transparency = 1
+		p.Size = Vector3.one
+		p.Position = v3(l.pos)
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(l.color[1], l.color[2], l.color[3])
+		light.Brightness = l.brightness
+		light.Range = math.min(l.range * S, 60) -- Roblox's limit
+		light.Shadows = false -- too slow for phones
+		light.Parent = p
+		p.Parent = parent
+	end
+end
+
+-- Builds everything. Returns the Map folder: Map/Collision, Map/Spawns (Ember, Tide, Any), Map/Pads, Map/Health.
+function MapBuilder.build(map): Folder
+	local old = workspace:FindFirstChild("ShocklineMap")
+	if old then
+		old:Destroy()
+	end
+	local root = Instance.new("Folder")
+	root.Name = "ShocklineMap"
+	root:SetAttribute("MapName", map.name)
+	local col = Instance.new("Folder")
+	col.Name = "Collision"
+	col.Parent = root
+	for _, c in map.cols do
+		addSlab(col, c)
+	end
+	addFence(col, map)
+
+	local markers = Instance.new("Folder")
+	markers.Name = "Markers"
+	markers.Parent = root
+	for i, m in map.markers do
+		local a = Instance.new("Part")
+		a.Name = m.kind .. (if m.sub ~= "" then "_" .. m.sub else "") .. "_" .. i
+		a.Anchored = true
+		a.CanCollide = false
+		a.CanQuery = false
+		a.CanTouch = false
+		a.Transparency = 1
+		a.Size = Vector3.new(1, 1, 1)
+		a.Position = v3(m.pos)
+		a:SetAttribute("Kind", m.kind)
+		a:SetAttribute("Sub", m.sub)
+		if m.push then
+			a:SetAttribute("Push", Vector3.new(m.push[1], 0, m.push[2]))
+		end
+		if m.rise then
+			a:SetAttribute("Rise", m.rise * S)
+		end
+		a.Parent = markers
+	end
+	local dressing = Instance.new("Folder")
+	dressing.Name = "Dressing"
+	dressing.Parent = root
+	local own = map.lighting or {}
+	if own.backdrop then
+		addBackdrop(dressing, own.backdrop)
+	end
+	addLights(dressing, own.lights or {})
+	root.Parent = workspace
+	Lanes.build(map, root)
+	Pads.addLinks(map, root)
+
+	MapBuilder.stowOthers(map)
+	local visual = MapBuilder.findVisual(map)
+	if visual then
+		MapBuilder.fitVisual(map, visual)
+	else
+		warn(`[Shockline] No "{map.name}_visual" model found. Import roblox/assets/{map.name}_visual.glb with File > Import 3D. Showing the collision boxes instead.`)
+		MapBuilder.showCollision(true)
+	end
+	MapBuilder.applyLighting(map)
+	return root
+end
+
+-- Makes the invisible collision visible (blue = solid, red = body-only), to check the fit.
+function MapBuilder.showCollision(on: boolean)
+	local root = workspace:FindFirstChild("ShocklineMap")
+	if not root then
+		return
+	end
+	for _, p in root.Collision:GetChildren() do
+		if p:IsA("BasePart") then
+			p.Transparency = if on then (if p.Name == "Fence" then 1 else 0.55) else 1
+		end
+	end
+end
+
+return MapBuilder

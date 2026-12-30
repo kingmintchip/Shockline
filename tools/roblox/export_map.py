@@ -1,0 +1,302 @@
+"""Export a Shockline map for the Roblox test build.
+
+Writes two things from art/export/:
+  roblox/assets/<map>_visual.glb      the map's look (mesh nodes only, markers stripped), to bring in with File > Import 3D
+  roblox/src/shared/Maps/<Map>.luau   collision slabs, markers, pads and lighting as Luau data (in metres)
+
+The Roblox scripts build invisible collision parts from the slabs, so the imported meshes are only for looks.
+Usage: python3 tools/roblox/export_map.py confetti
+"""
+import io, json, struct, sys, os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as RAILING in src/config.js
+
+# Lighting per map, copied from LOOKS in src/world.js (colours as hex).
+LOOKS = {
+    "confetti": {"sky": 0xfff4fa, "ground": 0xe8d4e0, "sun": 0xfff6ea, "fog": [0xf2ecfa, 70, 190],
+                 "skyGrad": [0x6cc4f0, 0xbfe4f8, 0xfbdcec]},
+    "starlite": {"sky": 0xffb48a, "ground": 0x4a3058, "sun": 0xffa070, "fog": [0x6a3a6e, 55, 170],
+                 "skyGrad": [0x1c1840, 0x7a3a78, 0xf2a65a]},
+    "gunmetal": {"sky": 0xdfe6ee, "ground": 0x15181c, "sun": 0xf4f8ff, "fog": [0x0e1013, 30, 90],
+                 "skyGrad": [0x050607, 0x0e1013, 0x2a3038]},
+    "halcyon": {"sky": 0xf4faff, "ground": 0xc8d4e4, "sun": 0xf4faff, "fog": [0xe4eefa, 70, 200],
+                "skyGrad": [0x4fb3e6, 0xb8a4ec, 0xffc28a]},
+}
+
+# Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
+# lighting, atmosphere, grade and bloom hold Roblox property values (a colour is [r, g, b], 0 to 255). backdrop is a
+# colour for an unlit shell that hides the sky. lights are lamps: pos and range in metres.
+LIGHTING = {
+    # Late dusk: a low warm sun, and a thick magenta haze in place of the browser's painted sky. GUESS: tune in Studio.
+    # Lamps are the browser's three: ember and tide glow over the motel wings, pink under the rocket.
+    "starlite": {
+        "lighting": {"ClockTime": 16.2, "Brightness": 2.2, "ExposureCompensation": 0, "Ambient": [90, 63, 102],
+                     "OutdoorAmbient": [138, 95, 134], "ColorShift_Top": [120, 70, 45]},
+        "atmosphere": {"Density": 0.3, "Haze": 2, "Glare": 0.3, "Color": [168, 88, 143], "Decay": [58, 36, 88]},
+        "grade": {"Saturation": 0.2, "TintColor": [255, 238, 244]},
+        "bloom": {"Intensity": 0.5, "Size": 24, "Threshold": 1.6},
+        "lights": [{"pos": [-23, 6.4, 0], "range": 16, "color": [255, 122, 61], "brightness": 1.5},
+                   {"pos": [23, 6.4, 0], "range": 16, "color": [43, 179, 177], "brightness": 1.5},
+                   {"pos": [0, 6.4, 0], "range": 16, "color": [242, 123, 165], "brightness": 1.5}]},
+    # Metalheart: no sky, a cold white light down the shaft, yellow round the platform, a team lamp over each base.
+    # First values, not yet seen in Studio.
+    "gunmetal": {
+        "lighting": {"ClockTime": 12, "Brightness": 1.8, "ExposureCompensation": 0, "EnvironmentDiffuseScale": 0.2,
+                     "EnvironmentSpecularScale": 0.3, "Ambient": [52, 56, 68], "OutdoorAmbient": [72, 78, 92],
+                     "ColorShift_Top": [244, 248, 255]},
+        "atmosphere": {"Density": 0.12, "Haze": 0, "Color": [14, 16, 19], "Decay": [14, 16, 19]},
+        "grade": {"Saturation": 0.1, "Contrast": 0.12, "Brightness": 0},
+        "bloom": {"Intensity": 0.4, "Size": 20, "Threshold": 1.4},
+        "backdrop": [14, 16, 19],
+        "lights": [
+            {"pos": [0, 1.0, 0], "color": [255, 194, 26], "brightness": 1.5, "range": 9},
+            {"pos": [-14, 8, 0], "color": [255, 160, 32], "brightness": 1.5, "range": 14},
+            {"pos": [14, 8, 0], "color": [61, 139, 255], "brightness": 1.5, "range": 14},
+        ],
+    },
+    # Y2K launch pavilion: cool daylight, and a lilac haze that goes peach near the sun, for the browser's painted sky.
+    # Nearly everything is white, so the exposure is even lower than Confetti's: at its -0.4, sunlit floors blew out in
+    # Studio. Lamps are the browser's three: team glow over each base, lilac under the dome.
+    "halcyon": {
+        "lighting": {"ClockTime": 14.5, "ExposureCompensation": -0.8, "Ambient": [70, 68, 84], "OutdoorAmbient": [142, 142, 162],
+                     "EnvironmentSpecularScale": 0.6},
+        "atmosphere": {"Density": 0.22, "Haze": 1, "Color": [206, 196, 240], "Decay": [255, 194, 138]},
+        "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},
+                   {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
+                   {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
+}
+
+# Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
+# a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
+LANES = {
+    "gunmetal": {"on": 20, "off": 20, "speed": 0.95, "list": [
+        {"box": [-11.6, -9.4, -9.6, 2], "y": 0, "dir": [0, 1]}, {"box": [9.6, -2, 11.6, 9.4], "y": 0, "dir": [0, -1]},
+        {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
+}
+
+# Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
+HOPS = {
+    "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
+}
+
+# Meshes that are a thin shell facing out but only ever seen from inside. Roblox may draw one side only, so turn them in.
+INWARD = {"halcyon": ["Dome"]}
+
+
+def read_glb(path):
+    b = open(path, "rb").read()
+    jlen = struct.unpack("<I", b[12:16])[0]
+    j = json.loads(b[20:20 + jlen])
+    rest = b[20 + jlen:]
+    blen = struct.unpack("<I", rest[0:4])[0]
+    return j, rest[8:8 + blen]
+
+
+def write_glb(path, j, binchunk):
+    js = json.dumps(j, separators=(",", ":")).encode()
+    js += b" " * ((4 - len(js) % 4) % 4)
+    binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
+    total = 12 + 8 + len(js) + 8 + len(binchunk)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A)); f.write(js)
+        f.write(struct.pack("<II", len(binchunk), 0x004E4942)); f.write(binchunk)
+
+
+def bounds(j):
+    lo, hi = [1e9] * 3, [-1e9] * 3
+    for n in j["nodes"]:
+        if "mesh" not in n:
+            continue
+        for p in j["meshes"][n["mesh"]]["primitives"]:
+            a = j["accessors"][p["attributes"]["POSITION"]]
+            for i in range(3):
+                lo[i] = min(lo[i], a["min"][i]); hi[i] = max(hi[i], a["max"][i])
+    return lo, hi
+
+
+def tris(j, mesh):
+    t = 0
+    for p in mesh["primitives"]:
+        a = j["accessors"][p["indices"]] if "indices" in p else j["accessors"][p["attributes"]["POSITION"]]
+        t += a["count"] // 3
+    return t
+
+
+def srgb(c):
+    return round(255 * (12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055))
+
+
+def paint(mat):
+    """A glTF material as a Roblox look: sRGB colour, and Neon if it glows (glow colour wins over a black base)."""
+    pbr = mat.get("pbrMetallicRoughness", {})
+    base = pbr.get("baseColorFactor", [1, 1, 1, 1])[:3]
+    em = mat.get("emissiveFactor", [0, 0, 0])
+    glow = max(em) > 0.05
+    col = em if glow else base
+    out = {"color": [srgb(c) for c in col], "neon": glow, "metal": pbr.get("metallicFactor", 0) > 0.5}
+    if mat.get("alphaMode") == "BLEND":
+        out["alpha"] = round(pbr.get("baseColorFactor", [1, 1, 1, 1])[3], 2)  # glass
+    return out
+
+
+def turn_inward(j, binchunk, names):
+    """Flip which way the named meshes face: swap two corners of every triangle and negate the normals."""
+    b = bytearray(binchunk)
+    for prim in (p for m in j["meshes"] if m["name"] in names for p in m["primitives"]):
+        for a, flip in ((j["accessors"][prim["indices"]], False), (j["accessors"][prim["attributes"]["NORMAL"]], True)):
+            v = j["bufferViews"][a["bufferView"]]
+            assert v.get("byteStride", 12) == 12, "interleaved vertices"
+            at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            fmt = "<3f" if flip else {5121: "<3B", 5123: "<3H", 5125: "<3I"}[a["componentType"]]
+            size = struct.calcsize(fmt)
+            for i in range(at, at + size * (a["count"] if flip else a["count"] // 3), size):
+                x, y, z = struct.unpack_from(fmt, b, i)
+                struct.pack_into(fmt, b, i, *((-x, -y, -z) if flip else (x, z, y)))
+            for k in ("min", "max"):
+                if flip:
+                    a.pop(k, None)
+    return bytes(b)
+
+
+def bake_glow(j, binchunk):
+    """The importer has no slot for a glow texture, so paint each one onto its material's colour texture."""
+    for mat in j["materials"]:
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "emissiveTexture" not in mat or "baseColorTexture" not in pbr:
+            continue
+        from PIL import Image, ImageChops  # only needed for maps with glow textures
+        pics = []
+        for t in (pbr["baseColorTexture"], mat["emissiveTexture"]):
+            bv = j["bufferViews"][j["images"][j["textures"][t["index"]]["source"]]["bufferView"]]
+            at = bv.get("byteOffset", 0)
+            pics.append(Image.open(io.BytesIO(binchunk[at:at + bv["byteLength"]])).convert("RGB"))
+        out = io.BytesIO()
+        ImageChops.lighter(pics[0], pics[1].resize(pics[0].size)).save(out, "JPEG", quality=90)
+        binchunk += b"\0" * ((4 - len(binchunk) % 4) % 4)
+        img = j["images"][j["textures"][pbr["baseColorTexture"]["index"]]["source"]]
+        j["bufferViews"].append({"buffer": 0, "byteOffset": len(binchunk), "byteLength": len(out.getvalue())})
+        img["bufferView"], img["mimeType"] = len(j["bufferViews"]) - 1, "image/jpeg"
+        binchunk += out.getvalue()
+    j["buffers"][0]["byteLength"] = len(binchunk)
+    return binchunk
+
+
+def lua(v, ind=""):
+    if v is None:
+        return "nil"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(round(v, 4)) if isinstance(v, float) else str(v)
+    if isinstance(v, str):
+        return json.dumps(v)
+    if isinstance(v, list):
+        return "{" + ", ".join(lua(x, ind) for x in v) + "}"
+    if isinstance(v, dict):
+        inner = ", ".join(f"{k} = {lua(x, ind)}" for k, x in v.items())
+        return "{ " + inner + " }"
+    raise TypeError(v)
+
+
+def main(name):
+    glb = os.path.join(ROOT, "art/export/godot/maps", f"{name}_blockout.glb")
+    level = json.load(open(os.path.join(ROOT, "art/export/web", f"{name}_level.json")))
+    j, binchunk = read_glb(glb)
+
+    # Keep only nodes with meshes; Roblox would turn the empty marker nodes into clutter.
+    keep = [i for i, n in enumerate(j["nodes"]) if "mesh" in n]
+    for i in keep:
+        m = j["meshes"][j["nodes"][i]["mesh"]]
+        t = tris(j, m)
+        assert t <= 20000, f"{m['name']} has {t} triangles, over Roblox's 20,000 per-mesh cap"
+    remap = {old: new for new, old in enumerate(keep)}
+    j["nodes"] = [j["nodes"][i] for i in keep]
+    for n in j["nodes"]:
+        n.pop("children", None)
+    j["scenes"] = [{"name": f"{name}_visual", "nodes": list(range(len(keep)))}]
+    j["scene"] = 0
+    binchunk = turn_inward(j, binchunk, INWARD.get(name, []))
+    binchunk = bake_glow(j, binchunk)
+    out_glb = os.path.join(ROOT, "roblox/assets", f"{name}_visual.glb")
+    write_glb(out_glb, j, binchunk)
+    lo, hi = bounds(j)
+
+    cols = []
+    for c in level["cols"]:
+        role = "rail" if RAILING.search(c["part"]) else "solid"
+        cols.append([c["x0"], c["z0"], c["x1"], c["z1"], c["b"]] + c["tops"] + [role])
+    markers = [{"kind": m["kind"], "sub": m["sub"], "pos": [m["x"], m["y"], m["z"]], "push": m.get("push")} for m in level["markers"]]
+    for m, src in zip(markers, level["markers"]):
+        if src.get("rise"):
+            m["rise"] = src["rise"]  # a jump pad that throws higher than usual: how far up its platform is
+    zones = [{"name": z["name"], "min": z["min"], "max": z["max"]} for z in level.get("zones") or []]
+    look = LOOKS.get(name, {})
+
+    # The importer drops plain (untextured) glTF colours, so record them per piece. Roblox names a mesh's pieces
+    # <mesh>, <mesh>2, <mesh>3... in primitive order.
+    paints = {}
+    for m in j["meshes"]:
+        for k, prim in enumerate(m["primitives"]):
+            mat = j["materials"][prim["material"]] if "material" in prim else {}
+            pbr = mat.get("pbrMetallicRoughness", {})
+            if "baseColorTexture" in pbr:
+                continue
+            paints[m["name"] + (str(k + 1) if k else "")] = paint(mat)
+
+    # Probes: where a few off-centre pieces should end up, so the scripts can undo the importer's turn of the model.
+    # Pieces off both axes are best; a map that looks the same turned 180 degrees may only have some off one axis.
+    probes = []
+    for far in (lambda c: abs(c[0]) > 3 and abs(c[2]) > 3, lambda c: abs(c[0]) > 3 or abs(c[2]) > 3):
+        if probes:
+            break
+        for m in j["meshes"]:
+            for k, prim in enumerate(m["primitives"]):
+                a = j["accessors"][prim["attributes"]["POSITION"]]
+                c = [(a["min"][i] + a["max"][i]) / 2 for i in range(3)]
+                if far(c) and len(probes) < 3:
+                    probes.append({"name": m["name"] + (str(k + 1) if k else ""), "center": [round(v, 3) for v in c]})
+    assert probes, "no off-centre piece to tell which way round the import is"
+
+    title = level.get("title") or name.title()
+    L = []
+    L.append(f"-- GENERATED by tools/roblox/export_map.py from art/export/ ({name}). Do not edit by hand.")
+    L.append("-- Units are metres, in the game's own axes (Roblox's axes match: Y up, -Z forward). Tuning.S turns metres into studs.")
+    L.append("-- cols: {x0, z0, x1, z1, bottom, top at (x0,z0), (x1,z0), (x1,z1), (x0,z1), role}. role \"rail\" stops bodies, not shots.")
+    L.append("return {")
+    L.append(f"\tname = {lua(name)}, title = {lua(title)},")
+    L.append(f"\tsize = {lua(level['size'])}, wall = {lua(level.get('wall'))},")
+    L.append(f"\t-- bounding box of {name}_visual.glb, used to fit the imported model onto the collision")
+    L.append(f"\tvisualMin = {lua([round(x, 4) for x in lo])}, visualMax = {lua([round(x, 4) for x in hi])},")
+    L.append(f"\tlook = {lua(look)},")
+    if name in LIGHTING:
+        L.append(f"\tlighting = {lua(LIGHTING[name])},")
+    if name in LANES:
+        L.append(f"\tlanes = {lua(LANES[name])},")
+    if name in HOPS:
+        L.append(f"\thops = {lua(HOPS[name])},")
+    L.append(f"\tprobes = {lua(probes)},")
+    L.append(f"\tzones = {lua(zones)},")
+    L.append("\t-- colours for the untextured pieces of the imported look (the importer drops them)")
+    L.append("\tpaints = {")
+    for k, v in paints.items():
+        L.append(f"\t\t[{lua(k)}] = {lua(v)},")
+    L.append("\t},")
+    L.append("\tmarkers = {")
+    for m in markers:
+        L.append(f"\t\t{lua(m)},")
+    L.append("\t},")
+    L.append("\tcols = {")
+    for c in cols:
+        L.append(f"\t\t{lua(c)},")
+    L.append("\t},")
+    L.append("}")
+    out_lua = os.path.join(ROOT, "roblox/src/shared/Maps", f"{title.replace(' ', '')}.luau")
+    open(out_lua, "w").write("\n".join(L) + "\n")
+    print(f"wrote {os.path.relpath(out_glb, ROOT)} ({len(keep)} meshes, {sum(tris(j, m) for m in j['meshes'])} tris)")
+    print(f"wrote {os.path.relpath(out_lua, ROOT)} ({len(cols)} slabs, {len(markers)} markers); bounds {lo} .. {hi}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "confetti")

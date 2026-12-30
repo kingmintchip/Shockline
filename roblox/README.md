@@ -1,0 +1,474 @@
+# Shockline on Roblox: test build (Confetti)
+
+A feel test of Shockline on Roblox: the Confetti map (Memphis fun-plex), players in Shockline armor over their own
+Roblox avatar, Spaceman Mk2 robots as bots, and Team Slayer, Hill Hop and free-for-all.
+Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights over five power weapons and four field weapons. Not a port: the browser game in `../src` is untouched.
+
+## What's here
+- `assets/confetti_visual.glb` - Confetti's look (17 meshes, about 13,200 triangles, 512 px textures).
+- `assets/starlite_visual.glb` - Starlite Motor Court's look (75 pieces in Studio, about 22,600 triangles).
+- `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
+- `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
+- `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
+- `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
+  triangles on a player).
+- `assets/shockline_helmets.glb` - the Dome, Porthole, Mast, Bulwark and Hare helmets, in one import. Without it everyone wears the Slot.
+- `assets/shockline_skins.glb` - the raised patterns of the nine gun skins, in one import (34 meshes, 600 to 4,400 triangles a
+  skin). Without it skins only change a gun's colours.
+- `assets/shockline_guns.glb` - all eleven guns with first-person hands, both grenades, the Comet and the disc, in one import (192
+  meshes, about 5,000 to 9,000 triangles a gun).
+- `src/shared` - tuning (`Tuning.luau`, copied from `src/config.js`, in studs), map data (`Maps/Confetti.luau`, generated),
+  the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
+  `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
+  `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
+  `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
+  `BladeLock.luau` who the Ion Cleaver goes for.
+- `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
+  `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
+  `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
+  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
+  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  modules tell those three what happened), `Combat`
+  (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
+  blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
+- `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
+  (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
+  swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
+  (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
+  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
+  (deaths), `Quality` (fewer effects on slow devices), `Tracers`, `TeamMarks` (team outlines and
+  teammates' names), `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
+  data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
+  `Round` (match, final scores or lobby).
+- `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
+
+## Set up in Studio
+1. Open `Shockline_Confetti.rbxlx` in Roblox Studio (built from `src/` with `rojo build`; rebuild it after script changes).
+2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
+   `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
+   `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb` and `assets/halcyon_visual.glb`. The scripts find them by name,
+   scale them and line them up; nothing needs placing.
+3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
+
+Without the imports the game still runs: you see the blue collision boxes instead of the map, and players keep their
+own avatars and hold plain block guns.
+
+### Playing another map
+Import that map's `assets/<map>_visual.glb` the same way (other maps' looks can stay; the builder puts them away). Players
+can then vote for it between matches. To start on it, set the `Map` attribute (text) on
+`ServerScriptService.Shockline.Main` to its name, such as `starlite`. The default is `confetti`.
+
+## Rules carried over
+- Units: 1 stud = 0.28 m. Gravity 15 m/s², walk 6 m/s, jump apex about 1.9 m, 78 degree field of view.
+- 70 shield (recharges 4.5 s after a hit) plus 45 health (health packs only). Unshielded headshots x3.3.
+- Melee breaks a full shield and leaves 43 of 45 health; from behind it kills outright. It lunges at a foe up to 4.2 m away
+  who is near the crosshair (`Tuning.meleeLunge`). Recoil moves only the gun model, never your aim.
+- Invisible collision is built from the same slabs the browser game uses: blue blocks shots and bodies, red (railings
+  and the outer fence) blocks bodies only. `require(game.ReplicatedStorage.Shockline.MapBuilder).showCollision(true)`
+  in the command bar shows them.
+
+## Power weapons and grenades
+Numbers are in `Tuning.luau` (`Weapons`, `Projectiles`, `Grenades`), copied from `src/config.js` and `src/game.js`.
+- **On the pads**: Rail, Scatter, Comet, Orb and Cleaver in the middle, two to a pad, taking turns, and the four
+  field weapons on the side pads the same way. An empty pad shows a ghost of the
+  next gun and counts down to it (45 s for the Scatter, 60 s for the rest, and a shared pad takes the longer).
+  `PickupPads.luau` has the layouts. The field weapons are back after 30 s (Chill Ray, Arc) or 40 s (Saucer, Marksman).
+- **Arc Repeater**: close range. Fires faster the longer you hold it (`Weapons/Spin.luau`), 60% harder on shields, softer
+  on health.
+- **Coil Marksman**: long range. One shot a click, 3x zoom, for headshots once a shield is down.
+- **Saucer Launcher**: discs fly flat and bounce off two walls. Two hits kill. After a bounce your own disc can hit you,
+  for half.
+- **Chill Ray**: a 15 m beam that slows whoever it is on, by up to 55%. Frost creeps in from the edges of their screen.
+- **Picking up**: hold E, or X on a controller, to swap the gun in your hand. Walking over a gun you already have takes
+  its ammo. A gun you swap away or die with stays on the floor for 30 s.
+- **Grenades**: G or L2 throws, H or L1 changes kind. You start with 2 Frags. Grenade pads alternate Frag and Pulse.
+- **Pulse**: the browser game only has its model, so its rules are new here: it empties shields and never touches health.
+- **Ion Cleaver**: the crosshair turns red when a foe is in reach. Fire or melee then lunges at them, and a hit kills.
+- **Who decides**: your own shots and throws show at once. The server flies the real projectile and decides every hit, and
+  each client flies its own copy of the same path.
+
+In Studio, check:
+- Hold positions, reloads and the Cleaver's swing, for you and for bots. Shots and throws leave the barrel or the hand.
+- A Comet at your feet while jumping lifts you, and costs shields and some health.
+- A lunge stops at the victim, and doesn't snap back with a real connection (Test > Clients and Servers, with lag).
+- Grenades come to rest on floors and ramps, and yours doesn't jump when the server takes over.
+- Arc, Marksman, Saucer and Chill Ray need `shockline_guns.glb` imported again. Each sits right in the hand, its reload
+  reads (battery, magazine, drum, canister), and its shot leaves the barrel: lightning, an orange line, a disc, a beam.
+- The Arc's fire rate climbs over 1.5 s with no gaps or lost ammo on a laggy connection.
+- Being frozen feels slow but not stuck, and the frost never covers the crosshair.
+- Discs bounce where you expect, and bots with a Saucer aren't too deadly.
+- The swap prompt, countdowns and the Rail's scope read well on a phone-sized screen.
+
+## Hits and deaths
+All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
+- **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
+  and a body hit is a red flash with orange sparks and a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
+- **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
+- **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
+  yours until you respawn. Power weapons sometimes burst the body into armor plates, sparks and confetti,
+  and the Ion Cleaver melts it (`Tuning.Deaths`).
+- **Content rating**: unlike in the browser, no limb or head ever comes off a body, and nothing sprays red. Roblox counts
+  those as gore and blood, and the rating answers say there is none. Keep it so in new effects.
+- New damage goes through `Combat.damage`, which sends the effects. Pass `at` (where it landed) and, for blasts, `from`.
+- Slow devices get fewer sparks and bodies: `Quality.luau` watches the frame rate.
+
+In Studio, check:
+- The lunge carries you to someone about 4 m away, on the flat and on ramps, and stops in front of them.
+- Flashes fill the body, not the unseen hitboxes, both in team modes and in free-for-all.
+- A burst body leaves only plates, orange sparks and confetti, and it reads as a big hit.
+- Ragdolls topple without jerking or stretching, on robots and on avatars, and lie on the floor instead of sinking in.
+- Nobody trips over a body, and you get first person back when you respawn.
+
+## Sound
+- It is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
+  (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
+  echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each
+  is) and the set to upload, 91 files. Run it again when the browser game's sounds change, and upload what changed.
+- `Audio.luau` plays them: `Audio.own` for you, `Audio.at` for a place in the world, fading with distance as in the browser game
+  but also coming from that direction. The guns have a second recording from far off. `Sounds.luau` says what a burst or a
+  bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
+- Roblox plays only uploaded files. Import them with Studio's Asset Manager while signed in as the game's owner, then put
+  each asset id in `SoundIds.luau`. A file without an id is silent. A new gun needs its volume in `OWN` in the recorder.
+- They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
+- Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
+
+## Cheat checks
+Each player's own machine moves their character and says what their shots hit, so the server checks both. The numbers are
+in `Tuning.FairPlay`.
+- **Movement** (`server/Guard.luau`): walking too fast, teleporting, flying, jumping too high, going through walls, and
+  ignoring the Chill Ray's slowing. The player goes back to where they last stood, and for a second can't hit anyone or
+  pick anything up.
+- **Shots** (`server/Weapons.luau`, `server/Rewind.luau`): faster than the gun, from somewhere the player isn't, off the
+  line of the shot, or not on the victim's body at any time in the last second. These don't count. Hitting people while
+  the body faces elsewhere, and hardly ever missing at a distance, are only logged.
+- **Messages**: a client that sends far more than a game needs is ignored.
+- **The log** (`server/Suspicion.luau`): each failed check adds to a player's score, which fades with time, since bad
+  connections fail some too. At 10 and at 30 the server log gets a line that starts with `[Fair play]`, with the player's
+  name, id, ping and what they did. In a published game it is also the custom event `FairPlay` in Roblox's analytics.
+- **Settings** on `ServerScriptService.Shockline.Main`: `CheatChecks` is `on`, `log` (movement is logged but nobody is
+  sent back) or `off`. `CheatKicks` set to true disconnects players who reach 30. It is off until real matches show how often honest
+  players get near that.
+
+When you add something:
+- Anything that moves players fast must tell `Guard` (`Guard.push`, `Guard.lunge`), or they get sent back.
+- Connect remotes that clients fire with `Suspicion.listen`, and check hits with `checkHit`.
+
+What the server can't see: aim help that turns the view itself and still misses now and then, no spread, and seeing
+through walls.
+
+In Studio, with 2 or more players (Test > Clients and Servers), check that nobody is sent back while riding pads, being
+blown up, lunging, standing on someone's head or walking Gunmetal's lanes, also with network lag simulated
+(Studio Settings > Network > Incoming Replication Lag). Then raise your own `WalkSpeed` on a client and expect to be sent back.
+
+## The first minutes
+Aim: shooting within 15 seconds of joining, and learning by playing. A player is new until they have finished
+a match (the `Newcomer` attribute, from their saved data; `server/Newcomers.luau`). If their data can't be read, they count as new.
+- **First life**: a new player lands at the spawn nearest a fight, facing it.
+- **Easier bots**: for 90 seconds or 5 kills, bots react slower to them, aim worse, and throw no grenades. Players are never
+  slowed down and damage is untouched.
+- **Joining between matches**: targets to shoot in the lobby room instead of waiting (`client/Range.luau`). Only that player
+  sees them, and the server hears nothing of it.
+- **Tips** (`client/Onboarding.luau`): shooting, shields, melee, health, power weapons and grenades, one at a time, each when it
+  is useful. A tip is ticked off when you do it, and never shows if you did it first. An arrow marks the pad it is about.
+
+In Studio, check:
+- Time from pressing Play to the first shot, on a phone too.
+- Tips don't cover the ammo, the swap prompt or the touch buttons, and the arrow sits over the right pad.
+- The practice targets (join during the lobby) can be hit, and the gun shows in first person.
+
+## Friends and private servers
+- **Friends panel** (`client/Social.luau`): P, down on the D-pad, or the Friends button. It opens by itself in the lobby for mouse
+  players. Invite friends (Roblox's own prompt), or join one who is playing in another server.
+- **One team**: party members, people who invited or followed each other, and Roblox friends land on the same side while it has
+  room (4). Friends who end up apart are brought together at the next match, and sides are evened out by moving whole groups,
+  so four friends can face four bots. `server/Friends.luau` knows who belongs together; `Roster.luau` picks the sides.
+- **Private servers** (`server/Host.luau`): the owner gets map and mode buttons in the same panel, and can start the next match at
+  once. The pick holds until they change it, clear it or leave; without one, everyone votes. Guests see whose pick it is.
+- To try the owner's settings in Studio, set the `Private` attribute (true) on `ServerScriptService.Shockline.Main`.
+- Nothing here sells or prices anything. Private servers have to be switched on in the Creator Hub, after the game is public.
+
+In Studio, check (inviting and joining other servers only work in the published game):
+- The mouse comes free when the panel opens in a fight, and shooting stops until it closes.
+- A controller can reach every button, and B closes the panel.
+- With Test > Party Simulator, a party lands on one team.
+
+## Match flow
+A server goes round three phases without anyone rejoining: **Playing** (first to the score limit, or 10 minutes),
+**Results** (8 s, everyone holds still, final scores), **Lobby** (15 s, a room in third person, with a vote), then the
+next match.
+- Joining mid-match drops you straight in. Joining between matches puts you in the lobby.
+- Bots fill a team match up to 4v4 and a free-for-all up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
+- In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart or friends are split.
+- The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
+- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Party`, `Vote`
+  (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
+  `LobbyTime`. `Config.luau` explains them.
+- Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## Saved data
+Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, levels
+(`xp`), Bolts (`currency`), owned items, what is equipped, and the shop's receipts. `src/server/Profile.luau` explains the rules at the top.
+- Read or change it with `Profile.get(player)`. It is nil until the data has loaded, so don't sell or grant anything then.
+  To confirm a purchase, change the data and wait for `Profile.save(player)` to return true.
+- To add a field, give it a starting value in `START`. Older saves get it when they load.
+- Players get the attributes `NewPlayer` (never finished a match before this visit) and `MatchesPlayed` once loaded.
+- To save while testing in Studio, publish the place and turn on Studio's access to API services in its security settings.
+  Studio uses its own store, `PlayersStudio`, so tests can't touch real players. Without access you play with a blank record.
+- `lune run tools/roblox/test_profile.luau` tests it against a pretend data store: quick rejoins, crashes, outages, shutdowns.
+
+## Levels and challenges
+Playing earns XP, and levels unlock two helmets and four trims in the locker. Nothing earned changes a fight.
+- `src/shared/Levels.luau` has every number: XP for a kill (5), finishing a match (100), winning (50 more), a daily challenge (100)
+  and a weekly one (400); what each level needs; the reward levels; and the lists of challenges.
+- Three daily and three weekly challenges, the same for everyone. They change at midnight UTC, the weekly ones on Mondays.
+- Bots count as opponents. Finishing only pays players who dealt damage or held the hill, so waiting around earns nothing.
+- `server/Progress.luau` counts and saves (`xp` and `challenges` in the saved data). What you earn before your data loads is
+  added once it does. Players see it under Level (J, or the menus on a controller).
+- To add a challenge, add a line to `DAILY` or `WEEKLY`. Never rename an id: it is in players' data.
+
+In Studio, check:
+- The Level menu opens, counts move during a match, and messages don't cover anything important, on a phone too.
+- Reaching level 3 puts the Gold trim in the locker. XP and challenges survive leaving and rejoining.
+
+## Shop
+The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates, keys or anything random, and nothing that changes a fight.
+**Nothing is on sale for Robux until product ids are filled in**; until then those offers say "Coming soon". Bolts offers work.
+- **What is sold**: `src/shared/Shop.luau` has prices, sets, the starter pack and the daily stock. An offer appears once all its
+  items are in `Cosmetics.luau`, and never if one of them is free.
+- **Today**: three skins (one of each rarity, for three different guns) and two Bolts items. They change at midnight UTC with
+  the daily challenges, and the menu counts down to it. Sets, helmets and the starter pack are always there.
+- **Bolts** are earned only by playing: 15 for a match you took part in, 10 more for a win, 10 a daily and 50 a weekly challenge
+  (`Levels.BOLTS`). To give some out, `Bolts.earn(player, n, why)` on the server.
+- **Delivery**: a Robux purchase is confirmed to Roblox only once the item and the receipt's id are saved in the player's data. If they leave or
+  the server crashes first, Roblox asks again on their next visit and they get it then. `src/server/Shop.luau` explains it.
+- **Never paying twice**: a set isn't sold to someone who has any of it, nor a skin to someone with its set, nor anything while a
+  purchase of it is on its way. If Roblox takes money for something they have anyway, they get 2 Bolts for each Robux.
+- **Test in Studio**: set `ShopTest` (true) on `ServerScriptService.Shockline.Main` to buy Robux offers for nothing. It runs the real
+  delivery code, and is ignored outside Studio. Leave `UnlockAll` off, or you own everything already.
+- `lune run tools/roblox/test_shop.luau` tests it: disconnects, crashes, failed saves, double purchases.
+
+To put it on sale (only with the owner's OK, and only after the game has moved to its community, since products may not move with it):
+1. In the Creator Hub, under Monetization, make one developer product for each Robux offer, at the price in `Shop.luau`.
+   Leave them unlisted: listed ones are also sold outside the game, where we can't stop someone buying what they have.
+2. Put each id in `Shop.PRODUCTS`, by offer id, such as `helmet_mast = 123456789`. Publish.
+3. Buy one thing in the published game, leave straight after paying, and check that it is there when you return.
+
+In Studio, check:
+- The countdown runs, prices show with Roblox's Robux sign, and each picture shows the right gun, helmet or trim.
+- With `ShopTest` on, buy a skin and a set, stop, and play again: both are still yours, and the shop won't sell them again.
+- Everything fits and can be tapped on a phone, now with six menu buttons, three to a line.
+
+## Leaderboards and win streaks
+The lobby's side walls show most wins and most kills: this week (from Monday, midnight UTC) and of all time. Your own number is
+under each. The same lists are in the Leaders menu (K), which is how to read them on a phone. The scoreboard shows every player's win streak and wins of all time next to this match's kills and deaths.
+- **What counts**: public matches you took part in, bots included. Private servers don't count, and neither does a match in which
+  someone's cheat score reached `Tuning.FairPlay.kickAt`.
+- **Win streak**: a win adds one, a draw changes nothing, a loss ends it. Leaving while behind is a loss. Losing a match you
+  joined more than a minute in is not, and neither is a server shutting down.
+- `server/Boards.luau` keeps the numbers in the saved data (`stats.boardWins`, `stats.boardKills`, `week`, `streak`) and copies them to
+  ordered data stores: `Board_allWins`, `Board_allKills`, and `Board_weekWins_<week>` and `Board_weekKills_<week>`, new each week.
+  The key is the user id. In Studio their names end in `Studio`, so tests stay off the real boards.
+- To take someone off a board, or to erase a player's data on request, change or delete their `player_<user id>` record while
+  they are offline, and delete their key in those stores. Otherwise the next match writes it again.
+- `lune run tools/roblox/test_boards.luau` tests it on pretend servers.
+
+In Studio, check (needs access to API services):
+- Both walls can be read from the middle of the lobby on a computer, the Leaders menu on a phone, and the names fit.
+- After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
+
+## Analytics
+`server/Analytics.luau` sends counts to Roblox's own Creator Dashboard. No names or ids, and nothing to a third party.
+
+| Question | Where to look |
+|---|---|
+| Where do new players quit? | Funnel `Onboarding`, by device: joined, landed on a map, fired, hit someone, finished a match, started another |
+| How far did those who left get, and after how long? | Event `Left`: seconds played, by device, new or returning, and last step |
+| Do matches get finished? | Funnel `Match`, by device, mode and map (not private servers) |
+| Which guns are used, and do they hit? | Events `WeaponShots`, `WeaponHits`, `WeaponKills`, by device, gun and mode |
+| Do levels and challenges work? | Events `LevelReached` and `ChallengeDone` |
+| Who visits the shop, and what do they look at and buy? | Funnel `Shop` (opened, looked, asked to buy, bought) and event `ShopItem` |
+| Do Bolts come in as fast as they go out? | The Economy page: matches and challenges in, items out |
+
+- Roblox only takes events from a published game's servers, not from Studio. To read them in Studio's Output instead, set
+  `AnalyticsLog` (true) on `ServerScriptService.Shockline.Main`.
+- Roblox allows 120 events a minute and 20 more per player. Gun counts are added up and sent once a match to stay well under.
+- `lune run tools/roblox/test_progress.luau` tests levels, challenges and analytics.
+
+## Controls
+Walking, jumping and looking are Roblox's own. The rest is one list in `client/Input.luau`, built on
+Roblox's Input Action System.
+
+| | Keyboard and mouse | Controller | Phone or tablet |
+|---|---|---|---|
+| Fire | Left mouse | RT | FIRE (slide the same thumb to aim) |
+| Zoom | Right mouse, held | Click right stick | ZOOM |
+| Reload | R | X | RELOAD |
+| Swap guns | Q, 1, 2 or wheel | Y | SWAP |
+| Take a gun | Hold E | Hold X | Hold the prompt |
+| Melee | F | B | MELEE |
+| Throw, change grenade | G, H | LT, LB | THROW, TYPE |
+| Crouch | Hold C or Shift | Click left stick | CROUCH |
+| Friends | P | D-pad down (LB and RB change menu) | Friends button |
+| Settings | M | D-pad down (LB and RB change menu) | Settings button |
+| Shop | B | D-pad down, then LB and RB | Shop button |
+| Level and challenges | J | D-pad down, then LB and RB | Level button |
+| Emote (lobby, and after a match) | T | From the Locker | From the Locker |
+| Leaderboards | K | D-pad down, then LB and RB | Leaders button |
+| Scoreboard | Hold Tab | Hold View | Tap the score |
+
+- The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
+- Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
+  and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
+- The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
+
+## Menus and settings
+- **Menus** (`client/Menus.luau`): buttons at the left edge and one panel. A menu adds itself with `Menus.add` and draws its rows;
+  freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
+- **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
+  view (60 to 105 degrees up and down) and volume. Look speeds multiply the player's own Roblox sensitivity.
+- **Move buttons** (touch): drag a button, tap it to change its size. Places are kept in jump button widths from Roblox's
+  jump button, so they suit another device too. Buttons can't cover Roblox's thumbstick area or the menu buttons, and the
+  thumbstick and jump button themselves stay where Roblox puts them.
+- **Saving**: changes count at once, and go to the server a second after the last one, into `settings` in the saved data. Only
+  what differs from normal is kept. `shared/Settings.luau` has the limits; the server applies them to what it is sent.
+- **Top bar**: everything but the crosshair, scope and screen tints uses `CoreUISafeInsets`, so nothing is under Roblox's
+  buttons or a notch. New screens should too.
+
+In Studio, check:
+- The match bars, score and menu buttons sit clear of the top bar and each other, on a phone too.
+- Turning feels even at look speeds of 0.2 and 3, for mouse, stick and thumb, and the view still stops straight up and down.
+- On a phone: drag FIRE, press Done, and FIRE works in its new place. No button fires while you move it.
+- Volume at 0 is silent, once the sounds are uploaded.
+- Settings survive leaving and rejoining (needs access to API services).
+
+## Modes and voting
+Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
+- **Team Slayer** (`slayer`): Ember vs Tide, 4v4, first team to 50 kills.
+- **Hill Hop** (`hill`): Ember vs Tide, 4v4. Stand in the zone with no enemies inside to score a point a second, first to
+  100. The zone hops every 60 seconds to another pickup spot at least 14 m away. The first is always the one nearest the
+  middle. Spots with floor under less than half the zone are skipped, so new maps need no setup.
+- **Free-for-all** (`ffa`): first to 15 kills.
+- **Voting**: three cards in the lobby, each a different map and mode, never the match just played. Click, tap, press 1 to
+  3 or use the D-pad. A tie is drawn at random. It closes 5 seconds before the match, to load the map. Only maps whose
+  look has been imported are offered (or all of them, if none has).
+- **Telling teams apart**: team trim on the armor, an outline in the team's colour that walls hide, and names over
+  teammates that show through walls. Enemies get no name.
+- Code that needs the map must use `World.onLoad`, because `World.root` is replaced whenever the map changes.
+
+In Studio, check:
+- Outlines hug the bodies, not the unseen hitboxes, and names sit just above helmets.
+- Bots walk onto the hill and hold it on all three maps, Gunmetal's shaft included.
+- After a vote for another map, its look, lighting and jump pads are right, and nobody drops in before it has loaded.
+- The vote cards leave room to walk about on a phone.
+
+## Party modes
+As in the browser game: party rules go on top of any mode, by adding their ids to its own with a `+`, such as
+`slayer+grabbag+orbit`. Rules are in `Tuning.Party` and `Tuning.Wire`; `shared/Party.luau` tells both sides what is on.
+- **Grab Bag** (`grabbag`): two random guns each life with extra ammo, and 1 to 3 Frags. The gun pads stay empty.
+- **Low Orbit** (`orbit`): 0.45 of the gravity. Jumps go higher and grenades fly further; jump pads land you where they
+  always do. The cheat checks use the same numbers.
+- **Live Wire** (`wire`, a mode of its own): carry the core and your team scores a point a second, first to 100. You can't
+  shoot while you have it: fire or melee swings it. It falls where you die and goes back to its pad after 15 seconds.
+- **Funhouse**: Big Head (`bighead`), Big Hands (`bighands`: longer melee reach, harder shove), Bobblehead (`bobble`) and
+  Confetti Kills (`confetti`). With Big Head or
+  Bobblehead a death knocks the helmet off and leaves the head on. Those helmets and the confetti stay until the next match. There are fewer scraps than in the
+  browser, because each one is a Part: 70 a death and 2,100 in all, less on slow devices (`Tuning.Party.confetti`).
+
+**Turning them on without a new build** (`server/Playlist.luau`). By default one of the three cards in a vote is a party
+mode at weekends, Friday 17:00 to Monday 08:00 UTC. To change that in the published game, open the experience's Configs
+page on Creator Hub (or File > Open Configs in Studio), add any of these keys and publish them. Servers use the new
+values from their next vote; a key that is missing or makes no sense falls back to `Tuning.Playlist`.
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `PartyWhen` | string | `weekend`, `always` or `off` |
+| `PartyCards` | number | how many of the three cards are party modes, 0 to 3 |
+| `PartyPlaylist` | string | the modes, with commas between: `slayer+grabbag, wire, hill+orbit+confetti` |
+
+The owner of a private server can pick any mode on the playlist on any day, unless `PartyWhen` is `off`.
+To try one in Studio, set `Mode` on the Main script to its id, or `Party` to `always` to get the cards in the vote.
+
+In Studio, check:
+- Low Orbit: jumps and pads feel right, and nobody is sent back, also with simulated lag.
+- Live Wire: the core in your hand and in others', the GRAB, KILL and ESCORT markers, and bots going for it on all maps.
+- Big heads and hands sit right on the armor and on the robots, in Grab Bag's guns too, and a shot at the edge of a big
+  head hits it.
+- Heads wobble without shaking, popped helmets bounce and come to rest with the avatar's own head left on the body, and confetti lands flat. Watch the frame rate on a
+  phone once the floor is covered.
+
+## How players and bots look
+Players keep their own Roblox avatar and wear Shockline armor over it. Bots are Mk2 robots.
+- `Characters/Armor.luau` takes off hats, hair, face, neck, shoulder and back accessories, hides the head under the
+  helmet, scales the avatar so every neck is at the same height, slims very wide bodies, then stretches each piece of
+  armor to the avatar's limbs. `Characters/ArmorRig.luau` (generated) says what each piece fits.
+- `Characters/Hitbox.luau` gives everyone the same three boxes, whatever they look like. Shots only see these and the
+  map, so any new hitscan code must use `Hitbox.shotParams`.
+- `client/HeldGuns.luau` and `Characters/GunPose.luau` put the gun in everyone else's hands and pose the arms: aiming,
+  reloading, striking. There are no animation assets to upload.
+- The collar and shoulder lights turn red when a shield breaks, and the backpack's three lights show how much is left.
+- `server/Spawns.luau` gives every player's avatar the same collision box (Roblox's Single Collider), so wide avatars fit
+  through the same gaps. It replaces Studio's Avatar Settings, so nothing needs setting there.
+
+## Check a map
+`python3 tools/roblox/check_map.py starlite` (needs [lune](https://github.com/lune-org/lune) and numpy) builds the map
+with the real `MapBuilder` outside Studio. It fails on spots a player can enter but not leave, blocked spawns, pickups
+out of reach, broken jump pads, an import left turned the wrong way, or a look too heavy for phones. Run it before
+importing a map.
+
+## Starlite
+Import `assets/starlite_visual.glb` and set `Map` to `starlite`. In Studio, check:
+- The orange trim and sign are on the west wing (-X), over the Ember spawns. The map looks the same after a half turn.
+- The two middle pads land you on the rocket sign's platform, and the two outer pads on the canopies.
+- It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first
+  values, not yet compared with the browser.
+
+## Halcyon Expo
+Import `assets/halcyon_visual.glb` and set `Map` to `halcyon`. In Studio, check:
+- The orange deck is on the west side (-X), under the Ember spawns, and the lime pod is in the north-east (+X, -Z). The
+  map looks almost the same after a half turn.
+- The frosted dome shows from inside. The exporter turns it to face in (`INWARD`), in case Studio draws one side only.
+- The frosted walls let you see shapes through them, but stop bodies and shots. Look through two at once for flicker.
+- Whites aren't blown out, and an enemy in white armor stands out against the walls. `LIGHTING` in
+  `tools/roblox/export_map.py` has the values; the low exposure is what keeps the sunlit floor from washing out.
+- Both jump pads land you on the catwalks, and bots use them.
+- Frame rate on a phone from the west deck, looking east: dome, glass walls and most of the map at once.
+- It has no ambience yet: its loop has to be uploaded first.
+
+## Gunmetal
+Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
+`gunmetal`. The looks of other maps can stay in Workspace: the builder puts them away. In Studio, check:
+- Ember's orange trim is on the west side (-X), over the Ember spawns. The map looks the same after a half turn.
+- Both shaft pads land you on the middle platform, from any edge of the pad. They are the only way out of the shaft.
+- The four speed lanes push the way their arrows point, for bots too, and bots leave the shaft.
+- Lighting: `LIGHTING` in `tools/roblox/export_map.py` holds first values, not yet compared with the browser.
+
+## Regenerate
+`python3 tools/roblox/export_map.py confetti` and `python3 tools/roblox/export_spaceman.py` rebuild the assets and the
+generated Luau from `art/export/`. `python3 tools/roblox/export_guns.py` does the same for the guns, `python3 tools/roblox/export_armor.py` for the armor.
+`python3 tools/roblox/test_armor.py` fits the armor, hitbox and guns to six very different body shapes, and
+`python3 tools/roblox/test_guns.py` (needs [lune](https://github.com/lune-org/lune)) checks that they survive Studio's
+importer changing their scale and turn and dropping their colours. `python3 tools/roblox/preview_guns.py` (needs lune
+and `pip install bpy pillow`) renders any gun as you hold it, at any moment of a reload, throw or slash.
+
+## Not in this test yet
+The Swarm Pod, Roblox Server Authority (client prediction with rollback), and phone controls.
+
+## Skins, helmets and trims
+- `src/shared/Cosmetics.luau` lists every item and the rules for colours. An id is saved in players' data, so never rename
+  one. Only the Night Slot helmet is free; the rest are for the shop or for levels.
+- Gun skins are colours plus raised shapes (`tools/roblox/export_skins.py`), so nothing is uploaded as a picture. The shapes
+  are in groups, A to E; `client/Patterns.luau` colours each group, and moves the colours along the gun on Legendary skins.
+  See them with `python3 tools/roblox/preview_skins.py lune OUT.jpg carbine_confetti,blade_starlite`.
+- Emotes are poses in code (`client/Emotes.luau`), so they fit every avatar. They play in the lobby and after a match (T, or
+  by picking one in the Locker), and a winner's plays by itself. Walking ends one.
+- Kill effects (`client/KillFx.luau`) play where someone you eliminated falls, for everyone, on top of the usual death. For the content rating
+  they are only paper, bubbles and light: nothing red, and nothing that looks like part of a body.
+- Players choose in the Locker (L, or the menus on a controller; `src/client/Locker.luau`). `src/server/Cosmetics.luau` checks
+  that they own it and saves it. Other players see it at once. Skins and trims never cover the team colour or shield lights.
+- To hand out an item: `Cosmetics.grant(player, id)` on the server. It doesn't save by itself.
+- To try everything in Studio, set `UnlockAll` (true) on `ServerScriptService.Shockline.Main`.
+- To add a helmet shape, add it to `HELMETS` in `tools/roblox/export_armor.py`, run that, and import
+  `shockline_helmets.glb` again. To add a pattern, see `patterns()` in `export_skins.py`.
+- Tests: `lune run tools/roblox/test_cosmetics.luau` and `python3 tools/roblox/test_armor.py`.
