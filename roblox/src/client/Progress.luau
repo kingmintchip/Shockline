@@ -37,7 +37,6 @@ gui.DisplayOrder = 7
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local message = Instance.new("TextLabel")
-message.AnchorPoint = Vector2.new(0.5, 0)
 message.AutomaticSize = Enum.AutomaticSize.X
 message.BackgroundColor3 = Menus.NAVY
 message.BackgroundTransparency = 0.15
@@ -50,13 +49,18 @@ local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
 pad.Parent = message
 -- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
+-- With the final scores up on touch, at the bottom, in the room Scoreboard.luau leaves for it.
 local function place()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	message.Position = UDim2.new(0.5, 0, 0, if touch then 104 else 72)
+	local low = touch and workspace:GetAttribute("Phase") == "Results" and not player:GetAttribute("Practice")
+	message.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
+	message.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if touch then 104 else 72)
 	message.Size = UDim2.fromOffset(0, if touch then 26 else 32)
 	message.TextSize = if touch then 12 else 16
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
+workspace:GetAttributeChangedSignal("Phase"):Connect(place)
+player:GetAttributeChangedSignal("Practice"):Connect(place)
 place()
 
 local queue: { string } = {}

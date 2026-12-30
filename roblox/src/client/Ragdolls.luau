@@ -50,7 +50,7 @@ local LIMBS: { Limb } = {
 }
 -- Anything a living character has that a body on the floor doesn't need.
 local LIVING = {
-	Hitbox = true, HeldGun = true, TeamOutline = true, TeamName = true, HitFlash = true, HumanoidRootPart = true,
+	Hitbox = true, HeldGun = true, TeamOutline = true, TeamName = true, CrownLook = true, HitFlash = true, HumanoidRootPart = true,
 }
 
 type Body = { model: Model, born: number, melt: { floor: number, puddle: BasePart, from: CFrame }? }

@@ -1243,12 +1243,15 @@ Cosmetics.items = {
 	pistol_mint = { name = "Mint", slot = "pistol", paints = MINT },
 	pistol_starter = { name = "First Light", slot = "pistol", paints = {
 		GunCeramic = paint(250, 214, 96), GunDark = paint(58, 44, 96), GunOrange = paint(250, 246, 238) } },
+	pistol_grudge = { name = "Grudge", slot = "pistol", paints = { -- for beating rivals
+		GunCeramic = paint(46, 42, 52), GunDark = paint(92, 86, 100), GunOrange = paint(196, 40, 72) } },
 	helmet_mast = { name = "Mast", slot = "helmet", model = "mast" },
 	helmet_bulwark = { name = "Bulwark", slot = "helmet", model = "bulwark" },
 	helmet_hare = { name = "Hare", slot = "helmet", model = "hare" },
 	helmet_night = { name = "Night Slot", slot = "helmet", free = true, paints = { Shell = { color = { 44, 46, 60 } }, Metal = GOLD } },
 	helmet_dome = { name = "Dome", slot = "helmet", model = "dome" },
 	helmet_porthole = { name = "Porthole", slot = "helmet", model = "porthole" },
+	helmet_regent = { name = "Regent", slot = "helmet", paints = { Shell = paint(92, 58, 128), Metal = GOLD } }, -- for keeping the crown
 	trim_gold = { name = "Gold", slot = "trim", paints = { Shell = GOLD } },
 	trim_mint = { name = "Mint", slot = "trim", paints = { Shell = { color = { 150, 214, 172 } } } },
 	trim_violet = { name = "Violet", slot = "trim", paints = { Shell = { color = { 132, 96, 190 } } } },
@@ -4438,6 +4441,15 @@ T.Teams = {
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
 }
 
+-- The crown and rivals (server Crown.luau and Rivals.luau). `goal` times earns `item`. What they give is only for show.
+T.Crown = { bolts = 10, xp = 50, goal = 10, item = "helmet_regent" }
+T.Rivals = {
+	deaths = 2, -- to the same opponent, before they can become your rival
+	bolts = 10, xp = 50,
+	botBolts = 5, botXp = 25, -- for beating a bot
+	goal = 10, item = "pistol_grudge",
+}
+
 -- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills", "hill" or "wire".
 -- party: only in the vote while party modes are on (T.Playlist).
 T.Modes = {
@@ -5445,6 +5457,7 @@ type Record = {
 	waiting: { () -> () },
 	stage: number,
 	match: string?, -- the id of the match they are in
+	over: boolean, -- they have finished one, and not started another yet
 	guns: { [string]: Use }, -- in this match, by the weapon's name
 	shop: string?, -- the id of this visit to the shop
 	framesAt: number, -- when they last said how smoothly a match ran
@@ -5569,6 +5582,10 @@ local function onLanded(u)
 		r.match = id
 		reach(u, if r.stage >= 5 then 6 else 2)
 		step(u, id, 1, "Started")
+		if r.over then
+			r.over = false
+			custom(u, "AnotherMatch", 1)
+		end
 	end
 end
 
@@ -5578,6 +5595,8 @@ local function onOver(finished: boolean)
 			if finished then
 				step(p, r.match, 2, "Finished")
 				reach(p, 5)
+				r.over = true
+				custom(p, "FinishedMatch", 1)
 			end
 			sendGuns(p, r)
 			r.match = nil
@@ -5610,7 +5629,7 @@ local function join(p: Player)
 	if records[p] then
 		return
 	end
-	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil, framesAt = -math.huge }
+	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, over = false, guns = {}, shop = nil, framesAt = -math.huge }
 	records[p] = r
 	reach(p, 1)
 	task.spawn(function()
@@ -5686,6 +5705,12 @@ function Analytics.start()
 	end)
 	Events.on("challenge", function(p: Player, id: string)
 		custom(p, "ChallengeDone", 1, id)
+	end)
+	Events.on("crown", function(p: Player)
+		custom(p, "CrownKept", 1)
+	end)
+	Events.on("rival", function(p: Player, human: boolean)
+		custom(p, "RivalBeaten", 1, if human then "player" else "bot")
 	end)
 	Events.on("reward", function(p: Player, kind: string, which: any)
 		custom(p, "RewardClaimed", 1, kind, tostring(which))
@@ -7661,6 +7686,123 @@ return Cosmetics
       </Item>
       <Item class="ModuleScript" referent="51">
         <Properties>
+          <string name="Name">Crown</string>
+          <string name="Source"><![CDATA[-- The crown: one fighter wears it, and whoever kills them takes it. It is only for show and changes nothing in a fight.
+--   * With nobody wearing it, the next kill takes it. Falling to your death drops it, and so does leaving.
+--   * It stays on through the lobby into the next match, so there is something to come back and defend.
+--   * Wear it at the final whistle, with at least one kill in that match, for Bolts and XP. Every such match counts towards
+--     an item (T.Crown). Bots can take it too, and get nothing.
+-- Saved as `stats.crowns`. Units.crown is who has it. Clients see the attribute Crown on that body (client Crown.luau).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Cosmetics = require(script.Parent.Cosmetics)
+local Events = require(script.Parent.Events)
+local Profile = require(script.Parent.Profile)
+local Progress = require(script.Parent.Progress)
+local Units = require(script.Parent.Units)
+
+local Crown = {}
+
+local told: { [Player]: boolean } = {} -- reminded in this match that they are wearing it
+
+local function mark(u, on: boolean)
+	if u and u.Character then
+		u.Character:SetAttribute("Crown", if on then true else nil)
+	end
+end
+
+local function give(u)
+	mark(Units.crown, false)
+	Units.crown = u
+	mark(u, true)
+	Units.syncBoard()
+end
+
+local function onKilled(victim, killer)
+	local holder = Units.crown
+	if killer == victim or not Units.state[killer] then
+		killer = nil -- a fall, or whoever did it has left
+	end
+	if holder == nil then
+		if killer then
+			give(killer)
+			Units.hud(killer, "say", "You have the crown! Keep it to the end")
+		end
+	elseif holder == victim then
+		give(killer)
+		if killer then
+			Units.hud(killer, "say", `You stole {victim.DisplayName}'s crown! Keep it to the end`)
+			Units.hud(victim, "say", `{killer.DisplayName} stole your crown. Take it back!`)
+		else
+			Units.hud(victim, "say", "You dropped the crown")
+		end
+	end
+end
+
+local function onLanded(u)
+	if u == Units.crown then
+		mark(u, true)
+		if Units.isPlayer(u) and not told[u] then
+			told[u] = true
+			Units.hud(u, "say", `You still have the crown. Keep it to the end: +{T.Crown.bolts} Bolts`)
+		end
+	end
+end
+
+-- The item for having kept it often enough. Granting twice does no harm.
+local function reward(p: Player)
+	local data = Profile.get(p)
+	if data and data.stats.crowns >= T.Crown.goal then
+		Cosmetics.grant(p, T.Crown.item)
+	end
+end
+
+local function onFinished()
+	table.clear(told)
+	local p = Units.crown
+	if not p or not Units.isPlayer(p) or Units.state[p].kills == 0 then
+		return
+	end
+	Profile.addStat(p, "crowns", 1)
+	Progress.earn(p, T.Crown.xp, T.Crown.bolts)
+	Units.hud(p, "say", `You kept the crown! +{T.Crown.bolts} Bolts{Progress.towards(p, "crowns", T.Crown)}`)
+	reward(p)
+	Events.tell("crown", p)
+end
+
+function Crown.start()
+	Profile.onLoaded(reward)
+	Events.on("killed", onKilled)
+	Events.on("landed", onLanded)
+	Events.on("finished", onFinished)
+	Events.on("skipped", function()
+		table.clear(told)
+	end)
+	-- a new body in the lobby
+	local function watch(p: Player)
+		p.CharacterAdded:Connect(function(char)
+			if p == Units.crown then
+				char:SetAttribute("Crown", true)
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, p in Players:GetPlayers() do
+		watch(p)
+	end
+	Players.PlayerRemoving:Connect(function(p)
+		told[p] = nil
+	end)
+end
+
+return Crown
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="52">
+        <Properties>
           <string name="Name">Events</string>
           <string name="Source"><![CDATA[-- What happens in a match, for modules that only want to know: Progress (levels, challenges), Boards
 -- (leaderboards) and Analytics.
@@ -7676,10 +7818,12 @@ return Cosmetics
 --   level     (player, level)             they reached it
 --   challenge (player, challenge id)      they completed it
 --   bolts     (player, amount, balance, why, item or nil)   earned, or spent if the amount is below zero
+--   crown     (player)                    they wore the crown at the end of a match
+--   rival     (player, human)             they beat their rival; whether that was a player and not a bot
 --   reward    (player, kind, which)       they claimed one: "daily" and which day, "playtime" and minutes, "code" or "group"
 local Events = {}
 
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts" | "reward"
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "left" | "level" | "challenge" | "bolts" | "reward" | "crown" | "rival"
 
 local listeners: { [string]: { (...any) -> () } } = {}
 
@@ -7698,7 +7842,7 @@ return Events
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -7814,7 +7958,7 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
@@ -8134,7 +8278,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
@@ -8315,7 +8459,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -8454,7 +8598,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -8596,7 +8740,7 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="57">
+      <Item class="Script" referent="58">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -8627,9 +8771,11 @@ return Lobby
 --   Rewards   daily and playtime Bolts, and the reward for joining the community
 --   Codes     codes players type in for Bolts or an item
 --   Badges    Roblox badges
---   Events    tells the next three what happens in a match
+--   Events    tells the next five what happens in a match
 --   Progress  levels, and the daily and weekly challenges
 --   Boards    leaderboards and win streaks
+--   Crown     the crown: who wears it, and what for
+--   Rivals    who you have a score to settle with
 --   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
@@ -8672,6 +8818,8 @@ local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Progress = require(script.Parent.Progress)
 local Boards = require(script.Parent.Boards)
+local Crown = require(script.Parent.Crown)
+local Rivals = require(script.Parent.Rivals)
 local Analytics = require(script.Parent.Analytics)
 local Bolts = require(script.Parent.Bolts)
 local Shop = require(script.Parent.Shop)
@@ -8701,6 +8849,8 @@ Cosmetics.start()
 Bolts.start()
 Progress.start()
 Boards.start()
+Crown.start()
+Rivals.start()
 Analytics.start()
 Shop.start()
 Rewards.start()
@@ -8774,7 +8924,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -8959,7 +9109,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes), and which party rules are on top of it
@@ -9049,7 +9199,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -9105,7 +9255,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -9410,7 +9560,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">Playlist</string>
           <string name="Source"><![CDATA[-- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
@@ -9499,7 +9649,7 @@ return Playlist
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -9523,7 +9673,7 @@ local Profile = {}
 -- Only a change of meaning (a rename, new units) needs a new VERSION and a step in UPGRADES.
 local VERSION = 1
 local START = {
-	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0 }, -- the last two: Boards.luau
+	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0, crowns = 0, rivals = 0 }, -- the last four: Boards.luau, Crown.luau and Rivals.luau
 	week = { id = 0, wins = 0, kills = 0 }, -- Boards.luau: the board totals as this week began
 	streak = 0, -- Boards.luau: wins in a row
 	xp = 0,
@@ -9865,7 +10015,7 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">Progress</string>
           <string name="Source"><![CDATA[-- Levels and challenges on the server: XP and Bolts for playing, three challenges a day and three a week, and cosmetics at some levels.
@@ -9880,6 +10030,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Catalogue = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
 local Bolts = require(script.Parent.Bolts)
 local Cosmetics = require(script.Parent.Cosmetics)
@@ -9983,6 +10134,23 @@ local function add(p: Player, xp: number, counts: { [string]: number }, bolts: n
 		Events.tell("level", p, level)
 	end
 	stale[p] = true
+end
+
+-- For what else a match gives (Crown.luau, Rivals.luau).
+function Progress.earn(p: Player, xp: number, bolts: number)
+	add(p, xp, {}, bolts)
+end
+
+-- ", 3 of 10 for the Regent helmet", or what they have just unlocked. Nothing once they have it, or while their data isn't in.
+function Progress.towards(p: Player, stat: string, prize: { goal: number, item: string }): string
+	local data = Profile.get(p)
+	local n = if data then data.stats[stat] else math.huge
+	if n > prize.goal then
+		return ""
+	end
+	local item = Catalogue.items[prize.item]
+	local name = `{item.name} {if item.slot == "pistol" then "Mag Pistol" else item.slot}`
+	return if n == prize.goal then `. Unlocked: {name}!` else `. {n} of {prize.goal} for the {name}`
 end
 
 local function onLoaded(p: Player)
@@ -10100,7 +10268,7 @@ return Progress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -10303,7 +10471,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -10356,7 +10524,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">Rewards</string>
           <string name="Source"><![CDATA[-- Hands out the daily reward, Bolts for playtime, and the reward for joining the community. The numbers are in
@@ -10518,7 +10686,7 @@ return Rewards
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -10650,7 +10818,177 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="70">
+        <Properties>
+          <string name="Name">Rivals</string>
+          <string name="Source"><![CDATA[-- Rivals: after a match, each player's rival is whoever has got the better of them. Kill them more often than they kill you in
+-- one of the next matches and it is settled, for Bolts and XP. Until then they stay your rival, for as long as you both stay.
+--   * It takes 2 deaths to someone, at least as many as you have paid back. Players come before bots.
+--   * It is one-sided: your rival may well have another, or none.
+--   * Beating a bot gives half. Each win counts towards an item (T.Rivals).
+-- Saved as `stats.rivals`, the number settled. Clients see the attribute Rival on the player: that unit's id, for the scoreboard.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Cosmetics = require(script.Parent.Cosmetics)
+local Events = require(script.Parent.Events)
+local Profile = require(script.Parent.Profile)
+local Progress = require(script.Parent.Progress)
+local Units = require(script.Parent.Units)
+
+local Rivals = {}
+
+type Tally = { mine: number, theirs: number } -- kills on each other
+type Record = {
+	all: { [any]: Tally }, -- by opponent, since they met or last settled it
+	rival: any, -- nil for none
+	now: Tally, -- with the rival, in this match
+	told: boolean, -- reminded of the rival in this match
+}
+local records: { [Player]: Record } = {}
+
+local function recordOf(p: Player): Record
+	local r = records[p]
+	if not r then
+		r = { all = {}, rival = nil, now = { mine = 0, theirs = 0 }, told = false }
+		records[p] = r
+	end
+	return r
+end
+
+local function setRival(p: Player, r: Record, u)
+	r.rival = u
+	p:SetAttribute("Rival", if u then u.UserId else nil)
+end
+
+local function boltsFor(u): number
+	return if Units.isPlayer(u) then T.Rivals.bolts else T.Rivals.botBolts
+end
+
+-- One kill between player `p` and `other`.
+local function count(p: Player, other, side: string)
+	local r = recordOf(p)
+	local t: any = r.all[other]
+	if not t then
+		t = { mine = 0, theirs = 0 }
+		r.all[other] = t
+	end
+	t[side] += 1
+	if other == r.rival then
+		(r.now :: any)[side] += 1
+		Units.hud(p, "say", `You {r.now.mine}, {other.DisplayName} {r.now.theirs}`)
+	end
+end
+
+local function onKilled(victim, killer)
+	if not killer or killer == victim or not Units.state[killer] then
+		return
+	end
+	if Units.isPlayer(killer) then
+		count(killer, victim, "mine")
+	end
+	if Units.isPlayer(victim) then
+		count(victim, killer, "theirs")
+	end
+end
+
+local function onLanded(u)
+	local r = if Units.isPlayer(u) then recordOf(u) else nil
+	if r and r.rival and not r.told and Units.state[r.rival] and Units.isFoe(u, r.rival) then
+		r.told = true
+		Units.hud(u, "say", `Your rival: {r.rival.DisplayName}. Win the duel for +{boltsFor(r.rival)} Bolts`)
+	end
+end
+
+local function pick(r: Record): any
+	local best, bestScore = nil, -1
+	for u, t in r.all do
+		if t.theirs >= T.Rivals.deaths and t.theirs >= t.mine then
+			local score = t.theirs + (if Units.isPlayer(u) then 1000 else 0)
+			if score > bestScore or (score == bestScore and u.UserId > best.UserId) then
+				best, bestScore = u, score
+			end
+		end
+	end
+	return best
+end
+
+local function reward(p: Player)
+	local data = Profile.get(p)
+	if data and data.stats.rivals >= T.Rivals.goal then
+		Cosmetics.grant(p, T.Rivals.item)
+	end
+end
+
+local function settle(p: Player, r: Record)
+	local u, now = r.rival, r.now
+	local bolts = boltsFor(u)
+	Profile.addStat(p, "rivals", 1)
+	Progress.earn(p, if Units.isPlayer(u) then T.Rivals.xp else T.Rivals.botXp, bolts)
+	Units.hud(p, "say", `Settled! You beat {u.DisplayName} {now.mine} to {now.theirs}. +{bolts} Bolts{Progress.towards(p, "rivals", T.Rivals)}`)
+	reward(p)
+	Events.tell("rival", p, Units.isPlayer(u))
+	r.all[u] = nil
+	setRival(p, r, nil)
+end
+
+local function finish(p: Player)
+	local r = recordOf(p)
+	for u in table.clone(r.all) do
+		if not Units.state[u] then -- left, or a bot that made room
+			r.all[u] = nil
+		end
+	end
+	if r.rival and not Units.state[r.rival] then
+		setRival(p, r, nil)
+	end
+	local u, now = r.rival, r.now
+	if u and now.mine > now.theirs then
+		settle(p, r)
+	elseif u and now.theirs > 0 then
+		Units.hud(p, "say", if now.theirs == now.mine then `You and {u.DisplayName} are level at {now.mine}. Next match decides it`
+			else `{u.DisplayName} beat you {now.theirs} to {now.mine}. Get them next match`)
+	end
+	if not u then
+		local new = pick(r)
+		if new then
+			local t = r.all[new]
+			setRival(p, r, new)
+			Units.hud(p, "say", `{new.DisplayName} got you {t.theirs} times, you got them {t.mine}. Settle it next match!`)
+		end
+	end
+	r.now, r.told = { mine = 0, theirs = 0 }, false
+end
+
+function Rivals.start()
+	Profile.onLoaded(reward)
+	Events.on("killed", onKilled)
+	Events.on("landed", onLanded)
+	Events.on("finished", function()
+		for u in Units.state do
+			if Units.isPlayer(u) then
+				finish(u)
+			end
+		end
+	end)
+	Events.on("skipped", function()
+		for _, r in records do
+			r.now, r.told = { mine = 0, theirs = 0 }, false
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(p)
+		task.defer(function() -- after Roster has taken them out
+			records[p] = nil
+		end)
+	end)
+end
+
+return Rivals
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -10961,7 +11299,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- Keeps each player's settings with their saved data. The client gets them once, as JSON in the player attribute Settings,
@@ -11009,7 +11347,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[-- Selling: checks every request, takes Bolts or opens Roblox's own purchase prompt, and delivers. What is for sale is in
@@ -11249,7 +11587,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -11459,7 +11797,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -11578,7 +11916,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -11626,6 +11964,8 @@ local state: { [any]: UState } = {}
 Units.state = state
 local byChar: { [Model]: any } = {} -- character model -> unit
 Units.byChar = byChar
+
+Units.crown = nil :: any -- who wears the crown (server Crown.luau)
 
 local teamObjs = {}
 for i, t in T.Teams do
@@ -11738,6 +12078,9 @@ function Units.remove(u)
 		byChar[u.Character] = nil
 	end
 	state[u] = nil
+	if Units.crown == u then
+		Units.crown = nil
+	end
 end
 
 -- Takes a bot's body off the map.
@@ -11939,6 +12282,7 @@ function Units.syncBoard()
 			id = u.UserId, name = u.DisplayName, kills = s.kills, deaths = s.deaths, team = Units.teamIndex(u), bot = not human,
 			wins = if human then u:GetAttribute("Wins") else nil, streak = if human then u:GetAttribute("WinStreak") else nil,
 			hill = if Modes.isTimed() then s.hill else nil,
+			crown = if u == Units.crown then true else nil,
 		}
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
@@ -11963,7 +12307,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -12133,7 +12477,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -12624,7 +12968,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">Wire</string>
           <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
@@ -12833,7 +13177,7 @@ return Wire
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -12920,15 +13264,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="79">
+  <Item class="StarterPlayer" referent="81">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="80">
+    <Item class="StarterCharacterScripts" referent="82">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="81">
+      <Item class="Script" referent="83">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -12938,15 +13282,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="82">
+    <Item class="StarterPlayerScripts" referent="84">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="83">
+      <Item class="Folder" referent="85">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="84">
+        <Item class="ModuleScript" referent="86">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -13094,7 +13438,7 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="85">
+        <Item class="ModuleScript" referent="87">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
@@ -13624,7 +13968,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="86">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Boards</string>
             <string name="Source"><![CDATA[-- The leaderboards on the lobby's side walls: this week on one, all time on the other, each with most wins and most kills, and
@@ -13842,7 +14186,7 @@ return Boards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="89">
           <Properties>
             <string name="Name">CoreLook</string>
             <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
@@ -13917,7 +14261,82 @@ return CoreLook
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="88">
+        <Item class="ModuleScript" referent="90">
+          <Properties>
+            <string name="Name">Crown</string>
+            <string name="Source"><![CDATA[-- Draws the crown over whoever wears it (server Crown.luau): a small gold ring with points, floating over the head. Walls hide it
+-- like the rest of them, and in first person you don't see your own.
+local CollectionService = game:GetService("CollectionService")
+
+local Crown = {}
+
+local GOLD = Color3.fromRGB(255, 205, 60)
+local OVER_HEAD = 1.9 -- studs from the middle of the head, clear of the tallest helmet
+local POINTS = 6
+local RADIUS = 0.62
+
+local function piece(name: string, size: Vector3, at: CFrame, head: BasePart, parent: Instance)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = GOLD
+	p.Material = Enum.Material.Neon
+	p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, false, false, false
+	p.Massless = true
+	p.CFrame = head.CFrame * at
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0, weld.Part1 = head, p
+	weld.Parent = p
+	p.Parent = parent
+end
+
+local function draw(char: Model)
+	local old = char:FindFirstChild("CrownLook")
+	if old then
+		old:Destroy()
+	end
+	local head = char:FindFirstChild("Head") :: BasePart?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not char:GetAttribute("Crown") or not head or not hum or hum.Health <= 0 then
+		return
+	end
+	local look = Instance.new("Model")
+	look.Name = "CrownLook"
+	local side = 2 * RADIUS * math.tan(math.pi / POINTS)
+	for i = 1, POINTS do
+		local out = CFrame.new(0, OVER_HEAD, 0) * CFrame.Angles(0, i * 2 * math.pi / POINTS, 0) * CFrame.new(0, 0, -RADIUS)
+		piece("Band", Vector3.new(side, 0.24, 0.1), out, head, look)
+		piece("Point", Vector3.new(0.2, 0.2, 0.1), out * CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.pi / 4), head, look)
+	end
+	look.Parent = char
+end
+
+local function watch(char: Model)
+	local hum = char:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not hum or not char:WaitForChild("Head", 10) then
+		return
+	end
+	hum.Died:Connect(function()
+		draw(char) -- takes it off
+	end)
+	char:GetAttributeChangedSignal("Crown"):Connect(function()
+		draw(char)
+	end)
+	draw(char)
+end
+
+function Crown.start()
+	CollectionService:GetInstanceAddedSignal("ShocklineUnit"):Connect(watch)
+	for _, char in CollectionService:GetTagged("ShocklineUnit") do
+		task.spawn(watch, char)
+	end
+end
+
+return Crown
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="91">
           <Properties>
             <string name="Name">Device</string>
             <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
@@ -13954,7 +14373,7 @@ return Device
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="89">
+        <Item class="ModuleScript" referent="92">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -14051,7 +14470,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="90">
+        <Item class="ModuleScript" referent="93">
           <Properties>
             <string name="Name">EmoteWheel</string>
             <string name="Source"><![CDATA[-- The emote wheel: pick one of your emotes to play, in the lobby or after a match. T, Y on a controller, or the button at the
@@ -14258,7 +14677,7 @@ return EmoteWheel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="91">
+        <Item class="ModuleScript" referent="94">
           <Properties>
             <string name="Name">Emotes</string>
             <string name="Source"><![CDATA[-- Emotes: short moves to show off with in the lobby and after a win. Posed in code like the gun holds (GunPose.luau), so they
@@ -14477,7 +14896,7 @@ return Emotes
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="95">
           <Properties>
             <string name="Name">Frames</string>
             <string name="Source"><![CDATA[-- Measures how smoothly the game ran on this device, once a match, for the server's statistics (server Analytics.luau).
@@ -14527,7 +14946,7 @@ return Frames
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="93">
+        <Item class="ModuleScript" referent="96">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -14625,7 +15044,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="94">
+        <Item class="ModuleScript" referent="97">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -14992,7 +15411,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -15363,7 +15782,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="96">
+        <Item class="ModuleScript" referent="99">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -15600,7 +16019,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="97">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -15727,7 +16146,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -16115,7 +16534,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="99">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -16367,7 +16786,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -16532,7 +16951,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="104">
           <Properties>
             <string name="Name">KillFx</string>
             <string name="Source"><![CDATA[-- Kill effects: what the killer has chosen to see where someone falls, on top of the usual death (Ragdolls.luau). Everyone
@@ -16728,7 +17147,7 @@ return KillFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="105">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
@@ -16968,7 +17387,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="103">
+        <Item class="LocalScript" referent="106">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -16986,6 +17405,7 @@ return Locker
 --   Frost      the Chill Ray's frost, on you and on others
 --   Effects    blasts
 --   TeamMarks  outlines in team colours, and your teammates' names
+--   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
@@ -17025,6 +17445,7 @@ local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
 local Audio = require(script.Parent.Audio)
 local Boards = require(script.Parent.Boards)
+local Crown = require(script.Parent.Crown)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
@@ -17073,6 +17494,7 @@ Pickups.start()
 Scoreboard.start()
 Round.start()
 TeamMarks.start()
+Crown.start()
 Vote.start()
 Menus.start()
 Social.start()
@@ -17174,6 +17596,8 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		Hud.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
+	elseif kind == "say" then
+		Progress.say(a)
 	elseif kind == "center" then
 		Hud.center(a, b)
 	end
@@ -17240,7 +17664,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="107">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -17670,7 +18094,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
+        <Item class="ModuleScript" referent="108">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -17815,7 +18239,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="109">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -18142,7 +18566,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="110">
           <Properties>
             <string name="Name">Patterns</string>
             <string name="Source"><![CDATA[-- Puts a skin on a gun: its colours, and the raised pattern from ReplicatedStorage.ShocklineSkins (shared/Weapons/Guns.luau).
@@ -18236,7 +18660,7 @@ return Patterns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="111">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -18568,7 +18992,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[-- Pictures of what a player can wear, for the locker and the shop: a gun in its skin, a helmet, or yourself in your armor.
@@ -18769,7 +19193,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="113">
           <Properties>
             <string name="Name">Progress</string>
             <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
@@ -18811,7 +19235,6 @@ gui.DisplayOrder = 7
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local message = Instance.new("TextLabel")
-message.AnchorPoint = Vector2.new(0.5, 0)
 message.AutomaticSize = Enum.AutomaticSize.X
 message.BackgroundColor3 = Menus.NAVY
 message.BackgroundTransparency = 0.15
@@ -18824,13 +19247,18 @@ local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
 pad.Parent = message
 -- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
+-- With the final scores up on touch, at the bottom, in the room Scoreboard.luau leaves for it.
 local function place()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	message.Position = UDim2.new(0.5, 0, 0, if touch then 104 else 72)
+	local low = touch and workspace:GetAttribute("Phase") == "Results" and not player:GetAttribute("Practice")
+	message.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
+	message.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if touch then 104 else 72)
 	message.Size = UDim2.fromOffset(0, if touch then 26 else 32)
 	message.TextSize = if touch then 12 else 16
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
+workspace:GetAttributeChangedSignal("Phase"):Connect(place)
+player:GetAttributeChangedSignal("Practice"):Connect(place)
 place()
 
 local queue: { string } = {}
@@ -19039,7 +19467,7 @@ return Progress
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="111">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -19233,7 +19661,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="115">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -19290,7 +19718,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="113">
+        <Item class="ModuleScript" referent="116">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -19345,7 +19773,7 @@ local LIMBS: { Limb } = {
 }
 -- Anything a living character has that a body on the floor doesn't need.
 local LIVING = {
-	Hitbox = true, HeldGun = true, TeamOutline = true, TeamName = true, HitFlash = true, HumanoidRootPart = true,
+	Hitbox = true, HeldGun = true, TeamOutline = true, TeamName = true, CrownLook = true, HitFlash = true, HumanoidRootPart = true,
 }
 
 type Body = { model: Model, born: number, melt: { floor: number, puddle: BasePart, from: CFrame }? }
@@ -19698,7 +20126,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="114">
+        <Item class="ModuleScript" referent="117">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -19829,7 +20257,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="115">
+        <Item class="ModuleScript" referent="118">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -19896,7 +20324,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="116">
+        <Item class="ModuleScript" referent="119">
           <Properties>
             <string name="Name">Rewards</string>
             <string name="Source"><![CDATA[-- The rewards page of the Level menu (J): the daily reward, Bolts for playtime, codes, and joining our community. The server
@@ -20129,7 +20557,7 @@ return Rewards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="117">
+        <Item class="ModuleScript" referent="120">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -20255,7 +20683,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="118">
+        <Item class="ModuleScript" referent="121">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
@@ -20264,6 +20692,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 
@@ -20274,6 +20703,9 @@ local Scoreboard = {}
 
 local WIDTH, ROW = 600, 28
 local COLUMNS = { 0.42, 0.11, 0.11, 0.12, 0.12, 0.12 } -- how much of the width each gets
+
+-- For the final scores on touch: kept free above for who won and the menu buttons, and below for messages (Progress.luau).
+local TOP, BOTTOM = 54, 36
 
 local held, tapped, pinned = false, false, false
 
@@ -20351,7 +20783,7 @@ local function draw()
 	local function addUnit(s, place: number)
 		n += 1
 		addRow(n, {
-			`{place}.  {s.name}{if s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
+			`{place}.  {if s.crown then "👑 " else ""}{s.name}{if s.id == player:GetAttribute("Rival") then "  (rival)" elseif s.bot then "  (bot)" else ""}`, if s.hill then tostring(s.hill) else "", tostring(s.kills), tostring(s.deaths),
 			if s.streak then tostring(s.streak) else "", if s.wins then tostring(s.wins) else "",
 		}, white, s.id == player.UserId)
 	end
@@ -20377,7 +20809,10 @@ local function draw()
 	local height = n * ROW + 20
 	panel.Size = UDim2.fromOffset(WIDTH, height)
 	local view = camera.ViewportSize
-	scale.Scale = math.min(1, (view.Y - 110) / height, (view.X - 20) / WIDTH) -- fit small phones
+	local final = pinned and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local room = if final then gui.AbsoluteSize.Y - TOP - BOTTOM else view.Y - 110
+	scale.Scale = math.min(1, room / height, (view.X - 20) / WIDTH) -- fit small phones
+	panel.Position = UDim2.new(0.5, 0, 0.5, if final then (TOP - BOTTOM) / 2 else 0)
 end
 
 local function refresh()
@@ -20423,7 +20858,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="119">
+        <Item class="ModuleScript" referent="122">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -20528,7 +20963,7 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="120">
+        <Item class="ModuleScript" referent="123">
           <Properties>
             <string name="Name">SettingsMenu</string>
             <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
@@ -20693,7 +21128,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="121">
+        <Item class="ModuleScript" referent="124">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -21066,7 +21501,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="122">
+        <Item class="ModuleScript" referent="125">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -21247,7 +21682,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="123">
+        <Item class="ModuleScript" referent="126">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -21352,7 +21787,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="124">
+        <Item class="ModuleScript" referent="127">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -21375,7 +21810,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="125">
+        <Item class="ModuleScript" referent="128">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -21391,6 +21826,17 @@ local Smoke = require(Shared.Smoke)
 local player = Players.LocalPlayer
 
 local TeamMarks = {}
+
+-- The name sits just over the head. The crown (Crown.luau) goes there too, so on whoever wears it the name stands on top of that:
+-- it is as big from far away as from close by, so it has to grow upward from the crown.
+local function placeTag(char: Model)
+	local tag = char:FindFirstChild("TeamName") :: BillboardGui?
+	if tag then
+		local crowned = char:GetAttribute("Crown") == true
+		tag.StudsOffsetWorldSpace = Vector3.new(0, if crowned then 2.5 else 2.4, 0)
+		tag.SizeOffset = Vector2.new(0, if crowned then 0.5 else 0)
+	end
+end
 
 local function clear(char: Model)
 	for _, name in { "TeamOutline", "TeamName" } do
@@ -21426,7 +21872,6 @@ local function mark(char: Model)
 	tag.AlwaysOnTop = true
 	tag.LightInfluence = 0
 	tag.Size = UDim2.fromOffset(140, 34)
-	tag.StudsOffsetWorldSpace = Vector3.new(0, 2.4, 0)
 	local who = Players:GetPlayerFromCharacter(char)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
@@ -21439,6 +21884,7 @@ local function mark(char: Model)
 	l.Text = `{if who then who.DisplayName else char.Name}\n▼`
 	l.Parent = tag
 	tag.Parent = char
+	placeTag(char)
 end
 
 local function markAll()
@@ -21464,6 +21910,9 @@ local function watch(char: Model)
 		end
 	end
 	char:GetAttributeChangedSignal("Team"):Connect(refresh)
+	char:GetAttributeChangedSignal("Crown"):Connect(function()
+		placeTag(char)
+	end)
 	refresh()
 end
 
@@ -21492,7 +21941,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="126">
+        <Item class="ModuleScript" referent="129">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -21856,7 +22305,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="127">
+        <Item class="ModuleScript" referent="130">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -21997,7 +22446,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="128">
+        <Item class="ModuleScript" referent="131">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -22103,7 +22552,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="129">
+        <Item class="ModuleScript" referent="132">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -22434,7 +22883,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="130">
+        <Item class="ModuleScript" referent="133">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -22672,7 +23121,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="131">
+        <Item class="ModuleScript" referent="134">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -23168,7 +23617,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="132">
+        <Item class="ModuleScript" referent="135">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -23295,7 +23744,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="133">
+        <Item class="ModuleScript" referent="136">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,
