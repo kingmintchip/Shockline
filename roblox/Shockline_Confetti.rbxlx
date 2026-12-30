@@ -15795,17 +15795,33 @@ local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = 
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
--- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle, smaller. The grenades are
+-- on their button (Touch.luau). Tapping the ammo reloads.
+local ammoButton = Instance.new("TextButton")
+ammoButton.Name = "AmmoTap"
+ammoButton.AnchorPoint = Vector2.new(0.5, 1)
+ammoButton.Position = UDim2.new(0.5, 0, 1, 0)
+ammoButton.Size = UDim2.fromOffset(120, 48)
+ammoButton.BackgroundTransparency = 1
+ammoButton.Text = ""
+ammoButton.Selectable = false
+ammoButton.Parent = gui
+Hud.ammoButton = ammoButton
 local function placeAmmo()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
-	for l, up in { [ammoText] = 0, [weaponText] = 40, [grenadeText] = 64 } do
+	local at = if touch then UDim2.new(0.5, 0, 1, -4) else UDim2.new(1, -24, 1, -20)
+	for l, up in { [ammoText] = 0, [weaponText] = if touch then 26 else 40, [grenadeText] = 64 } do
 		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
 		l.Position = at - UDim2.fromOffset(0, up)
 		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
 	end
-	for _, b in { shieldBar, healthBar } do
-		b.Size = UDim2.fromOffset(if touch then 260 else 320, 12) -- clear of the menu buttons on a small phone
+	ammoText.Size = UDim2.fromOffset(300, if touch then 26 else 40)
+	ammoText.TextSize = if touch then 22 else 34
+	weaponText.Size = UDim2.fromOffset(300, if touch then 16 else 20)
+	weaponText.TextSize = if touch then 12 else 16
+	for b, y in { [shieldBar] = 6, [healthBar] = if touch then 17 else 22 } do
+		b.Size = UDim2.fromOffset(if touch then 200 else 320, if touch then 8 else 12)
+		b.Position = UDim2.new(0.5, 0, 0, y)
 	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
@@ -15953,13 +15969,23 @@ function Hud.center(text: string, seconds: number, color: Color3?)
 	centerUntil = os.clock() + seconds
 end
 
+-- The grenades in words, or on touch the ammo as a button.
+local function showExtras()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	grenadeText.Visible = fighting and not touch
+	ammoButton.Visible = fighting and touch
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(showExtras)
+showExtras()
+
 -- Shows or hides what you only need in a fight. On the practice range nothing hurts you, so the banner stays in place of the
 -- bars.
 function Hud.setFighting(on: boolean, practising: boolean?)
 	fighting = on
-	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, hillText } do
 		g.Visible = on
 	end
+	showExtras()
 	cross.Visible = on and not scoped
 	scope.Visible = on and scoped
 	prompt.Visible = prompt.Visible and on
@@ -16354,7 +16380,9 @@ return Impacts
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
+local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local EmoteWheel = require(script.Parent.EmoteWheel)
+local Hud = require(script.Parent.Hud)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
@@ -16463,6 +16491,7 @@ end
 function Input.start()
 	makeContext().Parent = script.Parent
 	Touch.start(Weapons.setTrigger)
+	Hud.ammoButton.Activated:Connect(Weapons.reload)
 	GuiService.AutoSelectGuiEnabled = false -- View opens our scoreboard instead of picking buttons on screen
 
 	-- The scoreboard's keys and the mouse wheel stay on UserInputService: Roblox may count Tab as its own.
@@ -16483,11 +16512,20 @@ function Input.start()
 	end)
 end
 
--- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
+-- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby, and only show the on-screen
+-- buttons that would do something.
 function Input.step(showPointer: boolean)
 	UserInputService.MouseIconEnabled = showPointer
 	Touch.setLit("Zoom", Weapons.isZoomed())
 	Touch.setLit("Crouch", Movement.isCrouched())
+	local core = Weapons.isCore()
+	local kind, n, other = Weapons.nextThrown()
+	Touch.setUseful("Zoom", Weapons.canZoom())
+	Touch.setUseful("Reload", Weapons.wantsReload())
+	Touch.setUseful("Swap", Weapons.canSwap())
+	Touch.setUseful("Throw", n > 0 and not core)
+	Touch.setUseful("Kind", other ~= nil and not core)
+	Touch.setGrenade(n, T.Projectiles[kind].color, T.Projectiles[other or kind].color)
 end
 
 return Input
@@ -16899,6 +16937,7 @@ Menus.add("locker", {
 	title = "Locker",
 	key = Enum.KeyCode.L,
 	order = 3,
+	quick = true,
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)
@@ -17225,7 +17264,7 @@ Menus.onToggle = function() end -- Round.luau sets this
 Menus.NARROW, Menus.WIDE = 260, 400
 Menus.NAVY, Menus.CYAN, Menus.WHITE, Menus.GREY = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1), Color3.fromRGB(170, 176, 200)
 Menus.BUTTON = Color3.fromRGB(48, 56, 92)
--- What the buttons take up on touch, three to a line, from the top left. Touch.luau keeps the fire buttons out of it.
+-- The top left corner on touch, where Touch.luau lets no fire button go.
 Menus.TOUCH_AREA = Vector2.new(202, 102)
 
 local NAVY, CYAN, WHITE = Menus.NAVY, Menus.CYAN, Menus.WHITE
@@ -17241,6 +17280,8 @@ export type Menu = {
 	shown: (() -> string)?, -- what its button says, if not the title
 	right: boolean?, -- at the right edge in the lobby, so you can see your own character
 	toggled: ((open: boolean) -> ())?, -- it has come on or gone off screen
+	quick: boolean?, -- on touch, its button is always there in the lobby, not only once the menus are open
+	alert: (() -> boolean)?, -- something is waiting in it: a dot on the menu button on touch
 }
 
 local menus: { [string]: Menu } = {}
@@ -17286,6 +17327,41 @@ rows.Name = "Rows"
 rows.BackgroundTransparency = 1
 rows.Position = UDim2.fromOffset(EDGE, 10)
 rows.Parent = panel
+
+-- On touch, one button for all the menus. It opens the last one used, with the buttons for the others beside it, and closes.
+local folded = Instance.new("TextButton")
+folded.Name = "Menu"
+folded.BackgroundTransparency = 0.5
+folded.Font = Enum.Font.GothamBold
+folded.TextSize = 18
+folded.Text = ""
+folded.TextColor3 = WHITE
+folded.BackgroundColor3 = NAVY
+folded.Selectable = false
+folded.Visible = false
+folded.Parent = gui
+Menus.round(folded)
+local lines = {}
+for i = 1, 3 do
+	local l = Instance.new("Frame")
+	l.AnchorPoint = Vector2.new(0.5, 0.5)
+	l.Position = UDim2.new(0.5, 0, 0.5, (i - 2) * 7)
+	l.Size = UDim2.fromOffset(20, 3)
+	l.BackgroundColor3 = WHITE
+	l.BorderSizePixel = 0
+	l.Parent = folded
+	lines[i] = l
+end
+local alertDot = Instance.new("Frame")
+alertDot.Name = "Alert"
+alertDot.AnchorPoint = Vector2.new(0.5, 0.5)
+alertDot.Position = UDim2.new(1, -5, 0, 5)
+alertDot.Size = UDim2.fromOffset(12, 12)
+alertDot.BackgroundColor3 = Color3.fromRGB(255, 176, 96)
+alertDot.BorderSizePixel = 0
+alertDot.Visible = false
+alertDot.Parent = folded
+Menus.round(alertDot)
 
 -- ---------------------------------------------------------------- rows
 local page: Page = { y = 0, width = Menus.NARROW }
@@ -17364,27 +17440,45 @@ local function sorted(): { string }
 end
 
 -- The buttons, and where the panel goes: to the right of them, halfway down the left edge, clear of Roblox's chat. On touch
--- they are in the top corner, clear of the thumbstick.
+-- there is one button in the top corner, clear of the thumbstick, and in the lobby the quick ones after it. The rest follow
+-- once a menu is open. The quick ones come first, so nothing moves.
 local function placeAll(height: number, lobby: boolean)
 	local using = UserInputService.PreferredInput
 	local touch = using == Enum.PreferredInput.Touch
 	local ids = sorted()
+	if touch then
+		local order = table.clone(ids)
+		table.sort(ids, function(a, b)
+			local qa, qb = menus[a].quick == true, menus[b].quick == true
+			return if qa ~= qb then qa else (table.find(order, a) :: number) < (table.find(order, b) :: number)
+		end)
+	end
 	local w = if touch then 58 else 132
 	local h = if touch then 44 else 32 -- big enough for a thumb
 	local columns = if touch then 3 else 1
-	local lines = math.ceil(#ids / columns)
+	local down = math.ceil(#ids / columns)
+	local alert = false
 	for i, id in ids do
 		local m, b = menus[id], openers[id]
-		local x, y = (i - 1) % columns, (i - 1) // columns
+		local n = if touch then i else i - 1 -- the menu button has the first place
+		local x, y = n % columns, n // columns
 		local at = UDim2.fromOffset(EDGE + x * (w + GAP), 8 + y * (h + GAP))
-		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(lines * (h + GAP)) / 2 - 8)
+		b.Position = if touch then at else at + UDim2.new(0, 0, 0.45, -(down * (h + GAP)) / 2 - 8)
 		b.Size = UDim2.fromOffset(w, h)
 		b.TextSize = if touch then 12 else 14
 		b.Text = (if m.shown then m.shown() else m.title) .. (if using == Enum.PreferredInput.KeyboardAndMouse then `  [{m.key.Name}]` else "")
 		b.BackgroundColor3 = if id == current then CYAN else NAVY
 		b.TextColor3 = if id == current then NAVY else WHITE
-		b.Visible = lobby or current ~= nil or touch
+		b.Visible = current ~= nil or (lobby and (not touch or m.quick == true))
+		alert = alert or (m.alert ~= nil and m.alert())
 	end
+	folded.Visible = touch
+	folded.Position, folded.Size = UDim2.fromOffset(EDGE, 8), UDim2.fromOffset(44, h)
+	folded.Text = if current then "X" else ""
+	for _, l in lines do
+		l.Visible = current == nil
+	end
+	alertDot.Visible = alert and current == nil
 	local x = EDGE + columns * (w + GAP) + 2
 	local middle = (camera.ViewportSize.Y - 58) * 0.45
 	local y = if touch then 8 else math.max(8, middle - height / 2)
@@ -17542,6 +17636,9 @@ local function turn(by: number)
 end
 
 function Menus.start()
+	folded.Activated:Connect(function()
+		Menus.toggle()
+	end)
 	local function redraw()
 		Menus.draw()
 	end
@@ -17734,6 +17831,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pickups = require(script.Parent.Pickups)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 local S = T.S
 
@@ -17747,11 +17845,11 @@ local EVERY = 0.15 -- seconds between looks at what is going on
 local GAP = 1.5 -- seconds of rest between two tips
 local PRAISE = 0.9 -- seconds a ticked-off tip stays up
 
--- What each control is called on what you are holding.
+-- What each control is called on what you are holding. On touch the buttons have no words, so the one in the tip glows.
 local KEYS = {
-	fire = { "Left mouse", "RT", "FIRE" },
-	melee = { "F", "B", "MELEE" },
-	throw = { "G", "LT", "THROW" },
+	fire = { "Left mouse", "RT", "The glowing button" },
+	melee = { "F", "B", "the glowing button" },
+	throw = { "G", "LT", "The glowing button" },
 	take = { "E", "X", "the prompt" },
 }
 local function key(name: string): string
@@ -17803,6 +17901,7 @@ type Tip = {
 	done: (Now) -> boolean,
 	most: number, -- seconds on screen, in all, before it gives up
 	urgent: boolean?, -- takes the place of another tip
+	button: string?, -- the on-screen button that glows meanwhile
 	pad: string?, -- points at the nearest pad of this kind
 	shown: number?, -- seconds so far
 	over: boolean?,
@@ -17818,13 +17917,13 @@ local TIPS: { Tip } = {
 		text = function() return `{key("fire")} to shoot. The crosshair turns red on an enemy.` end,
 		when = function() return true end,
 		done = function() return seen.hit > 0 end,
-		most = 15,
+		most = 15, button = "Fire",
 	},
 	{
 		text = function() return `Close enough: {key("melee")} to hit them. From behind it kills in one.` end,
 		when = function(n) return n.fighting and n.foe < 6 * S end,
 		done = function() return Weapons.used.melee > 0 end,
-		most = 10,
+		most = 10, button = "Melee",
 	},
 	{
 		text = function() return "Cyan sparks are their shield. <b>Break it, then aim for the head.</b>" end,
@@ -17848,7 +17947,7 @@ local TIPS: { Tip } = {
 		text = function() return `{key("throw")} to throw a grenade. It clears corners.` end,
 		when = function(n) return n.fighting and n.time > 25 and n.foe < 25 * S end,
 		done = function() return Weapons.used.throw > 0 end,
-		most = 10,
+		most = 10, button = "Throw",
 	},
 }
 
@@ -17881,11 +17980,11 @@ local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
 pad.Parent = card
 
--- Bottom middle; on touch the ammo is there, so the left edge, under the menu buttons.
+-- Bottom middle; on touch the ammo is there, so the left edge, under the menu button.
 local function place()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	card.AnchorPoint = if touch then Vector2.new(0, 0.5) else Vector2.new(0.5, 1)
-	card.Position = if touch then UDim2.fromOffset(12, 150) else UDim2.new(0.5, 0, 1, -64)
+	card.Position = if touch then UDim2.fromOffset(12, 102) else UDim2.new(0.5, 0, 1, -64)
 	card.Size = if touch then UDim2.fromOffset(210, 76) else UDim2.fromOffset(520, 48)
 	card.TextSize = if touch then 14 else 18
 end
@@ -17925,6 +18024,7 @@ local praiseUntil, restUntil = 0, 0
 
 local function hide()
 	current = nil
+	Touch.setGlow(nil)
 	card.Visible = false
 	marker.Enabled = false
 end
@@ -17935,6 +18035,7 @@ local function finish(now: number)
 		edge.Color = GREEN
 		card.Text = `<font color="#78FFA0">✓</font>  {card.Text}`
 		marker.Enabled = false
+		Touch.setGlow(nil)
 		current = nil
 		praiseUntil, restUntil = now + PRAISE, now + PRAISE + GAP
 	end
@@ -18008,6 +18109,7 @@ function Onboarding.step(now: number, char: Model?, practising: boolean)
 		local at = if current.pad then Pickups.nearest(current.pad, eye) else nil
 		card.Text = current.text(n) .. (if at then whichWay(at.Position) else "")
 		card.Visible = true
+		Touch.setGlow(current.button)
 		marker.Enabled = at ~= nil
 		if at then
 			marker.Adornee = at
@@ -18917,6 +19019,7 @@ Menus.add("challenges", {
 	shown = function(): string
 		return if Rewards.isReady() then "Reward!" elseif state then `Level {(Levels.of(state.xp))}` else "Challenges"
 	end,
+	alert = Rewards.isReady,
 	toggled = function(open: boolean)
 		opening = not open
 		if not open then
@@ -20920,6 +21023,7 @@ Menus.add("shop", {
 	title = "Shop",
 	key = Enum.KeyCode.B,
 	order = 3.5, -- after the locker
+	quick = true,
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)
@@ -21394,6 +21498,7 @@ return TeamMarks
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
 -- know them; ours sit in an arc around the jump button, inside the area that clears the notch, unless the player has moved
 -- them (TouchEditor.luau).
+-- Keep them few: they have pictures instead of words, and the ones that would do nothing right now are hidden (Input.luau).
 -- Input.luau decides what each button does. Fire is special: the same thumb keeps turning the view while it is held, so it
 -- must not swallow the touch the way a real button does.
 local Players = game:GetService("Players")
@@ -21409,17 +21514,50 @@ local camera = workspace.CurrentCamera
 
 local Touch = {}
 
--- Middle of each button from the middle of the jump button, and its width, both in jump button widths.
+-- Middle of each button from the middle of the jump button, and its width, both in jump button widths. `name` is what the
+-- button editor calls it.
 local LAYOUT = {
-	Fire = { x = -1.4, y = -0.55, size = 1.2, text = "FIRE" },
-	Zoom = { x = 0, y = -1.2, size = 0.8, text = "ZOOM" },
-	Swap = { x = 0, y = -2.15, size = 0.8, text = "SWAP" },
-	Melee = { x = -1.1, y = -1.75, size = 0.8, text = "MELEE" },
-	Reload = { x = -2.35, y = -1.3, size = 0.8, text = "RELOAD" },
-	Throw = { x = -2.2, y = -2.3, size = 0.8, text = "THROW" },
-	Kind = { x = -3.15, y = -2, size = 0.6, text = "TYPE" }, -- which grenade is next
-	Crouch = { x = -2.55, y = -0.2, size = 0.8, text = "CROUCH" },
+	Fire = { x = -1.35, y = -0.35, size = 1.15, name = "Fire" },
+	Zoom = { x = 0, y = -1, size = 0.66, name = "Zoom" },
+	Swap = { x = 0, y = -1.85, size = 0.66, name = "Swap guns" },
+	Melee = { x = -0.85, y = -1.2, size = 0.66, name = "Melee" },
+	Reload = { x = -2.35, y = -0.8, size = 0.66, name = "Reload" },
+	Throw = { x = -1.8, y = -1.35, size = 0.66, name = "Throw" },
+	Kind = { x = -2.6, y = -1.65, size = 0.6, name = "Next grenade" },
+	Crouch = { x = -2.4, y = -0.05, size = 0.66, name = "Crouch" },
 }
+-- The pictures on them, drawn from plain shapes: { "bar", middle x, y, length, thickness, turn in degrees }, { "disc", x, y,
+-- width } or { "ring", x, y, width }, all in button widths from the top left corner.
+-- An arrow going round, clockwise.
+local ROUND: { any } = { { "bar", 0.555, 0.235, 0.18, 0.065, 45 }, { "bar", 0.555, 0.345, 0.18, 0.065, -45 } }
+for i = 0, 11 do
+	local a = math.rad(-20 + i * 26) -- from the right, clockwise, leaving a gap at the arrowhead
+	table.insert(ROUND, { "bar", 0.5 + 0.21 * math.cos(a), 0.5 + 0.21 * math.sin(a), 0.12, 0.065, math.deg(a) + 90 })
+end
+local GRENADE = { { "disc", 0.47, 0.55, 0.36 }, { "bar", 0.47, 0.34, 0.14, 0.1, 0 }, { "bar", 0.6, 0.36, 0.22, 0.05, 35 } }
+local ICONS: { [string]: { any } } = {
+	Fire = {
+		{ "ring", 0.5, 0.5, 0.34 }, { "disc", 0.5, 0.5, 0.07 },
+		{ "bar", 0.5, 0.28, 0.13, 0.045, 90 }, { "bar", 0.5, 0.72, 0.13, 0.045, 90 },
+		{ "bar", 0.28, 0.5, 0.13, 0.045, 0 }, { "bar", 0.72, 0.5, 0.13, 0.045, 0 },
+	},
+	Zoom = { { "ring", 0.45, 0.45, 0.32 }, { "bar", 0.66, 0.66, 0.24, 0.08, 45 } },
+	Swap = { -- a gun, with an arrow each way under it
+		{ "bar", 0.5, 0.36, 0.5, 0.11, 0 }, { "bar", 0.76, 0.34, 0.14, 0.05, 0 }, { "bar", 0.36, 0.46, 0.2, 0.09, 110 }, { "bar", 0.55, 0.45, 0.14, 0.08, 80 },
+		{ "bar", 0.5, 0.7, 0.4, 0.05, 0 }, { "bar", 0.34, 0.665, 0.12, 0.05, -45 }, { "bar", 0.34, 0.735, 0.12, 0.05, 45 },
+		{ "bar", 0.66, 0.665, 0.12, 0.05, 45 }, { "bar", 0.66, 0.735, 0.12, 0.05, -45 },
+	},
+	Melee = { { "bar", 0.57, 0.43, 0.46, 0.1, -45 }, { "bar", 0.4, 0.6, 0.26, 0.06, 45 }, { "bar", 0.32, 0.68, 0.16, 0.08, -45 } },
+	Reload = ROUND,
+	Throw = GRENADE,
+	Kind = GRENADE, -- the other kind, in its own colour
+	Crouch = { -- someone on one knee
+		{ "disc", 0.52, 0.27, 0.15 }, { "bar", 0.46, 0.45, 0.24, 0.11, 105 },
+		{ "bar", 0.55, 0.56, 0.24, 0.085, 0 }, { "bar", 0.65, 0.67, 0.22, 0.085, 90 },
+		{ "bar", 0.42, 0.64, 0.2, 0.085, 100 }, { "bar", 0.32, 0.75, 0.24, 0.075, 0 },
+	},
+}
+local NAVY, WHITE = Color3.fromRGB(20, 24, 40), Color3.new(1, 1, 1)
 local CYAN = Color3.fromRGB(120, 240, 255)
 
 local gui = Instance.new("ScreenGui")
@@ -21434,26 +21572,64 @@ Touch.buttons = {} :: { [string]: GuiButton } -- the ones that work like normal 
 local shapes: { [string]: GuiObject } = {}
 local fighting = true
 
+-- The picture on a button. The parts of it that need a colour or a thickness are found again by their names.
+local function drawIcon(g: GuiObject, name: string)
+	for _, d in ICONS[name] do
+		local kind, x, y, w = d[1], d[2], d[3], d[4]
+		local f = Instance.new("Frame")
+		f.Name = if kind == "ring" then "Ring" else "Ink"
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(w, if kind == "bar" then d[5] else w)
+		f.Rotation = if kind == "bar" then d[6] else 0
+		f.BackgroundColor3 = WHITE
+		f.BackgroundTransparency = if kind == "ring" then 1 else 0.1
+		f.BorderSizePixel = 0
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(if kind == "bar" then 0.35 else 1, 0)
+		round.Parent = f
+		if kind == "ring" then
+			local line = Instance.new("UIStroke")
+			line.Name = "Line"
+			line.Color = WHITE
+			line.Transparency = 0.1
+			line.Parent = f
+		end
+		f.Parent = g
+	end
+end
+
+-- Colours the picture on a button.
+function Touch.ink(g: GuiObject, color: Color3)
+	for _, f in g:GetChildren() do
+		if f.Name == "Ink" then
+			(f :: Frame).BackgroundColor3 = color
+		elseif f.Name == "Ring" then
+			(f :: any).Line.Color = color
+		end
+	end
+end
+
 -- A round button. The editor makes its own with this, too.
 function Touch.shape(class: string, name: string): any
 	local g: any = Instance.new(class)
 	g.Name = name
 	g.AnchorPoint = Vector2.new(0.5, 0.5)
-	g.BackgroundColor3 = Color3.fromRGB(20, 24, 40)
-	g.BackgroundTransparency = 0.55
+	g.BackgroundColor3 = NAVY
+	g.BackgroundTransparency = 0.5 -- white pictures have to show on white floors, too
 	g.BorderSizePixel = 0
-	g.Font = Enum.Font.GothamBold
-	g.Text = LAYOUT[name].text
-	g.TextColor3 = Color3.new(1, 1, 1)
+	g.Text = ""
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(1, 0)
 	corner.Parent = g
-	local ring = Instance.new("UIStroke")
-	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ring.Color = CYAN
-	ring.Transparency = 0.3
-	ring.Thickness = 2
-	ring.Parent = g
+	local edge = Instance.new("UIStroke")
+	edge.Name = "Edge"
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.Color = CYAN
+	edge.Transparency = 0.65
+	edge.Thickness = 1
+	edge.Parent = g
+	drawIcon(g, name)
 	return g
 end
 
@@ -21466,10 +21642,53 @@ for name in LAYOUT do
 	g.Parent = gui
 	shapes[name] = g
 end
+-- How many grenades you have, in the corner of Throw.
+local count = Instance.new("TextLabel")
+count.Name = "Count"
+count.BackgroundTransparency = 1
+count.AnchorPoint = Vector2.new(0.5, 0.5)
+count.Position = UDim2.fromScale(0.77, 0.72)
+count.Size = UDim2.fromScale(0.4, 0.4)
+count.Font = Enum.Font.GothamBold
+count.TextColor3 = WHITE
+count.TextStrokeTransparency = 0.3
+count.Parent = shapes.Throw
 
 -- Lights a button up while what it does is on (zoom, crouch, firing).
 function Touch.setLit(name: string, on: boolean)
-	shapes[name].BackgroundColor3 = if on then CYAN else Color3.fromRGB(20, 24, 40)
+	shapes[name].BackgroundColor3 = if on then CYAN else NAVY
+end
+
+-- Hides a button while it would do nothing. The others stay where they are, so a thumb can learn them.
+function Touch.setUseful(name: string, on: boolean)
+	shapes[name].Visible = on
+end
+
+-- What Throw would throw: its colour and how many you have. `other` is the colour of the kind you could change to.
+function Touch.setGrenade(n: number, color: Color3, other: Color3)
+	count.Text = tostring(n)
+	Touch.ink(shapes.Throw, color)
+	Touch.ink(shapes.Kind, other)
+end
+
+-- Makes one button glow, for a new player's tips (Onboarding.luau). nil for none.
+local glowing: string? = nil
+function Touch.setGlow(name: string?)
+	if name == glowing then
+		return
+	end
+	for _, change in { { glowing, false }, { name, true } } :: { any } do
+		if change[1] then
+			local edge = (shapes[change[1]] :: any).Edge
+			edge.Thickness, edge.Transparency = if change[2] then 4 else 1, if change[2] then 0 else 0.65
+		end
+	end
+	glowing = name
+end
+
+-- What the editor calls a button.
+function Touch.nameOf(name: string): string
+	return LAYOUT[name].name
 end
 
 -- ---------------------------------------------------------------- layout
@@ -21492,7 +21711,7 @@ local function measure(): (Vector2, Vector2, number)
 end
 
 -- What a player can't cover: Roblox's thumbstick gets every touch in the left 40% of the lower two thirds, and the menu
--- buttons are in the top left corner.
+-- button is in the top left corner, with the others beside it once it is open.
 function Touch.stickArea(area: Vector2): (Vector2, Vector2)
 	return Vector2.new(0, area.Y / 3), Vector2.new(area.X * 0.4, area.Y * 2 / 3)
 end
@@ -21557,7 +21776,13 @@ function Touch.put(name: string, g: any)
 	local at, w = Touch.spot(name)
 	g.Position = UDim2.fromOffset(at.X, at.Y)
 	g.Size = UDim2.fromOffset(w, w)
-	g.TextSize = math.floor(w * (if name == "Kind" then 0.27 else 0.2))
+	for _, f in g:GetChildren() do
+		if f.Name == "Ring" then
+			f.Line.Thickness = math.max(1.5, w * 0.05)
+		elseif f.Name == "Count" then
+			f.TextSize = math.floor(w * 0.32)
+		end
+	end
 end
 
 local function layout()
@@ -21701,9 +21926,9 @@ function TouchEditor.open(done: () -> ())
 		for name, g in copies do
 			Touch.put(name, g)
 			g.BackgroundColor3 = if name == picked then Menus.CYAN else Menus.NAVY
-			g.TextColor3 = if name == picked then Menus.NAVY else Menus.WHITE
+			Touch.ink(g, if name == picked then Menus.NAVY else Menus.WHITE)
 		end
-		hint.Text = if picked then `{copies[picked].Text}: drag it, or change its size` else "Drag a button to move it"
+		hint.Text = if picked then `{Touch.nameOf(picked)}: drag it, or change its size` else "Drag a button to move it"
 	end
 
 	local stop: () -> ()
@@ -22213,7 +22438,8 @@ return ViewModel
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
--- screen they are a short list, between the thumbstick and the jump button.
+-- screen they are a short list, between the thumbstick and the jump button, which folds up to your pick once you have voted.
+-- Tap that to see all three again.
 -- Click or tap one, press 1, 2 or 3, or use left, up and right on a controller's D-pad.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -22231,7 +22457,7 @@ local camera = workspace.CurrentCamera
 local Vote = {}
 
 local CARDS, WIDTH, HEIGHT, GAP = 3, 220, 132, 14
-local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 360 -- on a touch screen
+local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 300 -- on a touch screen
 local NAVY, CYAN, WHITE = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1)
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
@@ -22239,6 +22465,7 @@ local KEYS = {
 }
 
 local mine: number? = nil -- your vote
+local unfolded = false -- on touch: showing all three again after a vote
 local state = nil -- what the server last said, or nil when there is no vote
 
 local gui = Instance.new("ScreenGui")
@@ -22282,7 +22509,22 @@ end
 local heading = label(panel, 0, 28, 22)
 heading.TextStrokeTransparency = 0.5
 
+local function isTouch(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
+-- On touch, the only card worth showing: the one that won, or your vote. nil for all of them.
+local function only(): number?
+	return if not isTouch() then nil elseif state.picked then state.picked elseif unfolded then nil else mine
+end
+
 local function send(i: number)
+	if state and not state.picked and isTouch() and mine then
+		unfolded = not unfolded -- a tap on your pick opens the list, and any tap in the list closes it
+		if mine == i then
+			Vote.draw()
+		end
+	end
 	if state and not state.picked and mine ~= i then
 		mine = i
 		Remotes.Vote:FireServer(i)
@@ -22327,6 +22569,7 @@ end
 
 local function layCards()
 	local w, h = CARDS * WIDTH + (CARDS - 1) * GAP, HEIGHT + 34
+	heading.TextSize = 22
 	panel.Position, panel.Size = UDim2.new(0.5, 0, 1, -24), UDim2.fromOffset(w, h)
 	scale.Scale = math.min(1, (camera.ViewportSize.X - 24) / w, camera.ViewportSize.Y * 0.4 / h) -- fit small windows
 	for i, card in cards do
@@ -22344,11 +22587,13 @@ end
 local function layList()
 	local left, right = Touch.gap()
 	local w = math.min(ROW_WIDTH, right - left - 20)
+	heading.TextSize = 16
 	panel.Position = UDim2.new(0, (left + right) / 2, 1, -8)
-	panel.Size = UDim2.fromOffset(w, 28 + CARDS * (ROW + ROW_GAP))
+	local one = only()
+	panel.Size = UDim2.fromOffset(w, 28 + (if one then 1 else CARDS) * (ROW + ROW_GAP))
 	scale.Scale = 1
 	for i, card in cards do
-		put(card.button, 0, 30 + (i - 1) * (ROW + ROW_GAP), w, ROW)
+		put(card.button, 0, 30 + (if one then 0 else i - 1) * (ROW + ROW_GAP), w, ROW)
 		for k, s in card.stripes do
 			put(s, 10 + (k - 1) * 8, 9, 8, ROW - 18)
 		end
@@ -22364,17 +22609,17 @@ function Vote.draw()
 	if not state then
 		return
 	end
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local touch, one = isTouch(), only()
 	if touch then
 		layList()
 	else
 		layCards()
 	end
 	local picked = state.picked
-	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` else "Vote for the next match"
+	heading.Text = if picked then `Next: {state.choices[picked].mode} on {state.choices[picked].title}` elseif one then "Your vote. Tap to change it" else "Vote for the next match"
 	for i, card in cards do
 		local c = state.choices[i]
-		card.button.Visible = c ~= nil
+		card.button.Visible = c ~= nil and (one == nil or one == i)
 		if not c then
 			continue -- the owner of a private server has picked: one card
 		end
@@ -22402,7 +22647,7 @@ local function onVote()
 	end)
 	new = if json and ok then new else nil
 	if new == nil or state == nil or new.picked then
-		mine = nil -- a new vote
+		mine, unfolded = nil, false -- a new vote
 	end
 	state = new
 	Vote.draw()
@@ -22774,6 +23019,36 @@ end
 -- How much slower the view should turn than normal: 1, or less while zoomed.
 function Weapons.zoomFactor(): number
 	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
+end
+
+-- What is worth a button on a phone just now (Input.luau).
+function Weapons.canZoom(): boolean
+	return weapon().zoom > 1
+end
+
+-- Half empty or worse. Before that, tapping the ammo reloads too.
+function Weapons.wantsReload(): boolean
+	local d = weapon()
+	local a = ammo[d.id]
+	return a.mag <= d.mag / 2 and a.reserve > 0 and os.clock() >= reloadingUntil
+end
+
+function Weapons.canSwap(): boolean
+	return #carry > 1 and not Weapons.isCore()
+end
+
+-- The grenade you would throw next and how many you have, then the kind you could change to, if you have any.
+function Weapons.nextThrown(): (string, number, string?)
+	local up, other = grenade, nil
+	for _, kind in T.Grenades.order do
+		if kind ~= up and grenades[kind] > 0 then
+			other = kind
+		end
+	end
+	if grenades[up] <= 0 and other then
+		return other, grenades[other], nil -- Weapons.throw changes to it by itself
+	end
+	return up, grenades[up], other
 end
 
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.
