@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Remotes = ReplicatedStorage:WaitForChild("Shockline"):WaitForChild("Remotes")
 
+local EmoteWheel = require(script.Parent.EmoteWheel)
 local Touch = require(script.Parent.Touch)
 
 local player = Players.LocalPlayer
@@ -201,7 +202,7 @@ function Vote.start()
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Vote.draw)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		local i = KEYS[input.KeyCode]
-		if i and gui.Enabled and not processed then
+		if i and gui.Enabled and not processed and not EmoteWheel.isOpen() then -- the wheel uses the same keys
 			send(i)
 		end
 	end)
