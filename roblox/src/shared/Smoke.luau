@@ -2,14 +2,16 @@
 -- people from bots, aim help and team outlines, but doesn't stop shots, as in the browser game (smokeAt and sight in src/world.js).
 -- A map with `smoke` in its data gets an unseen part, ShocklineMap.Smoke, as big as the cloud, with two attributes:
 --   State   "clear", "siren" or "smoke"
---   Thick   whether it hides anything yet
+--   Reach   how much of the trench it hides, 0 to 1 from the north end
 -- The server sets them; the clients draw it (client Weather.luau) and make its sounds.
 local T = require(script.Parent.Tuning)
 local S = T.S
 
 local Smoke = {}
 
-local RISE, FADE = 1.5, 2.5 -- seconds it takes to thicken, and to clear
+Smoke.ROLL = 2.2 -- seconds the cloud takes to roll down the trench from the engine, at its north end
+local LAG = 0.9 -- seconds from its first puffs somewhere until you can't see through them
+local FADE = 2.5 -- seconds it takes to clear
 local NEAR = 2.5 * S -- inside the cloud you can still see this far
 
 function Smoke.build(map, root: Instance)
@@ -29,19 +31,22 @@ function Smoke.build(map, root: Instance)
 	p.Size = hi - lo
 	p.Position = (lo + hi) / 2
 	p:SetAttribute("State", "clear")
-	p:SetAttribute("Thick", false)
+	p:SetAttribute("Reach", 0)
 	p.Parent = root
 end
 
--- What the engine is doing `t` seconds into a match, and whether the smoke hides anything.
-function Smoke.at(data, t: number): (string, boolean)
+-- What the engine is doing `t` seconds into a match, and how much of the trench its smoke hides.
+function Smoke.at(data, t: number): (string, number)
 	local into = t % data.every - (data.every - data.lasts) -- seconds since it fired
 	if into < -data.warn then
-		return "clear", false
+		return "clear", 0
 	elseif into < 0 then
-		return "siren", false
+		return "siren", 0
 	end
-	return "smoke", math.min(into / RISE, (data.lasts - into) / FADE) >= 0.5
+	if data.lasts - into < FADE / 2 then
+		return "smoke", 0
+	end
+	return "smoke", math.floor(math.clamp((into - LAG) / Smoke.ROLL, 0, 1) * 10) / 10 -- in steps, to send it less often
 end
 
 local function cloud(): BasePart?
@@ -55,26 +60,27 @@ function Smoke.step(map, t: number?)
 	if not p then
 		return
 	end
-	local state, thick = "clear", false
+	local state, reach = "clear", 0
 	if t then
-		state, thick = Smoke.at(map.smoke, t)
+		state, reach = Smoke.at(map.smoke, t)
 	end
 	if p:GetAttribute("State") ~= state then
 		p:SetAttribute("State", state)
 	end
-	if p:GetAttribute("Thick") ~= thick then
-		p:SetAttribute("Thick", thick)
+	if p:GetAttribute("Reach") ~= reach then
+		p:SetAttribute("Reach", reach)
 	end
 end
 
 -- Whether smoke hides `b` from eyes at `a`.
 function Smoke.hides(a: Vector3, b: Vector3): boolean
 	local p = cloud()
-	if not p or not p:GetAttribute("Thick") then
+	local reach = p and p:GetAttribute("Reach") or 0
+	if not p or reach <= 0 then
 		return false
 	end
-	local half = p.Size / 2
-	local from, way = a - p.Position, b - a
+	local half = p.Size / 2 * Vector3.new(1, 1, reach)
+	local from, way = a - (p.Position - Vector3.new(0, 0, p.Size.Z / 2 * (1 - reach))), b - a
 	-- the stretch of the line, 0 to 1, that is in the cloud
 	local enter, leave = 0, 1
 	for _, axis in { "X", "Y", "Z" } do

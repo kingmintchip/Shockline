@@ -16,12 +16,12 @@ Smoke.build(map, root)
 local cloud = root:FindFirstChild("Smoke")
 local function is(got, want, what) assert(got == want, `{what}: got {got}, not {want}`) end
 
--- the cycle: siren at 77 s, smoke from 80 to 90, thick enough to hide from 0.75 s in until 1.25 s before it clears
-for _, c in { { 0, "clear", false }, { 76.9, "clear", false }, { 77.1, "siren", false }, { 80.1, "smoke", false }, { 80.8, "smoke", true },
-	{ 88.7, "smoke", true }, { 88.8, "smoke", false }, { 90.1, "clear", false }, { 167.5, "siren", false }, { 175, "smoke", true } } do
+-- the cycle: siren at 77 s, smoke from 80 to 90. What it hides grows from the north end from 0.9 s in, and ends 1.25 s before it clears
+for _, c in { { 0, "clear", 0 }, { 76.9, "clear", 0 }, { 77.1, "siren", 0 }, { 80.8, "smoke", 0 }, { 82.05, "smoke", 0.5 }, { 83.2, "smoke", 1 },
+	{ 88.7, "smoke", 1 }, { 88.8, "smoke", 0 }, { 90.1, "clear", 0 }, { 167.5, "siren", 0 }, { 175, "smoke", 1 } } do
 	Smoke.step(map, c[1])
 	is(cloud:GetAttribute("State"), c[2], `state at {c[1]} s`)
-	is(cloud:GetAttribute("Thick"), c[3], `thick at {c[1]} s`)
+	is(cloud:GetAttribute("Reach"), c[3], `reach at {c[1]} s`)
 end
 
 local function hides(ax, ay, az, bx, by, bz) return Smoke.hides(Vector3.new(ax, ay, az) * S, Vector3.new(bx, by, bz) * S) end
@@ -32,6 +32,11 @@ local cases = {
 	{ "close, over its edge", false, -3.5, 1, 0, -2.5, 1, 0 }, { "stops short of it", false, -20, 1, 0, -4, 1, 0 },
 }
 for _, c in cases do is(hides(table.unpack(c, 3, 8)), c[2], c[1]) end
+Smoke.step(map, 82.05) -- halfway down the trench
+is(hides(-6, 1, -5, 6, 1, -5), true, "across the north half, halfway")
+is(hides(-6, 1, 5, 6, 1, 5), false, "across the south half, halfway")
+is(hides(0, 0, 12, 0, 0, 5), false, "both in the south half, halfway")
+is(hides(0, 0, 12, 0, 0, -5), true, "into the north half, halfway")
 Smoke.step(map, nil)
 is(cloud:GetAttribute("State"), "clear", "state between matches")
 for _, c in cases do is(hides(table.unpack(c, 3, 8)), false, c[1] .. ", once clear") end

@@ -2,7 +2,9 @@
 -- siren and the roar that go with it. Looks and sounds only.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Smoke = require(Shared.Smoke)
 local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Quality = require(script.Parent.Quality)
@@ -15,7 +17,6 @@ local SNOW_BOX = Vector3.new(26, 12, 26) * S
 local PUFFS = 80 -- a second
 local PUFF_LIFE = NumberRange.new(2.2, 2.8)
 local LEAST = 0.6 -- slow devices get no less smoke than this: thin smoke would be an advantage
-local ROLL = 2.2 -- seconds the smoke takes to roll down the trench from the engine, at its north end
 local STOP = 7.5 -- seconds after the engine fires, so that the last puffs fade as it clears
 
 local function emitterPart(name: string): (Part, ParticleEmitter)
@@ -71,7 +72,7 @@ local fired = 0 -- when the engine did, by os.clock
 local function setState(new: string, now: number, joined: boolean)
 	state = new
 	if new == "smoke" then
-		fired = if joined then now - ROLL else now -- it was already there when you came
+		fired = if joined then now - Smoke.ROLL else now -- it was already there when you came
 	end
 	if joined then
 		return
@@ -109,12 +110,12 @@ function Weather.step(now: number)
 		smoke.Rate = 0
 		return
 	end
-	local reach = math.clamp(age / ROLL, 0.1, 1)
+	local reach = math.clamp(age / Smoke.ROLL, 0.1, 1)
 	local full = at.Size - Vector3.one * S -- the puffs are wider than where they start
 	smokePart.Size = Vector3.new(full.X, full.Y, full.Z * reach)
 	smokePart.Position = at.Position - Vector3.new(0, 0, full.Z * (1 - reach) / 2)
-	-- twice as many at first, so it looks thick as soon as it hides you from bots
-	smoke.Rate = PUFFS * math.max(LEAST, Quality.level()) * (if age < ROLL then 2 else 1)
+	-- twice as many at first, so it is thick by the time it hides you from bots
+	smoke.Rate = PUFFS * math.max(LEAST, Quality.level()) * (if age < Smoke.ROLL then 2 else 1)
 end
 
 return Weather
