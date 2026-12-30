@@ -43,9 +43,10 @@ function Career.start()
 	Match.onFinish = Career.finished
 	Match.onSkip = Career.skipped
 	-- Leaving mid-match keeps the kills and deaths so far. After the final whistle they are already counted.
-	Profile.onClose = function(p: Player)
+	Profile.onClose = function(p: Player, shutdown: boolean?)
 		if not Match.over then
 			addScore(p)
+			Events.tell("left", p, shutdown)
 		end
 	end
 end

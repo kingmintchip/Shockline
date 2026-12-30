@@ -21,8 +21,9 @@
 --   Cosmetics  the skins, helmets and trims they own and wear
 --   Bolts     the currency they earn by playing
 --   Shop      selling items for Robux and Bolts, and delivering them
---   Events    tells the next two what happens in a match
+--   Events    tells the next three what happens in a match
 --   Progress  levels, and the daily and weekly challenges
+--   Boards    leaderboards and win streaks
 --   Analytics  statistics for Roblox's Creator Hub
 --   Combat    shields, health, damage, deaths
 --   Weapons   ammo, fire rate, melee, throwing grenades, checking hits
@@ -63,6 +64,7 @@ local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Progress = require(script.Parent.Progress)
+local Boards = require(script.Parent.Boards)
 local Analytics = require(script.Parent.Analytics)
 local Bolts = require(script.Parent.Bolts)
 local Shop = require(script.Parent.Shop)
@@ -87,6 +89,7 @@ Career.start()
 Cosmetics.start()
 Bolts.start()
 Progress.start()
+Boards.start()
 Analytics.start()
 Shop.start()
 Settings.start()

@@ -19,7 +19,9 @@ local Profile = {}
 -- Only a change of meaning (a rename, new units) needs a new VERSION and a step in UPGRADES.
 local VERSION = 1
 local START = {
-	stats = { matches = 0, wins = 0, kills = 0, deaths = 0 },
+	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0 }, -- the last two: Boards.luau
+	week = { id = 0, wins = 0, kills = 0 }, -- Boards.luau: the board totals as this week began
+	streak = 0, -- Boards.luau: wins in a row
 	xp = 0,
 	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
 	currency = 0, -- Bolts.luau: what they have now
@@ -57,7 +59,7 @@ local store: any = nil
 local blankOnly = false
 
 -- Called once as a player leaves (or the server shuts down), just before their last save.
-Profile.onClose = function(_: Player) end
+Profile.onClose = function(_: Player, _shutdown: boolean?) end
 
 -- Calls `fn` each time a player's data has arrived: once after joining, and again if it had to be loaded afresh. Call this
 -- before players join.
@@ -279,12 +281,12 @@ function Profile.open(p: Player)
 end
 
 -- Saves a player for the last time and lets go of their data. Safe to call twice.
-function Profile.close(p: Player)
+function Profile.close(p: Player, shutdown: boolean?)
 	local s = sessions[p]
 	if not s or s.closing then
 		return
 	end
-	Profile.onClose(p)
+	Profile.onClose(p, shutdown)
 	s.closing = true
 	if blankOnly then
 		sessions[p] = nil
@@ -322,6 +324,11 @@ function Profile.save(p: Player): boolean
 	return s ~= nil and not blankOnly and not s.closing and s.data ~= nil and saveOpen(s)
 end
 
+-- False if there is no data store, so that everyone's data is a blank stand-in.
+function Profile.isSaving(): boolean
+	return not blankOnly
+end
+
 function Profile.start()
 	-- Studio gets its own store, so tests never touch real players' data.
 	local studio = RunService:IsStudio()
@@ -337,7 +344,7 @@ function Profile.start()
 	end
 	game:BindToClose(function()
 		for p in table.clone(sessions) do
-			Profile.close(p)
+			Profile.close(p, true)
 		end
 		local giveUp = os.clock() + SHUTDOWN_WAIT
 		while next(open) ~= nil and os.clock() < giveUp do

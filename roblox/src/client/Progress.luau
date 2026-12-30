@@ -56,10 +56,10 @@ end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
 place()
 
--- Shows a line for a few seconds, after any others that are waiting.
 local queue: { string } = {}
 local talking = false
 
+-- Shows a line for a few seconds, after those that are already waiting.
 function Progress.say(text: string)
 	table.insert(queue, text)
 	if talking then
