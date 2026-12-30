@@ -11,6 +11,7 @@ local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
+local Smoke = require(script.Parent.Smoke)
 local S = T.S
 
 local MapBuilder = {}
@@ -298,6 +299,9 @@ function MapBuilder.build(map): Folder
 	local root = Instance.new("Folder")
 	root.Name = "ShocklineMap"
 	root:SetAttribute("MapName", map.name)
+	if map.snow then
+		root:SetAttribute("Snow", Vector3.new(map.size[1], 0, map.size[2]) * S) -- where it falls (client Weather.luau)
+	end
 	local col = Instance.new("Folder")
 	col.Name = "Collision"
 	col.Parent = root
@@ -339,6 +343,7 @@ function MapBuilder.build(map): Folder
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 	Lanes.build(map, root)
+	Smoke.build(map, root)
 	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)

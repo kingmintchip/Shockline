@@ -16,7 +16,7 @@ import { extname, join, resolve } from 'node:path';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const RATE = 44100;
-const MAPS = ['confetti', 'gunmetal', 'starlite', 'halcyon']; // the maps on Roblox so far
+const MAPS = ['confetti', 'gunmetal', 'starlite', 'halcyon', 'kosmograd']; // the maps on Roblox so far
 
 // Sound: how loud the game plays it for you (src/game.js).
 export const OWN = {
@@ -25,7 +25,7 @@ export const OWN = {
   whoosh: 0.7, lunge: 0.8, melee: 1, meleeKill: 1, bladeWind: 0.9, bladeCharge: 0.8, bladeStrike: 0.9, bladeKill: 1,
   explosion: 1.2, bounce: 0.7, orbBounce: 1, ricochet: 1, discHit: 1,
   hit: 0.7, head: 0.7, shieldPop: 1, shieldCharge: 0.8, beep: 1, kill: 0.8, death: 0.8, gib: 1, melt: 1,
-  pickup: 1, land: 0.6, lanesOn: 1, lanesOff: 1,
+  pickup: 1, land: 0.6, lanesOn: 1, lanesOff: 1, siren: 1, engineTest: 1,
   partyHorn: 1, boing: 1, // party modes
 };
 

@@ -38,6 +38,14 @@ local LAYOUT = {
 		{ -10, -15, { "chill", "arc" } }, { 10, 15, { "chill", "arc" } },
 		{ -18.5, 0, "grenade" }, { 18.5, 0, "grenade" }, -- in front of each base
 	},
+	kosmograd = {
+		{ 0, 4.5, { "scatter", "blade" } }, -- bottom of the test trench: low, exposed, and smoked out every 90 s
+		{ 0, 0, { "rail", "swarm" } }, -- saucer roof, only reached by the rim's jump pads
+		{ 0, -17, { "orb", "rocket" } }, -- gantry over the engine, only reached by jump pad
+		{ -14, -17, { "chill", "arc" } }, { 14, -17, { "chill", "arc" } }, -- dish yard
+		{ -14, 17, { "saucer", "marksman" } }, { 14, 17, { "saucer", "marksman" } }, -- statue court
+		{ -26, 0, "grenade" }, { 26, 0, "grenade" }, -- lab decks
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

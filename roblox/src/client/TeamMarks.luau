@@ -1,10 +1,12 @@
 -- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
--- you can see through walls. Enemies get no name, and walls hide their outline. Free-for-all has neither.
+-- you can see through walls. Enemies get no name, and walls and smoke hide their outline. Free-for-all has neither.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Smoke = require(Shared.Smoke)
 
 local player = Players.LocalPlayer
 
@@ -83,6 +85,20 @@ local function watch(char: Model)
 	end
 	char:GetAttributeChangedSignal("Team"):Connect(refresh)
 	refresh()
+end
+
+-- Every frame: an outline would show through smoke, so an enemy in it loses theirs.
+function TeamMarks.step()
+	local mine = player.Character
+	local eye = workspace.CurrentCamera.CFrame.Position
+	for _, char in CollectionService:GetTagged("ShocklineUnit") do
+		local line = char:FindFirstChild("TeamOutline") :: Highlight?
+		local chest = line and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if line and chest then
+			local foe = not mine or char:GetAttribute("Team") ~= mine:GetAttribute("Team")
+			line.Enabled = not (foe and Smoke.hides(eye, chest.Position))
+		end
+	end
 end
 
 function TeamMarks.start()

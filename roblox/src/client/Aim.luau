@@ -2,7 +2,7 @@
 --   * Slowdown: the view turns slower while the crosshair is on an enemy, and while zoomed.
 --   * Bend: a shot that would miss an enemy by about 2 degrees or less goes to them instead.
 -- Both come from the browser game's controller aiming (aimOverEnemy and magnetize in src/game.js). Neither moves your aim
--- by itself or sees through walls.
+-- by itself or sees through walls or smoke.
 -- Roblox's own camera does the turning, so each player's sensitivity and invert settings there keep working. This only scales
 -- how far it turned since the last frame. The look speeds in our own settings go in here too.
 local Players = game:GetService("Players")
@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Smoke = require(Shared.Smoke)
 local Settings = require(script.Parent.Settings)
 local Weapons = require(script.Parent.Weapons)
 local S = T.S
@@ -40,7 +41,7 @@ local function clearTo(from: Vector3, to: Vector3): boolean
 		return true
 	end
 	solid.FilterDescendantsInstances = { collision }
-	return workspace:Raycast(from, to - from, solid) == nil
+	return workspace:Raycast(from, to - from, solid) == nil and not Smoke.hides(from, to)
 end
 
 local function isFoe(char: Model): boolean
@@ -105,7 +106,7 @@ function Aim.onTarget(): boolean
 	local hit = workspace:Raycast(cf.Position, cf.LookVector * Weapons.range(), Hitbox.shotParams(player.Character))
 	local folder = hit and hit.Instance.Parent
 	local char = folder and folder.Name == "Hitbox" and folder.Parent
-	return if char and char:IsA("Model") then isFoe(char) else false
+	return if hit and char and char:IsA("Model") then isFoe(char) and not Smoke.hides(cf.Position, hit.Position) else false
 end
 
 local lastLook: Vector3? = nil
