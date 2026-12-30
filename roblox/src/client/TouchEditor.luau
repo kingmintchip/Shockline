@@ -65,9 +65,9 @@ function TouchEditor.open(done: () -> ())
 		for name, g in copies do
 			Touch.put(name, g)
 			g.BackgroundColor3 = if name == picked then Menus.CYAN else Menus.NAVY
-			g.TextColor3 = if name == picked then Menus.NAVY else Menus.WHITE
+			Touch.ink(g, if name == picked then Menus.NAVY else Menus.WHITE)
 		end
-		hint.Text = if picked then `{copies[picked].Text}: drag it, or change its size` else "Drag a button to move it"
+		hint.Text = if picked then `{Touch.nameOf(picked)}: drag it, or change its size` else "Drag a button to move it"
 	end
 
 	local stop: () -> ()
