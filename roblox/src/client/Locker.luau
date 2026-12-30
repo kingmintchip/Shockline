@@ -1,129 +1,85 @@
--- The locker: choose your Carbine and Pistol skins, helmet and trim, and see them on the gun or on yourself. A choice is worn
--- at once, by you and for everyone (server Cosmetics.luau). Slots you own nothing for aren't shown. Menus.luau does the
--- panel itself, and shared/Cosmetics.luau lists the items.
+-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
+-- an emote or an effect plays when you pick it. A choice is worn at once, by you and for everyone (server Cosmetics.luau).
+-- Slots you own nothing for aren't shown. Menus.luau does the panel itself, Preview.luau the picture, and
+-- shared/Cosmetics.luau lists the items.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
-local Guns = require(Shared.Weapons.Guns)
 local GunRig = require(Shared.Weapons.GunRig)
 local ArmorRig = require(Shared.Characters.ArmorRig)
 local Remotes = Shared:WaitForChild("Remotes")
+local Emotes = require(script.Parent.Emotes)
+local KillFx = require(script.Parent.KillFx)
 local Menus = require(script.Parent.Menus)
+local Preview = require(script.Parent.Preview)
 
 local player = Players.LocalPlayer
 
 local Locker = {}
 
 local WIDTH, HEIGHT = 440, 214 -- of the panel, and of the preview, which leaves room for five choices beside it
-local FOV = 30
-local MANNEQUIN = Color3.fromRGB(74, 80, 104)
+
+local ON_BODY = { helmet = true, trim = true, emote = true, kill = true } -- the rest are guns
+local TABS = 4 -- to a line
+local ROW, GAP = 38, 6
+-- On a phone there is width to spare but no height, so the tabs share one line, which scrolls if they don't fit, and everything
+-- is tall enough for a thumb.
+local THUMB = 44
+local TAB, WIDEST = 86, 640
 
 local slot = "carbine" -- the one on screen
 
--- ---------------------------------------------------------------- the preview
-local preview = Instance.new("ViewportFrame")
-preview.Name = "Preview"
-preview.Size = UDim2.fromOffset((WIDTH - 6) / 2, HEIGHT)
-preview.BackgroundColor3 = Menus.BUTTON
-preview.BackgroundTransparency = 0.5
-preview.Ambient = Color3.fromRGB(170, 170, 180)
-preview.LightDirection = Vector3.new(-1, -1.5, 0.6)
-Menus.round(preview)
-local camera = Instance.new("Camera")
-camera.FieldOfView = FOV
-camera.Parent = preview
-preview.CurrentCamera = camera
-
--- Looks at `middle` from a direction, just far enough away to fit something `size` wide or high.
-local function frame(middle: Vector3, from: Vector3, size: number)
-	local away = size / 2 / math.tan(math.rad(FOV / 2)) * 1.15
-	camera.CFrame = CFrame.lookAt(middle + from.Unit * away, middle)
-end
-
-local function showGun(id: string): Instance?
-	local models = ReplicatedStorage:FindFirstChild("ShocklineModels")
-	local src = models and models:FindFirstChild(id)
-	if not src then
-		return nil
-	end
-	local gun = Guns.withoutHands(src :: Model)
-	Guns.wear(gun, Cosmetics.paints(Cosmetics.worn(player, id)))
-	local at, size = gun:GetBoundingBox()
-	frame(at.Position, Vector3.new(1, 0.35, -0.35), size.Z) -- from its right side, with the barrel pointing right
-	return gun
-end
-
--- Your armor on a plain figure, from your own character: it already wears what you chose.
-local function showArmor(close: boolean): Instance?
-	local char = player.Character
-	local armor, hum = char and char:FindFirstChild("Armor"), char and char:FindFirstChildOfClass("Humanoid")
-	local head, chest = char and char:FindFirstChild("Head"), char and char:FindFirstChild("UpperTorso")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not armor or not hum or not head or not chest or not root or hum.Health <= 0 then
-		return nil
-	end
-	local figure = Instance.new("Model")
-	local function add(d: Instance, body: boolean)
-		if d:IsA("BasePart") and d.Transparency < 1 then
-			local p = d:Clone()
-			p:ClearAllChildren()
-			p.LocalTransparencyModifier = 0 -- your own body is hidden in first person
-			if body then
-				p.Color, p.Material = MANNEQUIN, Enum.Material.SmoothPlastic
-				if p:IsA("MeshPart") then
-					p.TextureID = ""
-				end
-			end
-			p.Parent = figure
-		end
-	end
-	for _, d in char:GetChildren() do
-		add(d, true)
-	end
-	for _, d in armor:GetChildren() do
-		add(d, false)
-	end
-	local facing = (root :: BasePart).CFrame
-	local front = facing:VectorToWorldSpace(Vector3.new(0.5, 0.15, -1))
-	if close then
-		frame((head :: BasePart).Position + Vector3.new(0, 0.2, 0), front, 2.6)
-	else
-		frame(facing.Position, front, 6.6)
-	end
-	return figure
-end
-
-local shown: Instance? = nil
+local preview = Preview.new((WIDTH - 6) / 2, HEIGHT)
 local function drawPreview()
-	local new = if slot == "helmet" or slot == "trim" then showArmor(slot == "helmet") else showGun(slot)
-	if shown then
-		shown:Destroy()
-	end
-	shown = new
-	if new then
-		new.Parent = preview
-	end
+	local worn = Cosmetics.worn(player, slot)
+	preview:show(if ON_BODY[slot] then (if slot == "emote" or slot == "kill" then worn and Preview.items({ worn }) else nil) or Preview.figure(slot == "helmet") else Preview.gun(slot, worn))
 end
 
 -- ---------------------------------------------------------------- the choices
--- The colour that says most about an item.
-local function swatch(id: string?): Color3
+-- The colour that says most about an item, if one does.
+local function swatch(id: string?): Color3?
+	local effect = id and KillFx.effects[id]
+	if effect then
+		return effect.make(0).color
+	elseif slot == "emote" or slot == "kill" then
+		return nil
+	end
 	local paints: any = Cosmetics.paints(id) or {}
-	local c = if slot == "helmet" or slot == "trim" then paints.Shell or ArmorRig.paints.Shell else paints.GunCeramic or GunRig.paints.GunCeramic
+	local c = if ON_BODY[slot] then paints.Shell or ArmorRig.paints.Shell else paints.GunCeramic or GunRig.paints.GunCeramic
 	return Color3.fromRGB(c.color[1], c.color[2], c.color[3])
 end
 
-local function choice(id: string?, name: string)
+-- Shows an emote or an effect for real. Only in the lobby: in a match your body is out of sight.
+local function perform(id: string?)
+	local char = player.Character
+	if not id or not char or player:GetAttribute("InLobby") ~= true or player:GetAttribute("Practice") then
+		return
+	elseif slot == "emote" then
+		task.delay(0.2, Emotes.ask) -- once the server has put it on
+	elseif slot == "kill" then
+		KillFx.play(id, char:GetPivot() * Vector3.new(0, 0, -6))
+	end
+end
+
+local function choice(id: string?, name: string, list: Instance, n: number, row: number)
 	local b = Menus.makeButton("item_" .. (id or "standard"), name, Cosmetics.worn(player, slot) == id, function()
 		Remotes.Equip:FireServer(slot, id)
+		perform(id)
 	end)
+	b.Size = UDim2.new(1, -8, 0, row) -- clear of the scroll bar
+	b.Position = UDim2.fromOffset(0, n * (row + GAP))
+	b.Parent = list
+	local color = swatch(id)
+	if not color then
+		return
+	end
 	local dot = Instance.new("Frame")
 	dot.AnchorPoint = Vector2.new(0, 0.5)
 	dot.Position = UDim2.new(0, 10, 0.5, 0)
 	dot.Size = UDim2.fromOffset(18, 18)
-	dot.BackgroundColor3 = swatch(id)
+	dot.BackgroundColor3 = color
 	Menus.round(dot)
 	local char = player.Character
 	local team = char and char:GetAttribute("Color")
@@ -135,11 +91,65 @@ local function choice(id: string?, name: string)
 		dot.BackgroundColor3 = team :: Color3
 	end
 	dot.Parent = b
-	b.Parent = Menus.row(38, 2)
+end
+
+local scrolledSlot, scrolled = "", 0
+local along = 0 -- how far the line of tabs has been scrolled
+
+local function tabButton(s: any, bar: Instance): TextButton
+	local b = Menus.makeButton("slot_" .. s.id, s.name, s.id == slot, function()
+		slot = s.id
+		Menus.draw("locker")
+	end)
+	b.Parent = bar
+	return b
+end
+
+local function drawTabs(tabs: { any })
+	local bar
+	for i, s in tabs do
+		local line = (i - 1) // TABS
+		local across = math.min(TABS, #tabs - line * TABS)
+		local x = (i - 1) % TABS
+		if x == 0 then
+			bar = Menus.row(ROW)
+		end
+		local b = tabButton(s, bar)
+		b.Size = UDim2.new(1 / across, if x < across - 1 then -GAP else 0, 1, 0)
+		b.Position = UDim2.fromScale(x / across, 0)
+	end
+end
+
+local function drawPhoneTabs(tabs: { any }, width: number)
+	local each = math.max(TAB, (width + GAP) / #tabs - GAP)
+	local bar = Instance.new("ScrollingFrame")
+	bar.Name = "Tabs"
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.BackgroundTransparency = 1
+	bar.BorderSizePixel = 0
+	bar.ScrollBarThickness = 0 -- the last tab in view is cut off, which shows that there are more
+	bar.ScrollingDirection = Enum.ScrollingDirection.X
+	bar.Selectable = false
+	bar.CanvasSize = UDim2.fromOffset(#tabs * (each + GAP) - GAP, 0)
+	for i, s in tabs do
+		local b = tabButton(s, bar)
+		b.TextSize = 13
+		b.Size = UDim2.new(0, each, 1, 0)
+		b.Position = UDim2.fromOffset((i - 1) * (each + GAP), 0)
+	end
+	bar.CanvasPosition = Vector2.new(along, 0)
+	bar:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		along = bar.CanvasPosition.X
+	end)
+	bar.Parent = Menus.row(THUMB)
 end
 
 local function draw(page: Menus.Page)
-	page.width = WIDTH
+	local room = Menus.room()
+	local phone = room.Y < HEIGHT + 2 * (ROW + GAP) + GAP
+	local row = if phone then THUMB else ROW
+	local height = if phone then math.max(2 * (THUMB + GAP), room.Y - THUMB - 2 * GAP) else HEIGHT
+	page.width = if phone then math.clamp(room.X, 300, WIDEST) else WIDTH
 	local tabs, choices, standard = {}, nil, ""
 	for _, s in Cosmetics.slots do
 		local list = Cosmetics.choices(player, s.id)
@@ -154,29 +164,40 @@ local function draw(page: Menus.Page)
 		end
 	end
 	if not choices then
-		slot = "carbine" -- there are free skins for it
-		choices, standard = Cosmetics.choices(player, slot) :: { string }, Cosmetics.slots[1].standard
+		local first = tabs[1] -- there is always a free helmet
+		slot, standard = first.id, first.standard
+		choices = Cosmetics.choices(player, slot) :: { string }
 	end
-	local bar = Menus.row(38)
-	for i, s in tabs do
-		local b = Menus.makeButton("slot_" .. s.id, s.name, s.id == slot, function()
-			slot = s.id
-			Menus.draw("locker")
-		end)
-		b.Size = UDim2.new(1 / #tabs, if i < #tabs then -6 else 0, 1, 0)
-		b.Position = UDim2.fromScale((i - 1) / #tabs, 0)
-		b.Parent = bar
+	if phone then
+		drawPhoneTabs(tabs, page.width)
+	else
+		drawTabs(tabs)
 	end
 	local top = page.y
 	drawPreview()
-	Menus.mount(preview)
-	local bottom = page.y
+	preview.view.Size = UDim2.fromOffset((page.width - GAP) / 2, height)
+	Menus.mount(preview.view)
 	page.y = top
-	choice(nil, standard)
-	for _, id in choices do
-		choice(id, Cosmetics.items[id].name)
+	local list = Instance.new("ScrollingFrame")
+	list.Name = "Choices"
+	list.Size = UDim2.fromScale(1, 1)
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.ScrollBarThickness = 5
+	list.ScrollBarImageColor3 = Menus.GREY
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.Selectable = false
+	choice(nil, standard, list, 0, row)
+	for i, id in choices do
+		choice(id, Cosmetics.items[id].name, list, i, row)
 	end
-	page.y = math.max(page.y, bottom)
+	list.CanvasSize = UDim2.fromOffset(0, (#choices + 1) * (row + GAP) - GAP)
+	list.CanvasPosition = Vector2.new(0, if slot == scrolledSlot then scrolled else 0)
+	scrolledSlot = slot
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		scrolled = list.CanvasPosition.Y -- it stays where it is when you pick something
+	end)
+	list.Parent = Menus.row(height, 2)
 end
 
 Menus.add("locker", {
@@ -186,9 +207,8 @@ Menus.add("locker", {
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)
-		if not open and shown then
-			shown:Destroy()
-			shown = nil
+		if not open then
+			preview:show(nil)
 		end
 	end,
 })

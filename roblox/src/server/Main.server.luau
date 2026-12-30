@@ -19,6 +19,8 @@
 --   Settings  keeping each player's settings with it
 --   Career    what a match adds to it
 --   Cosmetics  the skins, helmets and trims they own and wear
+--   Bolts     the currency they earn by playing
+--   Shop      selling items for Robux and Bolts, and delivering them
 --   Events    tells the next two what happens in a match
 --   Progress  levels, and the daily and weekly challenges
 --   Analytics  statistics for Roblox's Creator Hub
@@ -62,6 +64,8 @@ local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Progress = require(script.Parent.Progress)
 local Analytics = require(script.Parent.Analytics)
+local Bolts = require(script.Parent.Bolts)
+local Shop = require(script.Parent.Shop)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
 
@@ -81,8 +85,10 @@ end
 Profile.start()
 Career.start()
 Cosmetics.start()
+Bolts.start()
 Progress.start()
 Analytics.start()
+Shop.start()
 Settings.start()
 Weapons.start()
 Cleaver.start()

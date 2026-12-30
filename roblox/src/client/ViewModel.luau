@@ -12,6 +12,7 @@ local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
 local Effects = require(script.Parent.Effects)
 local GunAnim = require(script.Parent.GunAnim)
+local Patterns = require(script.Parent.Patterns)
 local S = T.S
 
 -- The block gun is placed by its middle and the real guns by their grip (their View attribute).
@@ -145,6 +146,24 @@ function ViewModel.equip(id: string)
 	fireStart, throwStart, slashStart, lungeUntil = -math.huge, -math.huge, -math.huge, 0
 	loaded = true
 	shownColor, shownHidden, shownSkin, shownTrim = nil, nil, nil, nil
+end
+
+-- Puts the skin on. Its pattern's parts move with the gun like any other, in place of the last skin's.
+local function dress(m: Model, skin: string?, trim: string?)
+	local added = Patterns.wear(m, skin, Cosmetics.paints(trim))
+	for i = #parts, 1, -1 do
+		if parts[i].Parent == nil then
+			table.remove(parts, i)
+			table.remove(rests, i)
+			table.remove(pieces, i)
+		end
+	end
+	for _, a in added do
+		a.part.LocalTransparencyModifier = if shownHidden then 1 else 0
+		table.insert(parts, a.part)
+		table.insert(rests, a.at)
+		table.insert(pieces, a.part:GetAttribute("Piece") or "")
+	end
 end
 
 -- Where shots leave the barrel, in the world.
@@ -299,7 +318,7 @@ function ViewModel.step(dt: number, now: number, hum: Humanoid?, alive: boolean,
 	local skin, trim = Cosmetics.worn(player, gunId), Cosmetics.worn(player, "trim")
 	if skin ~= shownSkin or trim ~= shownTrim then
 		shownSkin, shownTrim = skin, trim
-		Guns.wear(gun, Cosmetics.paints(skin), Cosmetics.paints(trim))
+		dress(gun, skin, trim)
 	end
 end
 

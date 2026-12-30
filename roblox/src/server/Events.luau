@@ -9,9 +9,10 @@
 --   skipped   ()                          it was cut short
 --   level     (player, level)             they reached it
 --   challenge (player, challenge id)      they completed it
+--   bolts     (player, amount, balance, why, item or nil)   earned, or spent if the amount is below zero
 local Events = {}
 
-type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "level" | "challenge"
+type Name = "landed" | "shot" | "hurt" | "killed" | "hill" | "finished" | "skipped" | "level" | "challenge" | "bolts"
 
 local listeners: { [string]: { (...any) -> () } } = {}
 

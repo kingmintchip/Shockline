@@ -179,7 +179,7 @@ local function onOver(finished: boolean)
 end
 
 -- ---------------------------------------------------------------- the shop
--- For the shop to call: 1 opened, 2 looked at an item, 3 asked to buy it, 4 bought it. Makes the funnel "Shop", and an
+-- For server Shop.luau to call: 1 opened, 2 looked at an item, 3 asked to buy it, 4 bought it. Makes the funnel "Shop", and an
 -- event for each item.
 function Analytics.shop(p: Player, n: number, item: string?)
 	local r = records[p]
@@ -267,6 +267,14 @@ function Analytics.start()
 	end)
 	Events.on("challenge", function(p: Player, id: string)
 		custom(p, "ChallengeDone", 1, id)
+	end)
+	-- the Creator Hub's Economy page: where Bolts come from and what they go on
+	Events.on("bolts", function(p: Player, amount: number, balance: number, why: string, item: string?)
+		local flow = if amount > 0 then Enum.AnalyticsEconomyFlowType.Source else Enum.AnalyticsEconomyFlowType.Sink
+		local kind = if amount > 0 then Enum.AnalyticsEconomyTransactionType.Gameplay else Enum.AnalyticsEconomyTransactionType.Shop
+		whenReady(p, function(device)
+			deliver("LogEconomyEvent", p, flow, "Bolts", math.abs(amount), balance, kind.Name, item or why, fields(device))
+		end)
 	end)
 	Players.PlayerAdded:Connect(join)
 	Players.PlayerRemoving:Connect(leave)

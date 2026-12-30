@@ -1,8 +1,8 @@
--- Levels and challenges on the server: XP for playing, three challenges a day and three a week, and cosmetics at some levels.
+-- Levels and challenges on the server: XP and Bolts for playing, three challenges a day and three a week, and cosmetics at some levels.
 -- The numbers and texts are in shared/Levels.luau. Bots count as opponents, so an empty server still gets you somewhere.
 -- Saved as `xp` and `challenges` (server Profile.luau). Clients read two attributes on the player, nil until loaded:
 --   Level     anyone's
---   Progress  JSON: { xp, day, week, daily = { [challenge id] = count }, weekly = the same }
+--   Progress  JSON: { xp, bolts (all they ever earned), day, week, daily = { [challenge id] = count }, weekly = the same }
 -- A match that is under way keeps its players' counts here, so what they earn before their data arrives is added then.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Levels = require(Shared.Levels)
+local Bolts = require(script.Parent.Bolts)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Events = require(script.Parent.Events)
 local Profile = require(script.Parent.Profile)
@@ -30,7 +31,7 @@ for kind in T.Grenades.max do
 	KINDS[T.Projectiles[kind].name] = "grenade"
 end
 
-type Early = { xp: number, counts: { [string]: number } }
+type Early = { xp: number, bolts: number, counts: { [string]: number } }
 local early: { [Player]: Early } = {} -- earned before the data came
 type Life = { kills: number, hill: number, fought: boolean }
 local lives: { [Player]: Life } = {} -- kills since they last died, part of a second on the hill, and whether they took part in this match
@@ -61,7 +62,7 @@ end
 local function show(p: Player, data)
 	local c = current(data)
 	p:SetAttribute("Level", (Levels.of(data.xp)))
-	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
+	p:SetAttribute("Progress", HttpService:JSONEncode({ xp = data.xp, bolts = data.currencyEarned, day = c.day, week = c.week, daily = c.daily, weekly = c.weekly }))
 end
 
 -- Everything up to this level. Granting twice does no harm, so rewards added to a level later reach those already past it.
@@ -73,23 +74,25 @@ local function reward(p: Player, level: number)
 	end
 end
 
--- Adds XP and whatever it was counted for. `counts` are in the names that Levels.luau's challenges use.
-local function add(p: Player, xp: number, counts: { [string]: number })
+-- Adds XP and Bolts, and whatever they were earned for. `counts` are in the names that Levels.luau's challenges use.
+local function add(p: Player, xp: number, counts: { [string]: number }, bolts: number?)
 	local data = Profile.get(p)
 	if not data then
-		local e = early[p] or { xp = 0, counts = {} }
+		local e = early[p] or { xp = 0, bolts = 0, counts = {} }
 		early[p] = e
 		e.xp += xp
+		e.bolts += bolts or 0
 		for what, n in counts do
 			e.counts[what] = (e.counts[what] or 0) + n
 		end
 		return
 	end
+	Bolts.earn(p, bolts or 0, "match")
 	local before = Levels.of(data.xp)
 	local c = current(data)
 	for _, term in {
-		{ list = Levels.daily(c.day), done = c.daily, xp = Levels.XP.daily },
-		{ list = Levels.weekly(c.week), done = c.weekly, xp = Levels.XP.weekly },
+		{ list = Levels.daily(c.day), done = c.daily, xp = Levels.XP.daily, bolts = Levels.BOLTS.daily },
+		{ list = Levels.weekly(c.week), done = c.weekly, xp = Levels.XP.weekly, bolts = Levels.BOLTS.weekly },
 	} do
 		for _, ch in term.list do
 			local had, n = term.done[ch.id] or 0, counts[ch.count]
@@ -97,6 +100,7 @@ local function add(p: Player, xp: number, counts: { [string]: number })
 				term.done[ch.id] = math.min(ch.goal, had + n)
 				if had + n >= ch.goal then
 					xp += term.xp
+					Bolts.earn(p, term.bolts, "challenge")
 					Events.tell("challenge", p, ch.id)
 				end
 			end
@@ -117,7 +121,7 @@ local function onLoaded(p: Player)
 	local e = early[p]
 	early[p] = nil
 	if e then
-		add(p, e.xp, e.counts)
+		add(p, e.xp, e.counts, e.bolts)
 	end
 	show(p, data)
 end
@@ -180,7 +184,7 @@ local function onFinished(winner)
 	for u in Units.state do
 		if Units.isPlayer(u) and lifeOf(u).fought then
 			local won = winner ~= nil and (u == winner or Units.teamIndex(u) == winner)
-			add(u, Levels.XP.match + (if won then Levels.XP.win else 0), { match = 1, win = if won then 1 else nil })
+			add(u, Levels.XP.match + (if won then Levels.XP.win else 0), { match = 1, win = if won then 1 else nil }, Levels.BOLTS.match + (if won then Levels.BOLTS.win else 0))
 		end
 	end
 	clear()

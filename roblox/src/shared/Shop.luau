@@ -1,0 +1,117 @@
+-- What the shop sells: prices, bundles, and which items are in it today. The items themselves are in Cosmetics.luau. The
+-- server sells (server Shop.luau); clients only show it and ask (client Shop.luau).
+-- Nothing in here may change a fight, and nothing is random: players see exactly what they pay for.
+local Cosmetics = require(script.Parent.Cosmetics)
+local Levels = require(script.Parent.Levels)
+
+local Shop = {}
+
+-- Every offer has an id: the item's own, or the bundle's name. Ids are saved in players' data (which purchase was which), so
+-- never rename or reuse one.
+--   items    what it gives. Once a player has any of them, it isn't sold to them any more, so nobody pays twice.
+--   robux    the planned price. The real one is set on the product in the Creator Hub, and clients show that.
+--   bolts    the price in Bolts, which are earned by playing (server Bolts.luau)
+export type Offer = { items: { string }, robux: number?, bolts: number?, name: string?, about: string? }
+
+-- The developer product behind each Robux offer: [offer id] = product id. An offer without one shows as "Coming soon" and can't be
+-- bought. Make the products only once the game belongs to its community: roblox/README.md, "Shop".
+Shop.PRODUCTS = {} :: { [string]: number }
+
+local GUNS = { "carbine", "pistol", "blade" } -- weapon ids: the blade is the Ion Cleaver
+local LINES = {
+	{ id = "gunmetal", name = "Gunmetal set", skin = 299, set = 699 },
+	{ id = "starlite", name = "Starlite set", skin = 449, set = 999 },
+	{ id = "confetti", name = "Confetti set", skin = 599, set = 1299 },
+}
+local WRAPS = { "carbine_slate", "pistol_slate", "trim_rose", "carbine_mint", "pistol_mint", "trim_midnight" }
+local EXTRAS = { "emote_wave", "kill_confetti", "emote_dance", "kill_bubbles", "emote_robot", "kill_sparkle" }
+
+local offers: { [string]: Offer } = {
+	starter = {
+		items = { "pistol_starter", "trim_starter", "emote_starter" },
+		robux = 99,
+		name = "Starter pack",
+		about = "A Pistol skin, a trim and an emote you can't get any other way. Once per player.",
+	},
+}
+for _, line in LINES do
+	local set = {}
+	for i, gun in GUNS do
+		set[i] = `{gun}_{line.id}`
+		offers[set[i]] = { items = { set[i] }, robux = line.skin }
+	end
+	offers["set_" .. line.id] = { items = set, robux = line.set, name = line.name, about = "Carbine, Pistol and Ion Cleaver skins, for less than one by one." }
+end
+for _, id in { "helmet_mast", "helmet_bulwark", "helmet_hare" } do
+	offers[id] = { items = { id }, robux = 249 }
+end
+for _, id in WRAPS do
+	offers[id] = { items = { id }, bolts = 200 }
+end
+for _, id in EXTRAS do
+	offers[id] = { items = { id }, bolts = if string.sub(id, 1, 5) == "emote" then 300 else 600 }
+end
+Shop.offers = offers
+
+Shop.ALWAYS = { "set_gunmetal", "set_starlite", "set_confetti", "helmet_mast", "helmet_bulwark", "helmet_hare", "starter" }
+
+local GRACE = 60 -- seconds after the stock changes in which the old one can still be bought
+
+-- Three skins, one of each rarity and each for another gun, and two Bolts items. A skin is back every third day, a Bolts item
+-- about every sixth. The same for everyone, and changes with the daily challenges, at midnight UTC.
+function Shop.today(day: number): { string }
+	local list = {}
+	for i, line in LINES do
+		list[i] = `{GUNS[(day + i) % #GUNS + 1]}_{line.id}`
+	end
+	table.insert(list, WRAPS[day % #WRAPS + 1])
+	table.insert(list, EXTRAS[(day + day // #WRAPS) % #EXTRAS + 1])
+	return list
+end
+
+-- Can it be sold at all? False while one of its items isn't in the game yet, or is free for everyone.
+function Shop.exists(id: string): boolean
+	local offer = offers[id]
+	if not offer then
+		return false
+	end
+	for _, item in offer.items do
+		if not Cosmetics.items[item] or Cosmetics.items[item].free then
+			return false
+		end
+	end
+	return true
+end
+
+function Shop.inStock(id: string, time: number): boolean
+	return table.find(Shop.ALWAYS, id) ~= nil
+		or table.find(Shop.today(Levels.day(time)), id) ~= nil
+		or table.find(Shop.today(Levels.day(time - GRACE)), id) ~= nil
+end
+
+-- The offer a product id belongs to.
+function Shop.offerOf(product: number): string?
+	for id, p in Shop.PRODUCTS do
+		if p == product then
+			return id
+		end
+	end
+	return nil
+end
+
+-- "Gunmetal Carbine", "Mast Helmet", "Starter pack"
+function Shop.name(id: string): string
+	local offer = offers[id]
+	if offer and offer.name then
+		return offer.name
+	end
+	local item = Cosmetics.items[id]
+	for _, slot in Cosmetics.slots do
+		if item and slot.id == item.slot then
+			return `{item.name} {slot.name}`
+		end
+	end
+	return if item then item.name else id
+end
+
+return Shop

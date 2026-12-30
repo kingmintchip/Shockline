@@ -9,6 +9,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from export_armor import HELMETS_GLB as HELMETS
 from export_armor import OUT_GLB as ARMOR
 from export_guns import OUT_GLB as GUNS
 from export_map import read_glb
@@ -45,7 +46,7 @@ def material(color, kind):
 def meshes():
     """Every piece as a mesh one unit big, centred, as Roblox treats a MeshPart."""
     out = {}
-    for path in (ARMOR, GUNS):
+    for path in (ARMOR, HELMETS, GUNS):
         j, binc = read_glb(path)
         for m in j["meshes"]:
             prim = m["primitives"][0]
@@ -80,6 +81,14 @@ def place(coll, fig, at, turn, lib, bare=False):
             for f in ob.data.polygons:
                 f.use_smooth = True
             ob.matrix_world = base @ M
+        elif p["kind"] in ("block", "ball"):  # a kill effect
+            if p["kind"] == "ball":
+                bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5)
+            else:
+                bpy.ops.mesh.primitive_cube_add(size=1)
+            ob = bpy.context.object
+            ob.data.materials.append(material(p["color"], p["material"]))
+            ob.matrix_world = base @ M @ Matrix.Diagonal((*size, 1))
         else:
             name = p["name"] if p["kind"] == "Armor" else f"{fig['gun']}__{p['name']}"
             me = lib[name].copy()
@@ -121,7 +130,7 @@ def main():
     scene = json.load(open(os.path.join(OUT, "scene.json")))
     get = lambda shape, gun, pose: next(f for f in scene if (f["shape"], f["gun"], f["pose"]) == (shape, gun, pose))
     shapes = list(dict.fromkeys(f["shape"] for f in scene))
-    want = sys.argv[2:] or ["shapes", "backs", "poses", "weapons", "far"]
+    want = sys.argv[2:] or ["shapes", "backs", "poses", "weapons", "far", "helmets", "trims", "emotes", "kills"]
     # the models face -Z in Roblox, which is +Y in Blender; the camera looks along +Y, so turn them round
     row = lambda turn: [(get(s, "carbine" if i % 2 == 0 else "pistol", "aim"), ((i - 2.5) * 1.55, 0, 0), turn) for i, s in enumerate(shapes)]
     if "shapes" in want:
@@ -139,6 +148,19 @@ def main():
         shot("weapons", figs, (0, -15.5, 5.6), (0, -2.4, 0.8), 42, (1800, 1300))
     if "far" in want:  # the browser game's 78 degree view, 25 m away on a 1080p screen, cropped
         shot("far", [(f, (x * 1.2, 0, 0), t) for (f, (x, _, _), t) in row(math.pi - 0.45)], (0, -25, 1.62), (0, 0, 1.0), 25, (960, 300))
+
+    items = lambda *ids: [(get(("classic", "tall")[i % 2], "none", id), ((i - (len(ids) - 1) / 2) * 1.5, 0, 0), math.pi - 0.45) for i, id in enumerate(ids)]
+    if "helmets" in want:
+        figs = [(f, (x * 0.62, 0, 0), t) for f, (x, _, _), t in items("helmet_mast", "helmet_bulwark", "helmet_hare")]
+        shot("helmets", figs, (0, -6, 1.75), (0, 0, 1.55), 62, (1500, 800))
+    if "trims" in want:
+        shot("trims", items("trim_rose", "trim_midnight", "trim_starter"), (0, -9, 1.7), (0, 0, 0.92), 50, (1500, 900))
+    for id in ("emote_starter", "emote_robot", "emote_dance", "emote_wave"):
+        if "emotes" in want or id in want:
+            shot(id, [(get("classic", "none", f"{id}_{k}"), ((k - 2.5) * 1.75, 0, 0), math.pi - 0.3) for k in range(6)], (0, -13, 2.2), (0, 0, 1.1), 42, (1800, 520))
+    if "kills" in want:
+        figs = [(get("classic", "none", id), ((i - 1) * 2.6, 0, 1.3), 0) for i, id in enumerate(("kill_confetti", "kill_bubbles", "kill_sparkle"))]
+        shot("kills", figs, (0, -12, 1.8), (0, 0, 1.3), 50, (1800, 700), bg=(0.12, 0.12, 0.2))
 
 
 main()
