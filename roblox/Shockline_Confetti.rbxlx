@@ -3827,11 +3827,11 @@ Rewards.GROUP_ITEM = "trim_crew"
 -- have earned it get it on their next visit once it has one. `key` is saved in players' data, so never rename or reuse one.
 -- What earns each is in server Badges.luau.
 Rewards.BADGES = {
-	{ key = "first_match", name = "Welcome to Shockline", about = "Finish a match.", id = nil :: number? },
-	{ key = "first_win", name = "First Win", about = "Win a match.", id = nil :: number? },
-	{ key = "streak3", name = "On a Roll", about = "Win three matches in a row.", id = nil :: number? },
-	{ key = "kills100", name = "Hundred Down", about = "Get 100 kills.", id = nil :: number? },
-	{ key = "level10", name = "Regular", about = "Reach level 10.", id = nil :: number? },
+	{ key = "first_match", name = "Welcome to Shockline", about = "Finish a match.", id = 2018912614253053 :: number? },
+	{ key = "first_win", name = "First Win", about = "Win a match.", id = 2693610755215874 :: number? },
+	{ key = "streak3", name = "On a Roll", about = "Win three matches in a row.", id = 3105010810916850 :: number? },
+	{ key = "kills100", name = "Hundred Down", about = "Get 100 kills.", id = 3646167906482196 :: number? },
+	{ key = "level10", name = "Regular", about = "Reach level 10.", id = 2309857014551858 :: number? },
 }
 
 -- Which of DAILY comes next for someone who has claimed this many.
