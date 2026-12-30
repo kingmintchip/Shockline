@@ -253,6 +253,23 @@ local function setWall(color: { number }?)
 	end
 end
 
+-- `dim`: turns down the lamps within 5 m of the first figure, which would burn out a body that stands right on them.
+local dimmed: { [PointLight]: number } = {}
+local function setDim(s: any)
+	for light, was in dimmed do
+		light.Brightness = was
+	end
+	table.clear(dimmed)
+	if s and s.dim then
+		for _, d in workspace:GetDescendants() do
+			if d:IsA("PointLight") and d.Parent and d.Parent:IsA("BasePart") and (d.Parent.Position - v3(s.figures[1])).Magnitude < 5 * S then
+				dimmed[d] = d.Brightness
+				d.Brightness *= s.dim
+			end
+		end
+	end
+end
+
 -- ---------------------------------------------------------------- every frame
 -- Who should not be drawn: the player's body always, and the gun in their hands unless we look through their eyes.
 local function hideSelf(gunToo: boolean)
@@ -295,6 +312,7 @@ local function stop()
 	shot = nil
 	Weapons.setTrigger(false)
 	setWall(nil)
+	setDim(nil)
 	camera.CameraType = Enum.CameraType.Custom
 	camera.FieldOfView = 70
 	Weapons.setZoom(false) -- puts the player's own field of view back
@@ -316,6 +334,7 @@ local function onMessage(what: string, id: string?, who: { Model }?)
 		local s = Shots[id :: string]
 		targets, lookDir, struck = who or {}, nil, false
 		setWall(s.stage)
+		setDim(s)
 		start = os.clock() + (if s.still then 0 else SLATE)
 		shot = s
 	else
