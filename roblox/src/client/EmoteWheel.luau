@@ -17,6 +17,7 @@ local player = Players.LocalPlayer
 local EmoteWheel = {}
 
 local CARD = Vector2.new(96, 104)
+local BESIDE = "friends" -- this menu opens by itself in the lobby, so the wheel can be opened over it, which closes it
 local MOST = 8 -- on the wheel at once
 local NUMBERS = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight" }
 
@@ -138,9 +139,12 @@ end
 function EmoteWheel.toggle()
 	if wheel.Visible then
 		close()
-	elseif not allowed() or Menus.isOpen() then
 		return
-	elseif #mine == 0 then
+	elseif not allowed() or (Menus.isOpen() and not Menus.isOpen(BESIDE)) then
+		return
+	end
+	Menus.close()
+	if #mine == 0 then
 		Progress.say("No emotes yet. The shop has some for Bolts.")
 	elseif #mine == 1 then
 		Emotes.ask(mine[1])
@@ -151,11 +155,11 @@ end
 
 -- Every frame: gone once a match starts or a menu opens.
 function EmoteWheel.step()
-	local free_ = allowed() and not Menus.isOpen()
-	if not free_ then
+	local ok = allowed()
+	if not ok or Menus.isOpen() then
 		close()
 	end
-	opener.Visible = free_ and not wheel.Visible and #mine > 0
+	opener.Visible = ok and (not Menus.isOpen() or Menus.isOpen(BESIDE)) and not wheel.Visible and #mine > 0
 end
 
 local function placeOpener()
@@ -189,7 +193,7 @@ function EmoteWheel.start()
 		end
 		local n = table.find(NUMBERS, input.KeyCode.Name)
 		if n and mine[n] then
-			pick(mine[n])
+			task.defer(pick, mine[n]) -- after Vote.luau has seen that this press was for the wheel
 		end
 	end)
 end
