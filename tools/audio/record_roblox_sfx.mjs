@@ -16,7 +16,7 @@ import { extname, join, resolve } from 'node:path';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const RATE = 44100;
-const MAPS = ['confetti', 'gunmetal', 'starlite']; // the maps on Roblox so far
+const MAPS = ['confetti', 'gunmetal', 'starlite', 'halcyon']; // the maps on Roblox so far
 
 // Sound: how loud the game plays it for you (src/game.js).
 export const OWN = {

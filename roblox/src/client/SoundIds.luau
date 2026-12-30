@@ -3,6 +3,7 @@
 return {
 	amb_confetti = 116264264545546,
 	amb_gunmetal = 119745780602421,
+	amb_halcyon = 95659580342058,
 	amb_starlite = 80037749849924,
 	arcEnd_1 = 100789111216053,
 	arc_1 = 115916924201263,
