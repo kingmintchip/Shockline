@@ -26,6 +26,7 @@ local Remotes = {
 	JoinFriend = remote("JoinFriend"), -- client -> server: take me to this friend's match
 	Host = remote("Host"), -- client -> server: the owner of a private server picks the map or mode, or starts the next match
 	Device = remote("Device"), -- client -> server: what you play on: "phone", "tablet", "computer" or "console"
+	Frames = remote("Frames"), -- client -> server: how smoothly the match ran: frames a second, on average and at worst
 	Equip = remote("Equip"), -- client -> server: wear this in that slot
 	Emote = remote("Emote"), -- client -> server: play the emote I wear; server -> everyone: who plays which
 	Shop = remote("Shop"), -- client -> server: opened it, looked at an offer, or wants to buy one; server -> one client: what came of it

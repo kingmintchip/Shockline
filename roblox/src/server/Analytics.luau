@@ -25,6 +25,7 @@ local World = require(script.Parent.World)
 local Analytics = {}
 
 local WAIT = 10 -- seconds
+local FRAMES_GAP = 25 -- seconds between two reports of the frame rate; clients send one a match, after 30 seconds or more
 local DEVICES = { phone = true, tablet = true, computer = true, console = true }
 -- How far someone got, in order. New players' first visits make the funnel "Onboarding" out of these; for everyone, the last
 -- one reached goes with the event for leaving.
@@ -41,6 +42,7 @@ type Record = {
 	match: string?, -- the id of the match they are in
 	guns: { [string]: Use }, -- in this match, by the weapon's name
 	shop: string?, -- the id of this visit to the shop
+	framesAt: number, -- when they last said how smoothly a match ran
 }
 local records: { [Player]: Record } = {}
 local live = not RunService:IsStudio()
@@ -203,7 +205,7 @@ local function join(p: Player)
 	if records[p] then
 		return
 	end
-	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil }
+	local r: Record = { joined = os.clock(), device = nil, ready = false, waiting = {}, stage = 0, match = nil, guns = {}, shop = nil, framesAt = -math.huge }
 	records[p] = r
 	reach(p, 1)
 	task.spawn(function()
@@ -233,6 +235,18 @@ function Analytics.start()
 		local r = records[p]
 		if r and not r.device and type(device) == "string" and DEVICES[device] then
 			r.device = device
+		end
+	end)
+	Suspicion.listen(Remotes.Frames, function(p: Player, average: any, low: any)
+		local r = records[p]
+		if not r or os.clock() - r.framesAt < FRAMES_GAP then
+			return
+		end
+		for event, rate in { FrameRate = average, FrameRateLow = low } do
+			if type(rate) == "number" and rate > 0 and rate < 1000 then -- not NaN either
+				r.framesAt = os.clock()
+				custom(p, event, math.floor(rate + 0.5), World.map.title, Modes.title(Modes.id))
+			end
 		end
 	end)
 	Events.on("landed", onLanded)

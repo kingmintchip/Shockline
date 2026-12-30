@@ -35,6 +35,8 @@
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Device     tells the server what you play on
+--   Quality    how many effects this device can take
+--   Frames     tells the server how smoothly each match ran
 --   Hud        everything drawn on screen, except:
 --   Scoreboard everyone's kills and deaths
 --   Round      match, final scores or lobby: camera, weapons and HUD to suit
@@ -51,6 +53,7 @@ local Boards = require(script.Parent.Boards)
 local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
+local Frames = require(script.Parent.Frames)
 local Frost = require(script.Parent.Frost)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Funhouse = require(script.Parent.Funhouse)
@@ -101,6 +104,7 @@ SettingsMenu.start()
 Progress.start()
 Boards.start()
 Device.start()
+Quality.start(Device.kind())
 Locker.start()
 Emotes.start()
 Shop.start()
@@ -111,6 +115,7 @@ Onboarding.start()
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
 	Quality.step(dt)
+	Frames.step(dt, workspace:GetAttribute("Phase") == "Playing" and not Round.inLobby())
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
