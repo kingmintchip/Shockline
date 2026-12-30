@@ -204,6 +204,7 @@ Menus.add("locker", {
 	title = "Locker",
 	key = Enum.KeyCode.L,
 	order = 3,
+	quick = true,
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)

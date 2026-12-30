@@ -8,7 +8,9 @@
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
+local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
 local EmoteWheel = require(script.Parent.EmoteWheel)
+local Hud = require(script.Parent.Hud)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
 local Pickups = require(script.Parent.Pickups)
@@ -117,6 +119,7 @@ end
 function Input.start()
 	makeContext().Parent = script.Parent
 	Touch.start(Weapons.setTrigger)
+	Hud.ammoButton.Activated:Connect(Weapons.reload)
 	GuiService.AutoSelectGuiEnabled = false -- View opens our scoreboard instead of picking buttons on screen
 
 	-- The scoreboard's keys and the mouse wheel stay on UserInputService: Roblox may count Tab as its own.
@@ -137,11 +140,20 @@ function Input.start()
 	end)
 end
 
--- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby.
+-- Every frame: keep the mouse pointer hidden (Roblox brings it back), except in the lobby, and only show the on-screen
+-- buttons that would do something.
 function Input.step(showPointer: boolean)
 	UserInputService.MouseIconEnabled = showPointer
 	Touch.setLit("Zoom", Weapons.isZoomed())
 	Touch.setLit("Crouch", Movement.isCrouched())
+	local core = Weapons.isCore()
+	local kind, n, other = Weapons.nextThrown()
+	Touch.setUseful("Zoom", Weapons.canZoom())
+	Touch.setUseful("Reload", Weapons.wantsReload())
+	Touch.setUseful("Swap", Weapons.canSwap())
+	Touch.setUseful("Throw", n > 0 and not core)
+	Touch.setUseful("Kind", other ~= nil and not core)
+	Touch.setGrenade(n, T.Projectiles[kind].color, T.Projectiles[other or kind].color)
 end
 
 return Input

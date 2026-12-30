@@ -280,7 +280,7 @@ To put it on sale (only with the owner's OK, and only after the game has moved t
 In Studio, check:
 - The countdown runs, prices show with Roblox's Robux sign, and each picture shows the right gun, helmet or trim.
 - With `ShopTest` on, buy a skin and a set, stop, and play again: both are still yours, and the shop won't sell them again.
-- Everything fits and can be tapped on a phone, now with six menu buttons, three to a line.
+- Everything fits and can be tapped on a phone, with the menu buttons three to a line.
 
 ## Leaderboards and win streaks
 The lobby's side walls show most wins and most kills: this week (from Monday, midnight UTC) and of all time. Your own number is
@@ -354,29 +354,33 @@ Roblox's Input Action System.
 
 | | Keyboard and mouse | Controller | Phone or tablet |
 |---|---|---|---|
-| Fire | Left mouse | RT | FIRE (slide the same thumb to aim) |
-| Zoom | Right mouse, held | Click right stick | ZOOM |
-| Reload | R | X | RELOAD |
-| Swap guns | Q, 1, 2 or wheel | Y | SWAP |
+| Fire | Left mouse | RT | Fire button (slide the same thumb to aim) |
+| Zoom | Right mouse, held | Click right stick | Zoom button, if the gun zooms |
+| Reload | R | X | Tap the ammo, or the Reload button from half empty |
+| Swap guns | Q, 1, 2 or wheel | Y | Swap button |
 | Take a gun | Hold E | Hold X | Hold the prompt |
-| Melee | F | B | MELEE |
-| Throw, change grenade | G, H | LT, LB | THROW, TYPE |
-| Crouch | Hold C or Shift | Click left stick | CROUCH |
-| Friends | P | D-pad down (LB and RB change menu) | Friends button |
-| Settings | M | D-pad down (LB and RB change menu) | Settings button |
-| Shop | B | D-pad down, then LB and RB | Shop button |
-| Level and challenges | J | D-pad down, then LB and RB | Level button |
+| Melee | F | B | Melee button |
+| Throw, change grenade | G, H | LT, LB | Throw button while you have any, and a small one while you have both kinds |
+| Crouch | Hold C or Shift | Click left stick | Crouch button |
+| Friends | P | D-pad down (LB and RB change menu) | Menu button, then Friends |
+| Settings | M | D-pad down (LB and RB change menu) | Menu button, then Settings |
+| Shop | B | D-pad down, then LB and RB | Shop button in the lobby, or Menu button, then Shop |
+| Level and challenges | J | D-pad down, then LB and RB | Menu button, then Level |
 | Emotes (lobby, and after a match) | T | Y | Emotes button |
-| Leaderboards | K | D-pad down, then LB and RB | Leaders button |
+| Leaderboards | K | D-pad down, then LB and RB | Menu button, then Leaders |
 | Scoreboard | Hold Tab | Hold View | Tap the score |
 
 - The buttons sit in an arc around Roblox's jump button, clear of the notch, and show only while touch is in use, unless the player moves them (Settings).
+- Phones keep the screen clear: buttons have pictures instead of words, are hidden while they would do nothing, and never move by
+  themselves. In a match the menus are behind one button; the lobby adds Shop and Locker (`quick` in `Menus.add`). A dot on it means
+  a reward is waiting. Think twice before adding anything that is always on screen.
+- On touch the vote folds up to your pick; tap it to see all three again.
 - Sticks and thumbs get the browser game's aim help (`Tuning.Assist`): the view turns slower on an enemy and while zoomed,
   and a shot within about 2 degrees of an enemy goes to them. A mouse gets none.
 - The crosshair is red while a shot would hit an enemy, on every device. Teammates don't turn it red.
 
 ## Menus and settings
-- **Menus** (`client/Menus.luau`): buttons at the left edge and one panel. A menu adds itself with `Menus.add` and draws its rows;
+- **Menus** (`client/Menus.luau`): buttons at the left edge (one button on touch) and one panel. A menu adds itself with `Menus.add` and draws its rows;
   freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
 - **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
   view (60 to 105 degrees up and down) and volume. Look speeds multiply the player's own Roblox sensitivity.
@@ -391,7 +395,7 @@ Roblox's Input Action System.
 In Studio, check:
 - The match bars, score and menu buttons sit clear of the top bar and each other, on a phone too.
 - Turning feels even at look speeds of 0.2 and 3, for mouse, stick and thumb, and the view still stops straight up and down.
-- On a phone: drag FIRE, press Done, and FIRE works in its new place. No button fires while you move it.
+- On a phone: drag Fire, press Done, and Fire works in its new place. No button fires while you move it.
 - Volume at 0 is silent, once the sounds are uploaded.
 - Settings survive leaving and rejoining (needs access to API services).
 
