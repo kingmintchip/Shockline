@@ -46,9 +46,15 @@ local function hideAll()
 		end
 	end
 	for _, d in workspace:GetDescendants() do
-		if d:IsA("BillboardGui") and d.Enabled then
-			d.Enabled = false -- names and markers over heads
-			hidden[d] = true
+		if d:IsA("BillboardGui") then
+			local sign = shot and shot.signs and d.Parent and d.Parent:GetAttribute("Kind") == "weapon"
+			if sign and hidden[d] then
+				d.Enabled = true -- the countdown over a weapon pad
+				hidden[d] = nil
+			elseif d.Enabled and not sign then
+				d.Enabled = false -- names and markers over heads
+				hidden[d] = true
+			end
 		end
 	end
 end
@@ -126,10 +132,10 @@ local function firstPerson(t: number, dt: number)
 		else
 			aimAt(camera.CFrame.Position + (lookDir or camera.CFrame.LookVector) * 10, t, dt, 9)
 		end
-		Weapons.setTrigger(live and t > 0.7 and off < 0.03 and (shot.gun ~= "chill" or t < 4))
+		Weapons.setTrigger(live and t > 0.7 and off < 0.05 and (shot.gun ~= "chill" or t < 4))
 	elseif shot.first == "pad" then
 		-- beside the enemy's feet: the blast throws them instead of killing them
-		local spot = v3(shot.look) + Vector3.new(-2.7, 0, -0.6) * S
+		local spot = v3(shot.look) + Vector3.new(-2.3, 0, -0.4) * S
 		local off = aimAt(spot, t, dt, 8)
 		if not struck and t > 0.5 and off < 0.05 and clear(spot + Vector3.new(0, 0.3 * S, 0)) then
 			struck = true

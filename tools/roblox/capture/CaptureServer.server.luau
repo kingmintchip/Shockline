@@ -148,6 +148,10 @@ local function cast(shot): { any }
 		local face = to or (if shot.at then v3(shot.at) else if shot.fall then from + (from - v3(shot.fall.from)) else Vector3.zero)
 		char:FindFirstChild("HumanoidRootPart").AssemblyLinearVelocity = Vector3.zero
 		standAt(char, from, if shot.at then v3(shot.at) else face)
+		-- a Humanoid keeps going the way its last Move said, so stop it, and hold it still until the clip starts
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		hum:Move(Vector3.zero, false)
+		char:FindFirstChild("HumanoidRootPart").Anchored = true
 		play(char, "idle")
 		u.captureTo = to
 	end
@@ -155,14 +159,24 @@ local function cast(shot): { any }
 	return list
 end
 
+local function letGo(u)
+	local root = u.Character and u.Character:FindFirstChild("HumanoidRootPart")
+	if root then
+		root.Anchored = false
+		root:SetNetworkOwner(nil)
+	end
+end
+
 local function walk(u)
 	local char = u.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum and u.captureTo and Units.state[u].alive then
 		play(char, "walk")
+		hum.AutoRotate = true
 		hum:MoveTo(u.captureTo)
 		hum.MoveToFinished:Once(function()
 			if char.Parent and hum.Health > 0 then
+				hum:Move(Vector3.zero, false)
 				play(char, "idle")
 			end
 		end)
@@ -394,6 +408,9 @@ local function film(id: string, shot)
 			standAt(me().Character :: Model, v3(shot.at), v3(shot.look))
 		end
 		local start = os.clock()
+		for _, u in foes do
+			letGo(u)
+		end
 		if shot.pad then
 			task.delay(3.4, function()
 				for _, u in foes do
