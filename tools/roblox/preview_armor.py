@@ -81,9 +81,13 @@ def place(coll, fig, at, turn, lib, bare=False):
             for f in ob.data.polygons:
                 f.use_smooth = True
             ob.matrix_world = base @ M
-        elif p["kind"] in ("block", "ball"):  # a kill effect
+        elif p["kind"] in ("block", "ball", "can"):  # a kill effect or a hat
             if p["kind"] == "ball":
                 bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5)
+                bpy.ops.object.shade_smooth()
+            elif p["kind"] == "can":  # lies along x, as in Roblox
+                bpy.ops.mesh.primitive_cylinder_add(radius=0.5, depth=1, vertices=48, rotation=(0, math.pi / 2, 0))
+                bpy.ops.object.transform_apply(rotation=True)
             else:
                 bpy.ops.mesh.primitive_cube_add(size=1)
             ob = bpy.context.object
@@ -130,7 +134,7 @@ def main():
     scene = json.load(open(os.path.join(OUT, "scene.json")))
     get = lambda shape, gun, pose: next(f for f in scene if (f["shape"], f["gun"], f["pose"]) == (shape, gun, pose))
     shapes = list(dict.fromkeys(f["shape"] for f in scene))
-    want = sys.argv[2:] or ["shapes", "backs", "poses", "weapons", "far", "helmets", "trims", "emotes", "kills"]
+    want = sys.argv[2:] or ["shapes", "backs", "poses", "weapons", "far", "helmets", "hats", "trims", "emotes", "kills"]
     # the models face -Z in Roblox, which is +Y in Blender; the camera looks along +Y, so turn them round
     row = lambda turn: [(get(s, "carbine" if i % 2 == 0 else "pistol", "aim"), ((i - 2.5) * 1.55, 0, 0), turn) for i, s in enumerate(shapes)]
     if "shapes" in want:
@@ -153,6 +157,10 @@ def main():
     if "helmets" in want:
         figs = [(f, (x * 0.62, 0, 0), t) for f, (x, _, _), t in items("helmet_mast", "helmet_bulwark", "helmet_hare")]
         shot("helmets", figs, (0, -6, 1.75), (0, 0, 1.55), 62, (1500, 800))
+    if "hats" in want:
+        for hat in ("hat_propeller", "hat_flowers", "hat_rain"):
+            on = items(*(f"{h}+{hat}" for h in ("helmet_night", "helmet_dome", "helmet_porthole", "helmet_mast", "helmet_bulwark", "helmet_hare")))
+            shot(hat, [(f, (x * 0.62, 0, 0), t) for f, (x, _, _), t in on], (0, -11, 2.1), (0, 0, 1.75), 62, (1800, 520))
     if "trims" in want:
         shot("trims", items("trim_rose", "trim_midnight", "trim_starter"), (0, -9, 1.7), (0, 0, 0.92), 50, (1500, 900))
     for id in ("emote_starter", "emote_robot", "emote_dance", "emote_wave"):

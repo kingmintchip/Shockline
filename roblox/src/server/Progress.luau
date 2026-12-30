@@ -203,6 +203,7 @@ local function onFinished(winner)
 		if Units.isPlayer(u) and lifeOf(u).fought then
 			local won = winner ~= nil and (u == winner or Units.teamIndex(u) == winner)
 			add(u, Levels.XP.match + (if won then Levels.XP.win else 0), { match = 1, win = if won then 1 else nil }, Levels.BOLTS.match + (if won then Levels.BOLTS.win else 0))
+			Events.tell("played", u)
 		end
 	end
 	clear()

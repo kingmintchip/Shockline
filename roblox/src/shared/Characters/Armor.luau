@@ -380,7 +380,7 @@ function Armor.wear(char: Model, look: { model: string?, helmet: any, trim: any 
 		local mat = d:GetAttribute("Mat")
 		local own = look.helmet and d:GetAttribute("Slot") == "helmet" and look.helmet[mat]
 		local new = own or (look.trim and look.trim[mat])
-		if not KEEP[mat] then
+		if mat and not KEEP[mat] then -- a hat has its own colours
 			Guns.coat(d :: BasePart, new or RIG.paints[mat])
 		end
 	end

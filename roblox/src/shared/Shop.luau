@@ -3,6 +3,7 @@
 -- Nothing in here may change a fight, and nothing is random: players see exactly what they pay for.
 local Cosmetics = require(script.Parent.Cosmetics)
 local Levels = require(script.Parent.Levels)
+local Seasons = require(script.Parent.Seasons)
 
 local Shop = {}
 
@@ -11,7 +12,9 @@ local Shop = {}
 --   items    what it gives. Once a player has any of them, it isn't sold to them any more, so nobody pays twice.
 --   robux    the planned price. The real one is set on the product in the Creator Hub, and clients show that.
 --   bolts    the price in Bolts, which are earned by playing (server Bolts.luau)
-export type Offer = { items: { string }, robux: number?, bolts: number?, name: string?, about: string? }
+--   season   in stock only during this season
+--   needs    an item you must have first
+export type Offer = { items: { string }, robux: number?, bolts: number?, name: string?, about: string?, season: string?, needs: string? }
 
 -- The developer product behind each Robux offer: [offer id] = product id. An offer without one shows as "Coming soon" and can't be
 -- bought. Make the products only once the game belongs to its community: roblox/README.md, "Shop".
@@ -51,6 +54,15 @@ end
 for _, id in EXTRAS do
 	offers[id] = { items = { id }, bolts = if string.sub(id, 1, 5) == "emote" then 300 else 600 }
 end
+-- Hats: those that can be found are also sold, to show all year. One that was earned or found can be kept on all year.
+for _, s in Seasons.list do
+	for _, hat in s.find do
+		offers[hat] = { items = { hat, Seasons.yearOf(hat) }, robux = 249, name = Cosmetics.items[hat].name, about = `Shows all year. Here until {Seasons.day(s, true)}, and back every year.`, season = s.id }
+	end
+	for _, hat in { s.earn, table.unpack(s.find) } do
+		offers[Seasons.yearOf(hat)] = { items = { Seasons.yearOf(hat) }, robux = 99, about = `Your hat shows all year, not only in {string.lower(s.name)}.`, needs = hat }
+	end
+end
 Shop.offers = offers
 
 Shop.ALWAYS = { "set_gunmetal", "set_starlite", "set_confetti", "helmet_mast", "helmet_bulwark", "helmet_hare", "starter" }
@@ -84,9 +96,30 @@ function Shop.exists(id: string): boolean
 end
 
 function Shop.inStock(id: string, time: number): boolean
-	return table.find(Shop.ALWAYS, id) ~= nil
+	local offer = offers[id]
+	if offer and offer.season then
+		return workspace:GetAttribute("Season") == offer.season
+	end
+	return (offer ~= nil and offer.needs ~= nil)
+		or table.find(Shop.ALWAYS, id) ~= nil
 		or table.find(Shop.today(Levels.day(time)), id) ~= nil
 		or table.find(Shop.today(Levels.day(time - GRACE)), id) ~= nil
+end
+
+-- The hats a player can do something about: this season's, and any they have that don't show all year.
+function Shop.hats(season: string?, owns: (string) -> boolean): { string }
+	local list = {}
+	for _, s in Seasons.list do
+		for _, hat in { s.earn, table.unpack(s.find) } do
+			local year = Seasons.yearOf(hat)
+			if owns(hat) and not owns(year) then
+				table.insert(list, year)
+			elseif offers[hat] and s.id == season then
+				table.insert(list, hat)
+			end
+		end
+	end
+	return list
 end
 
 -- The offer a product id belongs to.

@@ -21,6 +21,9 @@ local told: { [Player]: boolean } = {} -- reminded in this match that they are w
 local function mark(u, on: boolean)
 	if u and u.Character then
 		u.Character:SetAttribute("Crown", if on then true else nil)
+		if Units.isPlayer(u) then
+			Cosmetics.hat(u) -- the crown takes its place
+		end
 	end
 end
 
@@ -96,6 +99,7 @@ function Crown.start()
 		p.CharacterAdded:Connect(function(char)
 			if p == Units.crown then
 				char:SetAttribute("Crown", true)
+				Cosmetics.hat(p)
 			end
 		end)
 	end
