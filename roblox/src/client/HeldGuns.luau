@@ -13,6 +13,7 @@ local GunPose = require(Shared.Characters.GunPose)
 local Guns = require(Shared.Weapons.Guns)
 local CoreLook = require(script.Parent.CoreLook)
 local Patterns = require(script.Parent.Patterns)
+local Quality = require(script.Parent.Quality)
 local S = T.S
 
 local HeldGuns = {}
@@ -21,6 +22,8 @@ local MELEE_TIME = 0.45
 local MAG = { Mag = true, RingMag = true, Cell = true, Round = true, Core = true, Drum = true }
 local GUN_SCALE = 1.2 -- a little bigger than life, to be recognised across the arena
 local MAX_DISTANCE = 120 * S -- too far away to see how someone holds a gun
+
+local BEHIND = 2 * S -- this far behind you, nobody sees it either: slow devices skip it
 
 type Held = {
 	id: string?,
@@ -116,7 +119,9 @@ end
 -- Every frame, after Roblox's own animations (RunService.PreSimulation).
 function HeldGuns.step(dt: number, now: number)
 	local mine = Players.LocalPlayer.Character
-	local eye = workspace.CurrentCamera.CFrame.Position
+	local view = workspace.CurrentCamera.CFrame
+	local eye = view.Position
+	local slow = Quality.level() < 1
 	for char, h in held do
 		if not char:IsDescendantOf(workspace) then
 			drop(h)
@@ -157,7 +162,8 @@ function HeldGuns.step(dt: number, now: number)
 			h.skin = skin
 			Patterns.wear(h.gun, skin)
 		end
-		if (root.CFrame.Position - eye).Magnitude > MAX_DISTANCE then
+		local off = root.CFrame.Position - eye
+		if off.Magnitude > MAX_DISTANCE or slow and off:Dot(view.LookVector) < -BEHIND then
 			continue
 		end
 		-- Pitch arrives about ten times a second, so glide between values

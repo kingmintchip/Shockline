@@ -29,7 +29,7 @@ local function newServer(o: any?)
 	local s: any = { now = MONDAY, clock = 0, data = {}, granted = {}, state = {}, team = {}, sent = {}, printed = {}, warned = 0, waiting = {} }
 	local loaded = {}
 	local added, removing = {}, {}
-	local remote: any = nil
+	local remote: any = {}
 	local task = {
 		spawn = function(f, ...)
 			local ok, err = coroutine.resume(coroutine.create(f), ...)
@@ -80,7 +80,7 @@ local function newServer(o: any?)
 		Profile = { get = function(p) return s.data[p] end, onLoaded = function(f) table.insert(loaded, f) end },
 		Units = { state = s.state, isPlayer = function(u) return not u.IsBot end, teamIndex = function(u) return s.team[u] end },
 		Config = { analyticsLog = options.log == true }, Host = Host, Modes = { id = "slayer", now = T.Modes.slayer, title = function() return T.Modes.slayer.name end }, World = { map = { title = "Confetti" } },
-		Remotes = { Device = "Device" }, Suspicion = { listen = function(_, f) remote = f end },
+		Remotes = { Device = "Device", Frames = "Frames" }, Suspicion = { listen = function(r, f) remote[r] = f end },
 	}
 	local names = setmetatable({}, { __index = function(_, k) return k end })
 	local function load(name)
@@ -121,7 +121,8 @@ local function newServer(o: any?)
 		s.state[p] = nil
 		table.remove(list, table.find(list, p))
 	end
-	function s.device(p, d) remote(p, d) end
+	function s.device(p, d) remote.Device(p, d) end
+	function s.frames(p, ...) remote.Frames(p, ...) end
 	return s
 end
 local function events(s, method, name: string?)
@@ -387,6 +388,21 @@ test("someone who quits in the first seconds is still counted, and returning pla
 	s.leave(q)
 	check(#events(s, "LogOnboardingFunnelStepEvent") == 1 and #s.sent == before + 2, "returning player")
 	check(s.sent[#s.sent][5]["2"] == "returning", "marked as new")
+end)
+
+test("each match says how smoothly it ran, and nonsense is ignored", function()
+	local s = newServer()
+	local p = s.join("p")
+	s.device(p, "phone"); s.load(p); s.run(1)
+	for _, bad in { 0 / 0, -5, 1e9, "60" } do
+		s.frames(p, bad, bad)
+	end
+	s.frames(p)
+	check(#events(s, "LogCustomEvent", "FrameRate") == 0, "nonsense counted")
+	s.frames(p, 47.6, 31.2); s.frames(p, 50, 40)
+	local average, low = events(s, "LogCustomEvent", "FrameRate"), events(s, "LogCustomEvent", "FrameRateLow")
+	check(#average == 1 and average[1][4] == 48 and #low == 1 and low[1][4] == 31, "one report at a time")
+	check(low[1][5]["1"] == "phone" and low[1][5]["2"] == "Confetti", "device and map")
 end)
 
 test("the shop's funnel, private servers, Studio, and Roblox refusing", function()

@@ -349,12 +349,15 @@ local function drawMelt(b: Body, age: number)
 	local m = b.melt :: any
 	local t = math.min(1, age / MELT_TIME)
 	-- sinks into its own puddle, slowly at first; the last of it fades, so nothing hangs out under a catwalk
-	b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
-	for _, d in b.model:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
-			d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+	if not m.gone then
+		b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
+		for _, d in b.model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
+				d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+			end
 		end
+		m.gone = t >= 1 -- only the puddle is left to change
 	end
 	local wide = 1.5 * S * (1 - (1 - t) ^ 2)
 	m.puddle.Size = Vector3.new(0.1, math.max(0.1, wide), math.max(0.1, wide))

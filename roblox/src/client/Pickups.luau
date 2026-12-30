@@ -9,6 +9,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Guns = require(Shared.Weapons.Guns)
 local Remotes = Shared:WaitForChild("Remotes")
 local Hud = require(script.Parent.Hud)
+local Quality = require(script.Parent.Quality)
 local Weapons = require(script.Parent.Weapons)
 local UserInputService = game:GetService("UserInputService")
 local S = T.S
@@ -18,6 +19,8 @@ local Pickups = {}
 local HEALTH = Color3.fromRGB(120, 255, 160)
 local GHOST = 0.8 -- how see-through the next item is while you wait for it
 local FAR = 90 * S -- pads further off than this don't move
+local FAR_SLOW = 30 * S -- the same on a device that struggles
+local BEHIND = 2 * S -- nor do those this far behind you
 
 type Shown = {
 	part: BasePart, -- the server's marker
@@ -25,6 +28,10 @@ type Shown = {
 	item: string?,
 	ready: boolean?,
 	model: Model?,
+	parts: { BasePart }, -- of the model
+	rests: { CFrame }, -- where each sits in it
+	fresh: boolean?, -- not yet lifted off the floor
+	at: Vector3?, -- where a dropped gun was last laid down
 	ring: BasePart?,
 	clock: TextLabel?,
 }
@@ -99,6 +106,14 @@ local function refresh(s: Shown)
 			end
 		end
 		m:PivotTo(CFrame.new(s.part.Position))
+		local pivot = m:GetPivot()
+		s.parts, s.rests, s.at, s.fresh = {}, {}, nil, true
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(s.parts, d)
+				table.insert(s.rests, pivot:ToObjectSpace(d.CFrame))
+			end
+		end
 		m.Parent = workspace
 		s.model = m
 	end
@@ -123,7 +138,7 @@ local function add(part: Instance)
 	if not part:IsA("BasePart") or shown[part] then
 		return
 	end
-	local s: Shown = { part = part, kind = part:GetAttribute("Kind") }
+	local s: Shown = { part = part, kind = part:GetAttribute("Kind"), parts = {}, rests = {} }
 	if not part:GetAttribute("Dropped") then
 		local ring = Instance.new("Part")
 		ring.Shape = Enum.PartType.Cylinder
@@ -260,26 +275,39 @@ end
 
 -- Every frame. `char` is your character while you are alive and in the match.
 function Pickups.step(dt: number, now: number, char: Model?)
-	local eye = workspace.CurrentCamera.CFrame.Position
+	local view = workspace.CurrentCamera.CFrame
+	local eye, look = view.Position, view.LookVector
+	local far = if Quality.level() < 1 then FAR_SLOW else FAR
+	local moved, places = {}, {} -- everything that floats, moved in one go: far cheaper than model by model
 	for _, s in shown do
 		refresh(s)
 		local at = s.part.Position
-		if (at - eye).Magnitude < FAR then
-			local model = s.model :: Model
-			if s.ring then
-				local lift = 0.55 + math.sin(now * 2 + at.X) * 0.08
-				model:PivotTo(CFrame.new(at + Vector3.new(0, lift * S, 0)) * CFrame.Angles(0, now * 1.2, 0))
-			else
-				model:PivotTo(CFrame.new(at + Vector3.new(0, 0.1 * S, 0)) * CFrame.Angles(0, at.X, math.pi / 2)) -- dropped: on its side
+		local off = at - eye
+		if not s.ring then
+			if s.at ~= at then -- dropped: on its side, and it stays there
+				s.at = at
+				;(s.model :: Model):PivotTo(CFrame.new(at + Vector3.new(0, 0.1 * S, 0)) * CFrame.Angles(0, at.X, math.pi / 2))
 			end
-			local back = s.part:GetAttribute("ReadyAt")
-			if s.clock and not s.ready and back then
-				local text = tostring(math.max(1, math.ceil(back - workspace:GetServerTimeNow())))
-				if s.clock.Text ~= text then
-					s.clock.Text = text
-				end
+		elseif s.fresh or off.Magnitude < far and off:Dot(look) > -BEHIND then
+			s.fresh = false
+			local lift = 0.55 + math.sin(now * 2 + at.X) * 0.08
+			local place = CFrame.new(at + Vector3.new(0, lift * S, 0)) * CFrame.Angles(0, now * 1.2, 0)
+			for i, rest in s.rests do
+				table.insert(moved, s.parts[i])
+				table.insert(places, place * rest)
 			end
 		end
+		local back = if s.clock and not s.ready and off.Magnitude < FAR then s.part:GetAttribute("ReadyAt") else nil
+		if back then
+			local text = tostring(math.max(1, math.ceil(back - workspace:GetServerTimeNow())))
+			if (s.clock :: TextLabel).Text ~= text then
+				(s.clock :: TextLabel).Text = text
+			end
+		end
+	end
+
+	if #moved > 0 then
+		workspace:BulkMoveTo(moved, places, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
 	offer = if char then findOffer(char) else nil

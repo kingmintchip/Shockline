@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Flight = require(Shared.Projectiles)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Audio = require(script.Parent.Audio)
 local Effects = require(script.Parent.Effects)
@@ -190,6 +191,9 @@ function Impacts.strike(char: Model)
 	weigh(0.07)
 end
 
+local walls: RaycastParams? = nil -- only the map; made once, because eight fighters can fire over a hundred shots a second
+local wallsOf: Instance? = nil
+
 -- Someone else's shot ended at `to`. If that was a wall, it sparks; bodies are left to Impacts.hit.
 function Impacts.landed(from: Vector3, to: Vector3)
 	local map = workspace:FindFirstChild("ShocklineMap")
@@ -197,10 +201,10 @@ function Impacts.landed(from: Vector3, to: Vector3)
 	if not map or way.Magnitude < 1 or Quality.level() < 0.5 then
 		return
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { map:FindFirstChild("Collision") :: Instance }
-	local res = workspace:Raycast(to - way.Unit * 0.5, way.Unit, params)
+	if wallsOf ~= map then
+		walls, wallsOf = Flight.mapParams(map), map
+	end
+	local res = workspace:Raycast(to - way.Unit * 0.5, way.Unit, walls)
 	if res then
 		sparks("wall", res.Position + res.Normal * 0.05)
 	end
