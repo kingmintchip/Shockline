@@ -277,6 +277,13 @@ local function bannerText(left: number): string
 	return workspace:GetAttribute("Result") or ""
 end
 
+-- On touch a message (Progress.luau) takes the hill line's place for a moment.
+function Hud.talking(on: boolean)
+	local hide = on and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	hillText.TextTransparency = if hide then 1 else 0
+	hillText.TextStrokeTransparency = if hide then 1 else 0.5
+end
+
 function Hud.hill(text: string, color: Color3)
 	hillText.Text = text
 	hillText.TextColor3 = color
