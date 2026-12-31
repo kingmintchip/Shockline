@@ -281,6 +281,11 @@ def ride(space, pad, x, z):
         vy = 12.2
     for _ in range(1200):
         vy -= GRAVITY * dt
+        if not pushed and pad.get("push") and pad.get("rise") and vy > 0:
+            # a pad with a rise holds you over its middle on the way up (Pads.rider)
+            cx, cz = x + (pad["pos"][0] - x) * 8 * dt, z + (pad["pos"][2] - z) * 8 * dt
+            if space.at(cx, y, cz):
+                x, z = cx, cz
         if not pushed and pad.get("push") and y > pad["pos"][1] + rise:
             vx, vz, pushed = pad["push"][0] * PAD_DRIFT, pad["push"][1] * PAD_DRIFT, True
         if space.at(x + vx * dt, y, z + vz * dt):

@@ -79,6 +79,14 @@ local LAYOUT = {
 		{ -14, 15.5, { "chill", "arc" } }, { 14, 15.5, { "chill", "arc" } }, -- Greenhouse Walk
 		{ -30, 0, "grenade" }, { 30, 0, "grenade" }, -- base decks
 	},
+	relay = {
+		{ 0, 0, { "rail", "rocket" } }, -- tower top: sees both decks, with no hard cover from the catwalks
+		{ 0, -19, { "blade" } }, -- Dish pit: under the bridge, so the Cleaver has to fight its way out
+		{ 0, 19, { "scatter", "swarm" } }, -- Solar pit
+		{ -13, -3, { "chill", "arc" } }, { 13, -3, { "chill", "arc" } }, -- courtyards, between each base and the tower
+		{ 0, -23.5, { "saucer", "marksman" } }, { 0, 23.5, { "saucer", "marksman" } }, -- both bridges, in the long catwalk lane
+		{ -26.5, 0, "grenade" }, { 26.5, 0, "grenade" }, -- base decks
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

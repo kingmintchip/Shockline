@@ -14,6 +14,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/coralline_visual.glb` - Coralline's look (49 pieces, about 26,400 triangles, 18 textures).
 - `assets/lumen_visual.glb` - Lumen Academy's look (67 pieces, about 11,100 triangles, 22 textures).
 - `assets/whirligig_visual.glb` - Whirligig Works' look (84 pieces, about 38,400 triangles, 18 textures), with its cogs and cartoon outlines.
+- `assets/relay_visual.glb` - Relay's look (33 pieces, about 32,000 triangles, 18 textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -647,6 +648,18 @@ Import `assets/whirligig_visual.glb` and set `Map` to `whirligig`. In Studio, ch
 
 `lune run tools/roblox/test_goo.luau` checks when the vat floods, who it burns and how bots get out. The cogs, the wheel and the
 outlines are made by `tools/roblox/factory_parts.py` as the map is exported.
+
+## Relay
+Import `assets/relay_visual.glb` and set `Map` to `relay`. In Studio, check:
+- The orange trim is on the west deck (-X), under the Ember spawns, and the radar dish is over the north wall (-Z).
+- An amber sunset: a painted sky from aubergine through burnt orange to gold, with a big striped sun low in the east. Cream walls
+  stay cream in the sun and go violet in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+- The lift in each bunker takes you up through the hatch and sets you down beside it on the roof, and bots use it. In the browser you
+  steer off it yourself; here it nudges you (`LIFTS`) unless you steer.
+- The four corner jump pads land you on the catwalks, through the gap in the railing.
+- You can't get onto the outer wall from a bunker's roof, or into the slot behind a base (`BARRIERS`, invisible, shots pass).
+- Every orange bench by a kiosk is solid. The browser's west side has them on the wrong side of the kiosk (`SHIFTS` moves them).
+- Its loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
