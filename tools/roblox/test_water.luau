@@ -1,4 +1,4 @@
--- Checks shared/Water.luau (Coralline's flooded pit) without Studio: lune run tools/roblox/test_water.luau
+-- Checks shared/Water.luau (Coralline's flooded pit and Cistern's channel) without Studio: lune run tools/roblox/test_water.luau
 local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
 local Vector3, Instance = roblox.Vector3, roblox.Instance
 local S = 1 / 0.28
@@ -33,4 +33,14 @@ stand(1, -1, -5)
 assert(Water.wayOut(hum) == Vector3.new(0, 0, -1), "way out north")
 stand(0, 0, 9)
 assert(Water.wayOut(hum) == nil, "nowhere to leave")
+
+root:FindFirstChild("Water"):Destroy()
+Water.build(load("roblox/src/shared/Maps/Cistern.luau"), root)
+for _, c in { { "in the channel", 0, -1.2, 7, 0.65 }, { "at its end", 4, -1.2, 22, 0.65 }, { "on a bridge", 0, 0, 12, 1 }, { "beside it", 6, 0, 7, 1 } } do
+	stand(c[2], c[3], c[4])
+	assert(Water.pace(hum) == c[5], `{c[1]}: pace {Water.pace(hum)}`)
+	assert(not Water.muffles(hum), `{c[1]}: not muffled`)
+end
+stand(-1, -1.2, 22)
+assert(Water.wayOut(hum) == Vector3.new(-1, 0, 0), "out by the side, not into the end wall")
 print("ok")

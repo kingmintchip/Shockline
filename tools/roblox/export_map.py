@@ -34,6 +34,10 @@ LOOKS = {
                   "skyGrad": [0x5a8ad8, 0xb8d0f0, 0xffe08a]},
     "spindle": {"sky": 0x8a70ff, "ground": 0x1a0a2a, "sun": 0xb8a8ff, "fog": [0x0a0814, 30, 120],
                 "skyGrad": [0x05030c, 0x2a0a3a, 0x8a1a6a]},
+    "relay": {"sky": 0xffd2a8, "ground": 0x6a3a22, "sun": 0xffc080, "fog": [0xc07a58, 50, 170],
+              "skyGrad": [0x3a1430, 0xc8582e, 0xffb860]},
+    "cistern": {"sky": 0xeef4f8, "ground": 0x5a5650, "sun": 0xf4f2ea, "fog": [0x9aa6ac, 45, 160],
+                "skyGrad": [0x6a8098, 0xa8b8c4, 0xe4e6e0]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -166,6 +170,28 @@ LIGHTING = {
         "backdrop": [40, 24, 74],
         "lights": [{"pos": [x, 6.2, z], "range": 16, "color": [255, 90, 200] if (x == 0) == (z > 0) else [90, 232, 255],
                     "brightness": 1.2} for z in (-9, 9) for x in (-20, 0, 20)]},
+    # Supergraphic ultramodern: an amber 1970s sunset over a canyon. The painted sky goes from aubergine through burnt orange to
+    # gold behind the walls, warm sun rakes in from +X and the shade is violet. No lamps, as in the browser: it is all outdoors.
+    # First values, not yet seen in Studio.
+    "relay": {
+        "lighting": {"ClockTime": 15.6, "Brightness": 2.6, "ExposureCompensation": -0.1, "Ambient": [92, 66, 80],
+                     "OutdoorAmbient": [146, 106, 112], "ColorShift_Top": [110, 66, 24], "EnvironmentDiffuseScale": 0.15,
+                     "EnvironmentSpecularScale": 0.25},
+        "atmosphere": {"Density": 0.16, "Haze": 0, "Glare": 0, "Color": [192, 122, 88], "Decay": [192, 122, 88]},
+        "grade": {"Saturation": 0.18, "TintColor": [255, 240, 228]},
+        "bloom": {"Intensity": 0.4, "Size": 22, "Threshold": 1.7},
+        "sky": {"top": [58, 20, 48], "middle": [150, 62, 48], "low": [255, 170, 84], "away": [206, 92, 46], "ground": [96, 50, 36],
+                "sun": [[255, 226, 96], [255, 104, 120]]}},
+    # Cassette futurism: a pumping works under a flat slate-blue overcast, with no sun to see and no lamps. Pale beige housings that
+    # go mauve in the shade, over near-black rubber floors. First values, not yet seen in Studio.
+    "cistern": {
+        "lighting": {"ClockTime": 14.4, "Brightness": 2, "ExposureCompensation": -0.4, "Ambient": [84, 78, 88],
+                     "OutdoorAmbient": [148, 138, 148], "ColorShift_Top": [16, 14, 6], "EnvironmentDiffuseScale": 0.3,
+                     "EnvironmentSpecularScale": 0.3},
+        "atmosphere": {"Density": 0.16, "Haze": 0, "Glare": 0, "Color": [154, 166, 172], "Decay": [154, 166, 172]},
+        "grade": {"Saturation": 0.1, "TintColor": [255, 248, 250]},
+        "sky": {"top": [84, 104, 128], "middle": [106, 128, 152], "low": [168, 184, 196], "away": [168, 184, 196],
+                "ground": [120, 130, 138]}},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -177,11 +203,16 @@ TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 15
 PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False, "metal": False},
                         "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}},
           "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False}},
-          "spindle": {"M_Kit_Laser_Chrome": {"color": [176, 180, 204], "neon": False, "metal": False}}}
+          "spindle": {"M_Kit_Laser_Chrome": {"color": [176, 180, 204], "neon": False, "metal": False}},
+          "relay": {"M_Prop_Solar": {"color": [29, 42, 68], "neon": False, "metal": False}}}
 
 # How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
 GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5},
          "spindle": {f"M_Grey_{k}": 1.5 for k in ("Floor", "Pit", "Ramp", "Wall", "Deck", "Ceiling")}}
+
+# Maps whose glow pictures are only small lights on pale walls. They are painted on (bake_glow) and left out of the export, since
+# the importer breaks them and each would have to be mended by hand after every import.
+PAINTED_GLOW = {"cistern"}
 
 # Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
 # (dressVisual in src/world.js leaves out the same).
@@ -189,7 +220,9 @@ SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "
              "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"],
              "lumen": ["Rails", "PickupPads", "Dome", "DomePosts", "DomePosts-col"],
              "whirligig": ["Ink", "Rails", "PickupPads", "VatLip", "DockTrim", "Conveyor"],
-             "spindle": ["Rails", "PickupPads", "AtriumGlass-col"]}
+             "spindle": ["Rails", "PickupPads", "AtriumGlass-col"],
+             "cistern": ["Rails", "PickupPads"],
+             "relay": ["Rails", "PickupPads"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
 # a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z. With off 0 they never stop.
@@ -238,10 +271,23 @@ SEA = {"coralline": {"bubbles": 3.2, "tile": 7.5, "strength": 0.2, "pit": [-7, -
 
 # How far up the platform over a jump pad is, where the browser's own number (padRise, 3 m) is too low for Roblox, whose
 # players would start to drift before they are over its edge. A table goes by the height of the pad's own floor.
-RISES = {"coralline": 3.5, "spindle": {-2.0: 5.0}}  # Spindle: from the atrium floor to the balconies, 4.75 m up
+# Relay's is the browser's own height, but listing it holds riders clear of the railings beside its pads. Spindle's are from the
+# atrium floor to the balconies, 4.75 m up.
+RISES = {"coralline": 3.5, "relay": 3, "spindle": {-2.0: 5.0}}
 
 # Rooms with light gravity (the plan's LowGravity zone): the share of normal in there, as gravityScale in src/world.js.
 FLOAT = {"spindle": 0.38}
+
+# Lifts that need a nudge: push (x, z; the pad drifts you that way once you are up) and rise as in RISES. x says which side's.
+# Relay's go up through a hatch in a bunker's roof, where the browser leaves it to you to steer off the hole. The nudge is toward
+# the roof's side, which has a wall to stop at (its front has none), and steering still wins. Bots need it to use the lift at all.
+LIFTS = {"relay": [{"x": -1, "push": [0, 1], "rise": 3.5}, {"x": 1, "push": [0, -1], "rise": 3.5}]}
+
+# Pieces of scenery to move, where the browser's look and its collision disagree: every vertex of that mesh and material inside
+# the box min to max goes `by` (all x, y, z in metres). Relay's western kiosks have their bench on the wrong side, which left an
+# invisible step on the other one.
+SHIFTS = {"relay": [{"mesh": "Kiosks", "material": "M_Kit_Ultra_Orange", "min": [-20.65, -0.1, z - 0.85], "max": [-19.35, 1.1, z + 0.85],
+                     "by": [3.6, 0, 0]} for z in (-19, 19)]}
 
 # Planets you can ride, copied from look.orrery in src/world.js: they circle the middle of the map, `period` seconds a lap at
 # `radius` metres. The top of each platform, 2 * half wide and `thick` deep, is at mid + amp * cos(2 * angle).
@@ -259,6 +305,12 @@ HOPS = {
 # Meshes that are a thin shell facing out but only ever seen from inside. Roblox may draw one side only, so turn them in.
 # "Mesh/Material" turns only the piece in that material.
 INWARD = {"halcyon": ["Dome"], "lumen": ["Dome/M_Schol_Navy"]}
+
+
+# Invisible barriers to add (x0, z0, x1, z1, bottom, top, in metres), which stop bodies but not shots. Relay's fill the 0.6 m slot
+# behind each base deck, which only Roblox's slimmer bodies fit into, and keep the bunkers' roofs from being a way onto the outer
+# wall, 9 m up with the whole map in view.
+BARRIERS = {"relay": [[-37, -10, -36, 10, 0, 14], [36, -10, 37, 10, 0, 14]]}
 
 
 def read_glb(path):
@@ -335,6 +387,28 @@ def turn_inward(j, binchunk, names):
             for k in ("min", "max"):
                 if flip:
                     a.pop(k, None)
+    return bytes(b)
+
+
+def shift(j, binchunk, moves):
+    """Move the vertices each entry of SHIFTS names, and measure the pieces again."""
+    b = bytearray(binchunk)
+    for s in moves:
+        moved = 0
+        for prim in (p for m in j["meshes"] if m["name"] == s["mesh"] for p in m["primitives"]
+                     if j["materials"][p["material"]]["name"] == s["material"]):
+            a = j["accessors"][prim["attributes"]["POSITION"]]
+            v = j["bufferViews"][a["bufferView"]]
+            assert v.get("byteStride", 12) == 12, "interleaved vertices"
+            at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            points = [struct.unpack_from("<3f", b, at + 12 * i) for i in range(a["count"])]
+            for i, p in enumerate(points):
+                if all(lo <= c <= hi for lo, c, hi in zip(s["min"], p, s["max"])):
+                    points[i] = tuple(c + d for c, d in zip(p, s["by"]))
+                    struct.pack_into("<3f", b, at + 12 * i, *points[i])
+                    moved += 1
+            a["min"], a["max"] = [min(c) for c in zip(*points)], [max(c) for c in zip(*points)]
+        assert moved, f"nothing to move in {s}"
     return bytes(b)
 
 
@@ -425,8 +499,13 @@ def main(name):
         n.pop("children", None)
     j["scenes"] = [{"name": f"{name}_visual", "nodes": list(range(len(keep)))}]
     j["scene"] = 0
+    binchunk = shift(j, binchunk, SHIFTS.get(name, []))
     binchunk = turn_inward(j, binchunk, INWARD.get(name, []))
     binchunk = bake_glow(j, binchunk)
+    if name in PAINTED_GLOW:
+        for mat in j["materials"]:
+            if mat.pop("emissiveTexture", None):
+                mat.pop("emissiveFactor", None)
     spins = []
     if name in FACTORY:
         import factory_parts
@@ -444,6 +523,7 @@ def main(name):
     for c in level["cols"]:
         role = "rail" if RAILING.search(c["part"]) else "solid"
         cols.append([c["x0"], c["z0"], c["x1"], c["z1"], c["b"]] + c["tops"] + [role])
+    cols += [[x0, z0, x1, z1, low] + [high] * 4 + ["rail"] for x0, z0, x1, z1, low, high in BARRIERS.get(name, [])]
     markers = [{"kind": m["kind"], "sub": m["sub"], "pos": [m["x"], m["y"], m["z"]], "push": m.get("push")} for m in level["markers"]]
     for m, src in zip(markers, level["markers"]):
         if src.get("rise"):
@@ -453,6 +533,10 @@ def main(name):
             rise = rise.get(src["y"]) if isinstance(rise, dict) else rise
             if rise:
                 m["rise"] = rise
+        elif m["kind"] == "Lift":
+            for own in LIFTS.get(name, []):
+                if own["x"] * m["pos"][0] > 0:
+                    m["push"], m["rise"] = own["push"], own["rise"]
     for m in markers:
         if m["kind"] == "Pickup":
             # Spindle's plan draws four pads over its planters, which leaves them buried inside: put those on top
@@ -525,7 +609,7 @@ def main(name):
     water = next((z for z in level.get("zones") or [] if z["name"] == "Water"), None)
     if water:
         L.append("\t-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear")
-        L.append(f"\twater = {lua({'speed': level.get('waterSpeed', 0.65), 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
+        L.append(f"\twater = {lua({'speed': level.get('waterSpeed') or 0.65, 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
     light = next((z for z in level.get("zones") or [] if z["name"] == "LowGravity"), None)
     if light:
         L.append("\t-- a room where everything falls slower: the share of normal gravity in there (shared Float.luau)")

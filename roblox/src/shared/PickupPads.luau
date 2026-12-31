@@ -71,6 +71,14 @@ local LAYOUT = {
 		{ 0, 15, { "blade" } }, -- south ring corridor: short sightlines and corners, made for the Cleaver
 		{ -24, 0, "grenade" }, { 24, 0, "grenade" }, -- docks
 	},
+	cistern = {
+		{ 0, -7, { "rail", "swarm" } }, -- all three power weapons wait down in the slow coolant channel, between the bridges
+		{ 0, 7, { "scatter", "blade" } },
+		{ 0, 20, { "orb", "rocket" } },
+		{ -10, -18, { "saucer", "marksman" } }, { 10, -18, { "saucer", "marksman" } }, -- north lane
+		{ -10, 18, { "chill", "arc" } }, { 10, 18, { "chill", "arc" } }, -- south lane
+		{ -22, 0, "grenade" }, { 22, 0, "grenade" }, -- middle lane, by each intake
+	},
 	coralline = {
 		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
 		{ 0, -21, { "rail", "swarm" } }, -- Rail Grotto, a dead end
@@ -85,6 +93,14 @@ local LAYOUT = {
 		{ -14, -18, { "saucer", "marksman" } }, { 14, -18, { "saucer", "marksman" } }, -- Hall of Maps
 		{ -14, 15.5, { "chill", "arc" } }, { 14, 15.5, { "chill", "arc" } }, -- Greenhouse Walk
 		{ -30, 0, "grenade" }, { 30, 0, "grenade" }, -- base decks
+	},
+	relay = {
+		{ 0, 0, { "rail", "rocket" } }, -- tower top: sees both decks, with no hard cover from the catwalks
+		{ 0, -19, { "blade" } }, -- Dish pit: under the bridge, so the Cleaver has to fight its way out
+		{ 0, 19, { "scatter", "swarm" } }, -- Solar pit
+		{ -13, -3, { "chill", "arc" } }, { 13, -3, { "chill", "arc" } }, -- courtyards, between each base and the tower
+		{ 0, -23.5, { "saucer", "marksman" } }, { 0, 23.5, { "saucer", "marksman" } }, -- both bridges, in the long catwalk lane
+		{ -26.5, 0, "grenade" }, { 26.5, 0, "grenade" }, -- base decks
 	},
 }
 
