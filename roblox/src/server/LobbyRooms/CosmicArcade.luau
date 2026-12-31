@@ -54,23 +54,23 @@ local function booth(x: number, z: number)
 end
 
 local function snackBar()
-	for i = 0, 13 do
+	for i = 0, 10 do
 		for j = 0, 1 do
-			box(at(-1.75 + i * 0.5, 0.05 + j * 0.5, 7), Vector3.new(0.5, 0.5, 0.5), if (i + j) % 2 == 0 then INK else hex("f4f4f4"))
+			box(at(5.1 + i * 0.5, 0.05 + j * 0.5, 7), Vector3.new(0.5, 0.5, 0.5), if (i + j) % 2 == 0 then INK else hex("f4f4f4"))
 		end
 	end
-	solid(box(at(1.5, 1.05, 6.95), Vector3.new(7.3, 0.1, 0.8), CYAN))
-	for i = 0, 4 do
-		local x = -0.5 + i
+	solid(box(at(7.6, 1.05, 6.95), Vector3.new(5.8, 0.1, 0.8), CYAN))
+	for i = 0, 3 do
+		local x = 6 + i * 1.05
 		light(cylinder(x, 0, 6.1, 0.08, 0.7, STEEL, M.Metal))
 		cylinder(x, 0.7, 6.1, 0.48, 0.13, PINK)
 	end
 	-- popcorn
-	box(at(-1, 1.15, 7), Vector3.new(0.7, 0.9, 0.6), RED)
-	light(box(at(-1, 1.35, 6.69), Vector3.new(0.55, 0.5, 0.03), hex("ffe9a0"), M.Neon))
-	local sign = light(box(at(1.5, 3.3, 7.85), Vector3.new(6.4, 0.9, 0.2), INK))
+	box(at(5.6, 1.15, 7), Vector3.new(0.7, 0.9, 0.6), RED)
+	light(box(at(5.6, 1.35, 6.69), Vector3.new(0.55, 0.5, 0.03), hex("ffe9a0"), M.Neon))
+	local sign = light(box(at(7.6, 3.3, 7.85), Vector3.new(5.8, 0.9, 0.2), INK))
 	for _, y in { 3.35, 4.08 } do
-		light(box(at(1.5, y, 7.73), Vector3.new(6.2, 0.06, 0.05), YELLOW, M.Neon))
+		light(box(at(7.6, y, 7.73), Vector3.new(5.6, 0.06, 0.05), YELLOW, M.Neon))
 	end
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
@@ -96,7 +96,7 @@ local function machines()
 	end
 	Kit.airHockey(at(0, 0, -1), hex("5a2ab0"), CYAN)
 	-- claw machine
-	local x, z = -5, 6.9
+	local x, z = -9.8, 6.9
 	solid(box(at(x, 0, z), Vector3.new(1.7, 0.9, 1.7), PINK))
 	box(at(x, 0.9, z), Vector3.new(1.6, 1.4, 1.6), hex("bfefff")).Transparency = 0.8
 	solid(box(at(x, 2.3, z), Vector3.new(1.7, 0.45, 1.7), PINK))
@@ -104,7 +104,7 @@ local function machines()
 	light(box(at(x, 1.95, z), Vector3.new(0.06, 0.35, 0.06), STEEL, M.Metal))
 	local random = Random.new(3)
 	for i = 1, 12 do
-		light(ball(x + random:NextNumber(-0.6, 0.6), random:NextNumber(1.07, 1.4), z + random:NextNumber(-0.6, 0.6), 0.34, BRIGHT[i % 5 + 1], M.Fabric))
+		light(ball(x + random:NextNumber(-0.6, 0.6), random:NextNumber(1.07, 1.4), z + random:NextNumber(-0.6, 0.6), 0.34, BRIGHT[i % 5 + 1]))
 	end
 end
 

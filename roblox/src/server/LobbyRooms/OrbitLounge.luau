@@ -7,13 +7,14 @@ local hex = Color3.fromHex
 local M = Enum.Material
 local WHITE, STEEL, BRASS = hex("f6efe2"), hex("dcdcdc"), hex("c9a04a")
 local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
+local WALL = hex("e6d3b3") -- not white, or the white text on screen is hard to read
 local STRIPES = { RED, ORANGE, YELLOW, TEAL }
 local HOLOGRAM = hex("8feaff")
 local PIT = -0.9 -- z of the middle of the round couch
 
 local function walls()
-	Kit.shell({ hex("e6dccb"), M.SmoothPlastic }, { WHITE, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
-	Kit.windows(WHITE)
+	Kit.shell({ hex("d6c6ac"), M.SmoothPlastic }, { WALL, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
+	Kit.windows(WALL)
 	for i, c in STRIPES do
 		local y = 0.05 + i * 0.16
 		for _, side in { -1, 1 } do
@@ -52,7 +53,7 @@ local function eggChair(x: number, z: number, turn: number, color: Color3)
 	light(cylinder(x, 0.06, z, 0.12, 0.35, STEEL, M.Metal))
 	solid(ball(x, 1, z, 1.35, WHITE))
 	local front = at(x, 1, z, turn) * CFrame.new(0, 0, 0.2)
-	light(ball(front.X, 1, front.Z, 1.12, color, M.Fabric))
+	light(ball(front.X, 1, front.Z, 1.12, color))
 end
 
 local function furniture()
@@ -75,18 +76,21 @@ local function furniture()
 		local x = 5.2 + i * 1.2
 		light(cylinder(x, 0, 5.5, 0.5, 0.05, STEEL, M.Metal))
 		light(cylinder(x, 0.05, 5.5, 0.08, 0.65, STEEL, M.Metal))
-		cylinder(x, 0.7, 5.5, 0.5, 0.14, if i % 2 == 0 then TEAL else YELLOW, M.Fabric)
+		cylinder(x, 0.7, 5.5, 0.5, 0.14, if i % 2 == 0 then TEAL else YELLOW)
 	end
 	light(box(at(7, 1.66, 7.75), Vector3.new(5, 0.08, 0.4), ORANGE))
 	for i = 0, 6 do
 		light(cylinder(5 + i * 0.65, 1.74, 7.75, 0.16, 0.4, STRIPES[i % 4 + 1]))
 	end
-	couch(at(-6.6, 0, 7, 180), 4, TEAL, hex("47b3ab"))
-	for _, spot in { { -10.2, 6.8 }, { -10.2, -7.1 }, { 10.2, -7.1 }, { 4, 7.2 } } do
+	couch(at(-7.8, 0, 7, 180), 4, TEAL, hex("47b3ab"))
+	for _, spot in { { -10.3, 5 }, { -10.2, -7.1 }, { 10.2, -7.1 } } do
 		plant(spot[1], spot[2], WHITE)
 	end
+	-- hanging globes: over the bar and the couch, and one high over the table, where they cover no board
+	light(cylinder(0, 4.5, PIT, 0.03, 0.5, BRASS, M.Metal))
+	light(ball(0, 4.45, PIT, 0.7, hex("fff0c8"), M.Neon))
 	for _, side in { -1, 1 } do
-		for _, globe in { { 7.6, 3.9, -2.8 }, { 7.6, 3.7, 3 }, { 5.4, 4.1, 0.4 } } do
+		for _, globe in { { 8.6, 3.6, 6.4 }, { 5.6, 3.8, 6.4 } } do
 			light(cylinder(side * globe[1], globe[2], globe[3], 0.03, 5 - globe[2], BRASS, M.Metal))
 			light(ball(side * globe[1], globe[2], globe[3], 0.7, hex("fff0c8"), M.Neon))
 		end

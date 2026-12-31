@@ -105,6 +105,16 @@ for _, name in { "rec", "orbit", "arcade" } do
 			end
 		end
 	end
+	-- the camera stands behind whoever arrives
+	for x = -4.2, 4.2, 0.4 do
+		for z = 5.4, 7.8, 0.4 do
+			for _, p in parts do
+				for _, y in { 0.7, 1.4, 2.1, 2.8 } do
+					assert(gap(p, Vector3.new(x, y, z)) > 0.15, `{name}: {p.CFrame.Position / S} {p.Size / S} is in the camera's way`)
+				end
+			end
+		end
+	end
 	if process.args[1] then
 		local out = {}
 		for _, p in parts do
