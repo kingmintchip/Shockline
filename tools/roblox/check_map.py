@@ -4,6 +4,7 @@ Runs the real MapBuilder.luau in lune (https://github.com/lune-org/lune) on the 
   * import   what File > Import 3D does to the look (1 m = 1 stud, any quarter turn, colours lost) is undone
   * spawns   every spawn stands on the floor with room for a body
   * traps    nowhere a player can get into from a spawn is a place they can't get out of
+  * grates   the same with either set of shop grates down, on a map that has them
   * pads     every jump pad throws you onto something higher, without hitting your head on the way
   * look     scenery at body height that you would walk straight through (a warning, not a failure)
   * budget   pieces, triangles and textures, against what a phone can draw
@@ -174,6 +175,7 @@ for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChi
 	end
 end
 out.markers, out.size, out.hops = MAP.markers, MAP.size, MAP.hops or {}
+out.shutters = MAP.shutters and MAP.shutters.list or {}
 print("RESULT" .. serde.encode("json", out))
 '''
 
@@ -441,6 +443,12 @@ def main(name, lune):
             for mesh, at in through.items():
                 print(f"  warning: you can walk through {mesh}, {len(at)} spots, such as {at[len(at) // 2]}")
             bad += [f"body {r} m: {p}" for p in problems]
+        for k in sorted({g[5] for g in level["shutters"]}):
+            down = [{"wedge": False, "rail": True, "low": [0, 0], "min": [x0, 0, z0], "max": [x1, h, z1]}
+                    for x0, z0, x1, z1, h, s in level["shutters"] if s == k]
+            problems, _, _, _, summary = check_body({**level, "cols": level["cols"] + down}, 0.4)
+            print(f"grates of set {k} down: {summary}")
+            bad += [f"with set {k} down: {p}" for p in problems]
     for b in bad:
         print("FAIL", b)
     print("ok" if not bad else f"{len(bad)} problem(s)")
