@@ -17,6 +17,7 @@
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Grates     Palmside's shop grates rolling up and down
 --   SeaLight   Coralline's rippling light, and the bubbles in its tubes
+--   Planets    the planets you can ride in Lumen Academy
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped helmets and confetti
@@ -82,6 +83,7 @@ local Onboarding = require(script.Parent.Onboarding)
 local Patterns = require(script.Parent.Patterns)
 local Pickups = require(script.Parent.Pickups)
 local Projectiles = require(script.Parent.Projectiles)
+local Planets = require(script.Parent.Planets)
 local Progress = require(script.Parent.Progress)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
@@ -132,6 +134,7 @@ Onboarding.start()
 
 RunService.RenderStepped:Connect(function(dt)
 	local now = os.clock()
+	Planets.step()
 	Quality.step(dt)
 	Frames.step(dt, workspace:GetAttribute("Phase") == "Playing" and not Round.inLobby())
 	local char = player.Character
@@ -172,6 +175,7 @@ end)
 
 RunService.PreSimulation:Connect(function(dt)
 	-- movement sets speeds, so it runs right before the physics, which goes on even while nothing is drawn
+	Planets.move()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?

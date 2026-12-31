@@ -63,6 +63,13 @@ local LAYOUT = {
 		{ -16, -16, { "chill", "arc" } }, { 16, -16, { "chill", "arc" } }, -- side grottos
 		{ -20, -10, "health" }, { 20, -10, "health" }, -- beside each base
 	},
+	lumen = {
+		{ 0, 0, { "rocket", "scatter" } }, -- Time Capsule pit under the observatory: a dead end with one ramp out
+		{ 0, 2.4, { "rail", "swarm" } }, -- observatory: ride a planet up, or take the one jump pad in full view
+		{ -14, -18, { "saucer", "marksman" } }, { 14, -18, { "saucer", "marksman" } }, -- Hall of Maps
+		{ -14, 15.5, { "chill", "arc" } }, { 14, 15.5, { "chill", "arc" } }, -- Greenhouse Walk
+		{ -30, 0, "grenade" }, { 30, 0, "grenade" }, -- base decks
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

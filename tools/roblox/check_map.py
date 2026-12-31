@@ -77,6 +77,7 @@ roblox.implementMethod("Model", "GetBoundingBox", function(m)
 	return rot * CFrame.new((lo + hi) * 0.5), hi - lo
 end)
 roblox.implementMethod("Lighting", "GetSunDirection", function() return Vector3.new(-0.8, 0.6, 0) end)
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 0 end)
 roblox.implementMethod("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
 -- Good enough for what the shared modules use it for: straight down onto the collision parts (a wedge counts as its box).
 roblox.implementMethod("Workspace", "Raycast", function(ws, from, dir)
@@ -165,7 +166,7 @@ for quarter = 0, 3 do
 	table.insert(out.errors, worst)
 end
 for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChildren() do
-	if p.Name ~= "Fence" then
+	if p:IsA("BasePart") and p.Name ~= "Fence" then -- a folder holds what moves (Lumen's planets), which is never in the way for long
 		local half = (p.CFrame - p.CFrame.Position):VectorToWorldSpace(p.Size * 0.5)
 		local low = p.CFrame.LookVector -- a wedge slopes down toward its front
 		local at = p.CFrame.Position * (1 / S)
