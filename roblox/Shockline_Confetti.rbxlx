@@ -25415,6 +25415,7 @@ return {
 	marksman_3 = 79677951913887,
 	marksman_far_1 = 102270826769178,
 	marksman_far_2 = 86191717162369,
+	maps = 72806287720811, -- art/audio/roblox3, goes with MapSounds.luau
 	meleeKill_1 = 136573100267721,
 	meleeKill_2 = 95100293969492,
 	meleeKill_far_1 = 129161689092755,

@@ -580,12 +580,15 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
 - It reads as a mall at night: floors lit pink and aqua, dark walls with glowing cornices, neon shop signs, and a violet sky, not
   Roblox's own, through the skylight. The roof throws no shadow on the floor. `LIGHTING`, `PAINTS`, `GLOWS` and `SHADELESS` in
   `tools/roblox/export_map.py` have the values.
+- The importer leaves the glow pictures of `Signs`, `Walls-col` and `Lintels-col` pointing at files that don't exist, and scripts
+  may not set them. After every import, set `EmissiveMaskContent` on their SurfaceAppearances by hand: `rbxassetid://111711212571724`
+  for the signs, `rbxassetid://74396116349965` for the walls and lintels.
 - The two glass lifts by the fountain land you on the skylight bridge. Bots use them.
 - 42 s into a match a chime and a message warn you, and at 45 s the shop grates swap over 3 s: those under a pink strip come down and
   those under an aqua one go up. 45 s later they swap back. You can shoot and see through a grate that is down, but not walk
   through it, and one never closes on someone in its doorway. A shop whose grates are down can be left through the one next door.
 - Bots take the shops whose grates are up, and don't run against the others.
-- Its background loop, the chime and the rattle play, once `maps` has an id in `src/client/SoundIds.luau`.
+- Its background loop, the chime and the rattle come from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
 `lune run tools/roblox/test_shutters.luau` checks when the grates swap and what bots plan for.
 
