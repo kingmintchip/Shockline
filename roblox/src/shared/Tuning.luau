@@ -65,18 +65,19 @@ T.Assist = {
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
 --   chill: how much of the way to frozen each hit takes someone (see T.Chill)
+--   rumble: how the controller shakes with each shot: how strong (0 to 1) and for how many milliseconds
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
 		cooldown = 0.46, damage = 7, headMult = 3.3, spread = 0.004, mag = 36, reserve = 108,
 		reload = 1.9, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 210, 122),
-		kick = 0.9, priority = 3, botRange = { 6 * S, 45 * S },
+		kick = 0.9, rumble = { 0.4, 50 }, priority = 3, botRange = { 6 * S, 45 * S },
 	},
 	pistol = {
 		id = "pistol", name = "Mag Pistol", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.2, damage = 15, headMult = 3.3, spread = 0.008, mag = 12, reserve = 48,
 		reload = 1.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 233, 176),
-		kick = 2.5, priority = 2, botRange = { 3 * S, 32 * S },
+		kick = 2.5, rumble = { 0.6, 80 }, priority = 2, botRange = { 3 * S, 32 * S },
 	},
 	scatter = {
 		id = "scatter", name = "Scatter Cannon", mode = "auto", burst = 1, burstGap = 0, kind = "pellets", pellets = 9,
@@ -84,25 +85,25 @@ T.Weapons = {
 		-- up to 2.5 m about 6 of the 9 pellets kill; half as strong by 9 m, chip damage past 13 m
 		falloff = { { 2.5 * S, 1.6 }, { 5 * S, 1 }, { 13 * S, 0.2 } },
 		reload = 2.2, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 179, 107),
-		kick = 6, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
+		kick = 6, rumble = { 1, 220 }, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
 	},
 	rail = {
 		id = "rail", name = "Longshot Rail", mode = "semi", burst = 1, burstGap = 0, headInstakill = true, scope = true,
 		cooldown = 0.9, damage = 85, spread = 0, hipSpread = 0.03, mag = 4, reserve = 8, -- hipSpread: when not zoomed in
 		reload = 2.6, zoom = 5, range = 200 * S, tracer = Color3.fromRGB(255, 79, 216),
-		kick = 4.5, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
+		kick = 4.5, rumble = { 0.9, 300 }, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
 	},
 	orb = {
 		id = "orb", name = "Bounce Orb", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "orb",
 		cooldown = 1.1, damage = 0, spread = 0, mag = 1, reserve = 2,
 		reload = 1.6, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(63, 246, 255),
-		kick = 3.5, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
+		kick = 3.5, rumble = { 0.7, 160 }, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
 	},
 	rocket = {
 		id = "rocket", name = "Comet Launcher", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "comet",
 		cooldown = 0.85, damage = 0, spread = 0, mag = 2, reserve = 4,
 		reload = 2.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 176, 96),
-		kick = 5, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
+		kick = 5, rumble = { 1, 240 }, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
 	},
 	-- Fire or melee slashes. A foe in reach turns the crosshair red, and the slash then launches you at them.
 	-- Every hit kills. mag is the battery: each slash uses a charge, and there is no reload.
@@ -112,7 +113,7 @@ T.Weapons = {
 		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, nearRange = 2.4 * S, nearCone = 0.75, cock = 0.075,
 		stopAt = 2.4 * 0.75 * S, rise = 1.5 * S,
 		tracer = Color3.fromRGB(255, 122, 42),
-		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
+		kick = 0, rumble = { 0.5, 90 }, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
 
 	-- The field weapons: on side pads, back sooner than the big ones.
@@ -122,28 +123,28 @@ T.Weapons = {
 		cooldown = 0.085, spinCooldown = 0.06, spinUp = 1.5, spinDown = 2,
 		damage = 4.2, shieldMult = 1.6, healthMult = 0.9, spread = 0.035, mag = 50, reserve = 150,
 		reload = 1.8, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(127, 246, 255),
-		kick = 0.25, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
+		kick = 0.25, rumble = { 0.4, 60 }, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
 	},
 	-- Long range. One careful shot at a time, for people who hit heads.
 	marksman = {
 		id = "marksman", name = "Coil Marksman", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.42, damage = 16, headMult = 3.3, spread = 0.002, mag = 10, reserve = 30,
 		reload = 2.0, zoom = 3, range = 200 * S, tracer = Color3.fromRGB(255, 168, 96),
-		kick = 3.2, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
+		kick = 3.2, rumble = { 0.6, 110 }, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
 	},
 	-- Round corners. Discs fly flat, bounce off two walls and can come back at you; two hits kill.
 	saucer = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
+		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
 		id = "chill", name = "Chill Ray", mode = "auto", burst = 1, burstGap = 0, chill = 0.14,
 		cooldown = 0.1, damage = 4, spread = 0.012, mag = 60, reserve = 120,
 		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
-		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
+		kick = 0.1, rumble = { 0.25, 50 }, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
 	},
 
 	-- Not a gun: the core in the Live Wire mode, held in place of both guns. Fire or melee swings it, with a melee strike's

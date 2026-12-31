@@ -2,9 +2,9 @@
 -- Movement. Walking, jumping and looking are Roblox's own controls, so they work the way players expect.
 -- Built on Roblox's Input Action System: one action, several bindings. (Server Authority needs that too, if we ever use it.)
 --
--- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
--- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
--- flips it), View for the scoreboard, down on the D-pad for the menus.
+-- The controller layout is what most shooters use: RT fire, LT zoom while held, LB throw a grenade, left on the D-pad change
+-- its kind, X reload (hold it to swap for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the
+-- right stick to zoom (each press flips it), View for the scoreboard, down on the D-pad for the menus.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -47,8 +47,8 @@ local ACTIONS: { [string]: Action } = {
 		end,
 		release = function() Pickups.setHeld(false) end,
 	},
-	Throw = { keys = { K.G, K.ButtonL2 }, button = "Throw", press = Weapons.throw },
-	NextGrenade = { keys = { K.H, K.ButtonL1 }, button = "Kind", press = Weapons.nextGrenade },
+	Throw = { keys = { K.G, K.ButtonL1 }, button = "Throw", press = Weapons.throw },
+	NextGrenade = { keys = { K.H, K.DPadLeft }, button = "Kind", press = Weapons.nextGrenade },
 	Swap = { keys = { K.Q, K.ButtonY }, button = "Swap", press = function() Weapons.swap() end },
 	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
 	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
@@ -56,7 +56,7 @@ local ACTIONS: { [string]: Action } = {
 	Menu = { keys = { K.DPadDown }, press = function() Menus.toggle() end }, -- and a key for each menu, added below
 	Emote = { keys = { K.T, K.ButtonY }, press = EmoteWheel.toggle }, -- only in the lobby and after a match, when Y does nothing else
 	Zoom = {
-		keys = { K.MouseRightButton },
+		keys = { K.MouseRightButton, K.ButtonL2 },
 		press = function() Weapons.setZoom(true) end,
 		release = function() Weapons.setZoom(false) end,
 	},
