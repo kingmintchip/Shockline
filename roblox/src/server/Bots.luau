@@ -16,6 +16,7 @@ local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
 local Party = require(Shared.Party)
+local Shutters = require(Shared.Shutters)
 local Smoke = require(Shared.Smoke)
 local Water = require(Shared.Water)
 local S = T.S
@@ -415,9 +416,13 @@ local function computePath(m, from: Vector3, to: Vector3)
 		return
 	end
 	m.pathBusy = true
+	m.gates = Shutters.version
+	local costs = table.clone(Water.COSTS) :: { [string]: number }
+	for label, cost in Shutters.costs do
+		costs[label] = cost
+	end
 	task.spawn(function()
-		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S,
-			Costs = Water.COSTS })
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S, Costs = costs })
 		local ok = pcall(function()
 			path:ComputeAsync(from, to)
 		end)
@@ -458,6 +463,9 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
 		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
 		m.path = nil
+	end
+	if m.path and m.gates ~= Shutters.version then
+		m.path = nil -- Palmside's shop grates are about to swap, or have: the way may be shut now, or a shorter one open
 	end
 	if m.goal and not m.path and not m.pathBusy then
 		computePath(m, pos, m.goal)

@@ -78,7 +78,6 @@ return {
 		{{1.97, 3.75, 17.0}, {1.97, 3.75, 23.0}, {-1, 0, 0}, 7.5},
 		{{2.63, 3.75, 17.0}, {2.63, 3.75, 23.0}, {1, 0, 0}, 7.5},
 	},
-	shadowless = {["Rails"] = true, ["AtriumGlass-col"] = true, ["PickupPads"] = true, ["TowerLip"] = true, ["RampRails"] = true, ["RampRails2"] = true, ["Portholes"] = true, ["Portholes2"] = true, ["Jellyfish"] = true, ["Jellyfish2"] = true, ["Jellyfish3"] = true, ["DomeFrame"] = true},
 	probes = {{ name = "TeamTrim", center = {-22.8, 2.71, 0.0} }, { name = "TeamTrim2", center = {22.8, 2.71, 0.0} }, { name = "TeamShells", center = {-22.94, 4.415, 0.0} }},
 	zones = {{ name = "Water", min = {-7.0, -1.0, -7.0}, max = {7.0, -0.2, 7.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
@@ -111,6 +110,8 @@ return {
 		["Jellyfish2"] = { color = {255, 225, 196}, neon = true, metal = false },
 		["DomeFrame"] = { color = {201, 162, 58}, neon = false, metal = false },
 	},
+	-- pieces that throw no shadow
+	shadeless = { Rails = true, ["AtriumGlass-col"] = true, PickupPads = true, TowerLip = true, RampRails = true, RampRails2 = true, Portholes = true, Portholes2 = true, Jellyfish = true, Jellyfish2 = true, Jellyfish3 = true, DomeFrame = true },
 	markers = {
 		{ kind = "Pickup", sub = "Scatter", pos = {0.0, -1.0, 5.5}, push = nil },
 		{ kind = "Pickup", sub = "Rail", pos = {0.0, 0.0, -21.0}, push = nil },

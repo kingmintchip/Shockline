@@ -61,10 +61,10 @@ export async function openRecorder() {
   };
 }
 
-const peakOf = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+export const peakOf = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 
 // Cuts the silence before and after, with a short fade at the end.
-function trim(x) {
+export function trim(x) {
   const quiet = peakOf(x) * 10 ** (-62 / 20);
   let a = 0, b = x.length / 2 - 1;
   while (Math.max(Math.abs(x[a * 2]), Math.abs(x[a * 2 + 1])) < quiet) a++;
