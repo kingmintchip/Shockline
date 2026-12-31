@@ -15,6 +15,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/lumen_visual.glb` - Lumen Academy's look (67 pieces, about 11,100 triangles, 22 textures).
 - `assets/whirligig_visual.glb` - Whirligig Works' look (84 pieces, about 38,400 triangles, 18 textures), with its cogs and cartoon outlines.
 - `assets/relay_visual.glb` - Relay's look (33 pieces, about 32,000 triangles, 18 textures).
+- `assets/cistern_visual.glb` - Cistern's look (28 pieces, about 6,700 triangles, 16 textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -29,7 +30,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
   `Smoke.luau` times Kosmograd's engine test and says who its smoke hides. `Shutters.luau` swaps Palmside's shop grates, and
   tells bots which shops they can walk through (`client/Grates.luau` draws them).
-  `Water.luau` slows whoever wades in Coralline's pit. `Orrery.luau` moves Lumen Academy's planets, which you can ride
+  `Water.luau` slows whoever wades in Coralline's pit or Cistern's channel. `Orrery.luau` moves Lumen Academy's planets, which you can ride
   (`client/Planets.luau` draws them).
   `Goo.luau` floods Whirligig Works' vat (`client/Factory.luau` draws it).
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
@@ -59,7 +60,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb`, `assets/lumen_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb`, `assets/lumen_visual.glb`, `assets/cistern_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -660,6 +661,21 @@ Import `assets/relay_visual.glb` and set `Map` to `relay`. In Studio, check:
 - You can't get onto the outer wall from a bunker's roof, or into the slot behind a base (`BARRIERS`, invisible, shots pass).
 - Every orange bench by a kiosk is solid. The browser's west side has them on the wrong side of the kiosk (`SHIFTS` moves them).
 - Its loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
+
+## Cistern
+Import `assets/cistern_visual.glb` and set `Map` to `cistern`. In Studio, check:
+- The orange trim is on the west deck (-X), under the Ember spawns, the blue one in the east.
+- Wading in the channel slows you to about two thirds, without dulling the sound. The power weapons wait in it.
+- You can jump out of the channel anywhere along its sides. Bots do too: watch that none stays down there, above all at its
+  north and south ends, where the end is a wall.
+- The bridges are too low to wade under, and the middle one ends at the pump on both sides, as in the browser game.
+- The lift on each base deck throws you high and straight up, with nothing over it: steer to land in the middle lane.
+- A flat slate-blue sky, pale beige walls that don't blow out, and floors dark but not black. `LIGHTING` in
+  `tools/roblox/export_map.py` holds first values.
+- The rows of small lights on the walls and the pump are painted on (`PAINTED_GLOW`), so no glow masks need mending after an import.
+- Its background loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
+
+`lune run tools/roblox/test_water.luau` checks where the water slows you, and which way bots leave it.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
