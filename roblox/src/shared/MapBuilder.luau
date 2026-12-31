@@ -8,6 +8,7 @@ local Lighting = game:GetService("Lighting")
 local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
+local Goo = require(script.Parent.Goo)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
@@ -420,6 +421,26 @@ local function addLights(parent: Instance, lights)
 	end
 end
 
+-- Says which pieces of the look turn, round what and how fast (radians a second), for client Factory.luau.
+local function addSpins(parent: Instance, spins)
+	if not spins then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Spins"
+	for _, s in spins do
+		local c = Instance.new("Configuration")
+		c.Name = s.piece
+		c:SetAttribute("Pieces", s.pieces)
+		c:SetAttribute("At", v3(s.at))
+		c:SetAttribute("Axis", if s.axis == "x" then Vector3.xAxis else Vector3.zAxis)
+		c:SetAttribute("Speed", s.speed)
+		c:SetAttribute("Alarm", s.alarm)
+		c.Parent = folder
+	end
+	folder.Parent = parent
+end
+
 -- Builds everything. Returns the Map folder: Map/Collision, Map/Spawns (Ember, Tide, Any), Map/Pads, Map/Health.
 function MapBuilder.build(map): Folder
 	local old = workspace:FindFirstChild("ShocklineMap")
@@ -479,6 +500,8 @@ function MapBuilder.build(map): Folder
 	Shutters.build(map, root)
 	Smoke.build(map, root)
 	Water.build(map, root)
+	Goo.build(map, root)
+	addSpins(root, map.spins)
 	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)

@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Pads = require(Shared.Pads)
 local Water = require(Shared.Water)
+local Goo = require(Shared.Goo)
 
 local Audio = require(script.Parent.Audio)
 
@@ -16,10 +17,10 @@ local Movement = {}
 
 local crouched = false
 
--- Your walking speed: slower crouched, slower wading, and slower the more frost the Chill Ray has put on you.
+-- Your walking speed: slower crouched, slower wading or in goo, and slower the more frost the Chill Ray has put on you.
 local function pace(hum: Humanoid)
 	local chill = (hum.Parent :: Instance):GetAttribute("Chill") or 0
-	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill) * Water.pace(hum)
+	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill) * Water.pace(hum) * Goo.pace(hum)
 	if math.abs(hum.WalkSpeed - speed) > 0.01 then
 		hum.WalkSpeed = speed
 	end

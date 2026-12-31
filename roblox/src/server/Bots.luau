@@ -15,6 +15,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
+local Goo = require(Shared.Goo)
 local Party = require(Shared.Party)
 local Shutters = require(Shared.Shutters)
 local Smoke = require(Shared.Smoke)
@@ -417,9 +418,12 @@ local function computePath(m, from: Vector3, to: Vector3)
 		return
 	end
 	m.pathBusy = true
-	m.gates = Shutters.version
+	m.gates = Shutters.version + Goo.version
 	local costs = table.clone(Water.COSTS) :: { [string]: number }
 	for label, cost in Shutters.costs do
+		costs[label] = cost
+	end
+	for label, cost in Goo.costs do
 		costs[label] = cost
 	end
 	task.spawn(function()
@@ -437,9 +441,21 @@ local function computePath(m, from: Vector3, to: Vector3)
 	end)
 end
 
+-- Nowhere in the vat is worth going to while it floods.
+local function dry(goal: Vector3?): Vector3?
+	return if goal and Goo.danger() and Goo.holds(goal) then nil else goal
+end
+
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
+	local out = Goo.wayOut(hum)
+	if out then
+		m.goal, m.path, m.objective, m.holdUntil = nil, nil, nil, 0
+		moveToward(hum, root, out)
+		aimSpring(m, math.atan2(-out.X, -out.Z), 0, dt)
+		return
+	end
 	if m.objective and not m.pathBusy then
 		local at, r = ctx.goal(u)
 		local moved = if at then (at - m.objective).Magnitude else math.huge
@@ -462,10 +478,11 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		-- wander to a hot spot
 		m.objective = nil
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
-		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
+		m.goal = dry(pickObjective(u, m)) or dry(if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize) or dry(pickGoal(u))
 		m.path = nil
 	end
-	if m.path and m.gates ~= Shutters.version then
+	if m.path and m.gates ~= Shutters.version + Goo.version then
+		m.goal = dry(m.goal) -- Whirligig's vat is about to flood, or has drained
 		m.path = nil -- Palmside's shop grates are about to swap, or have: the way may be shut now, or a shorter one open
 	end
 	if m.goal and not m.path and not m.pathBusy then
@@ -607,6 +624,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 			hum.Jump = true
 		end
 	end
+	local dryWay = Goo.wayOut(hum)
+	if dryWay then -- the vat is flooding: keep shooting, but get out
+		move = dryWay
+	end
 	local danger = ctx.threat(u, root.Position)
 	if danger then -- a grenade at your feet: get away from it
 		local away = root.Position - danger
@@ -655,8 +676,8 @@ local function step(u, m, dt: number)
 		playAnim(m, hum)
 		return
 	end
-	-- slower with frost on them, and wading, as players are on their own machines (client Movement.luau)
-	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum)
+	-- slower with frost on them, wading or in goo, as players are on their own machines (client Movement.luau)
+	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum) * Goo.pace(hum)
 	if math.abs(hum.WalkSpeed - speed) > 0.01 then
 		hum.WalkSpeed = speed
 	end

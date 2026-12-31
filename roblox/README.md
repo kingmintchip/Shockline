@@ -12,6 +12,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/kosmograd_visual.glb` - Kosmograd's look (54 pieces in Studio, about 9,500 triangles).
 - `assets/palmside_visual.glb` - Palmside Galleria's look (42 pieces in Studio, about 9,600 triangles).
 - `assets/coralline_visual.glb` - Coralline's look (49 pieces, about 26,400 triangles, 18 textures).
+- `assets/whirligig_visual.glb` - Whirligig Works' look (84 pieces, about 38,400 triangles, 18 textures), with its cogs and cartoon outlines.
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -26,7 +27,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
   `Smoke.luau` times Kosmograd's engine test and says who its smoke hides. `Shutters.luau` swaps Palmside's shop grates, and
   tells bots which shops they can walk through (`client/Grates.luau` draws them).
-  `Water.luau` slows whoever wades in Coralline's pit.
+  `Water.luau` slows whoever wades in Coralline's pit, and `Goo.luau` floods Whirligig Works' vat (`client/Factory.luau` draws it).
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -54,7 +55,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb` and `assets/coralline_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -608,6 +609,23 @@ Import `assets/coralline_visual.glb` and set `Map` to `coralline`. In Studio, ch
 - Its background loop plays once `maps` has an id in `src/client/SoundIds.luau`.
 
 `lune run tools/roblox/test_water.luau` checks where the water slows you, and `python3 tools/roblox/make_caustics.py` redraws the ripples.
+
+## Whirligig Works
+Import `assets/whirligig_visual.glb` and set `Map` to `whirligig`. In Studio, check:
+- The orange dock is on the west side (-X), under the Ember spawns, the blue one in the east.
+- Props have a thin navy outline. It is one mesh, `Ink` (and the last piece of each cog), which is inside out, so it only works if the
+  importer leaves `DoubleSided` off. If everything is covered in navy, turn that off on those pieces, or delete them.
+- The conveyor carries you clockwise at about half walking pace, and its arrows ride along.
+- The cogs on the walls and the spiral wheel over the vat turn, each round its own middle. The wheel speeds up while the vat floods.
+- 35 s into a match a klaxon and a message warn you, and at 38 s goo fills the vat for 12 s, then again every 50 s. It moves in
+  bright stripes (a SurfaceGui, nothing to upload). In it you walk at about half speed and die in about 4 s, which is nobody's kill.
+- Bots leave the vat when the klaxon sounds, by the ramps and jump pads, and stay out until it has drained.
+- Morning light, and whites that don't blow out. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+- Frame rate on a phone, above all while the vat is flooded. Phones redraw the goo 15 times a second.
+- Its loop, the klaxon and the glug come from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
+
+`lune run tools/roblox/test_goo.luau` checks when the vat floods, who it burns and how bots get out. The cogs, the wheel and the
+outlines are made by `tools/roblox/factory_parts.py` as the map is exported.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to

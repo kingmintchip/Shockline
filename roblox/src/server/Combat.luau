@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Goo = require(Shared.Goo)
 local Cosmetics = require(Shared.Cosmetics)
 local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
@@ -139,8 +140,42 @@ function Combat.chill(victim, attacker, amount: number)
 	Units.showChill(victim)
 end
 
--- Every frame: shields recharge once a unit has gone a while without being hit, and frost thaws.
+-- Whirligig Works' goo burns whoever stands in it: shield first, then health. It is nobody's kill.
+local function burn(u, amount: number)
+	local st = state[u]
+	local shield = st.shield
+	st.shield = math.max(0, shield - amount)
+	st.health -= math.max(0, amount - shield)
+	st.lastHit = os.clock()
+	Units.setVitals(u)
+	local kind = if shield <= 0 then "body" elseif st.shield > 0 then "shield" else "pop"
+	Remotes.HitFx:FireAllClients(u.Character, nil, kind)
+	Units.hud(u, "hurt", kind)
+	if st.health <= 0 then
+		Combat.kill(u, nil, "Goo")
+	end
+end
+
+local BURN_EVERY = 0.25 -- seconds between burns, so that each isn't a message every frame
+local burnAt = 0
+
+local function stepGoo(now: number)
+	if now < burnAt or Match.over or not Goo.vat() then
+		return
+	end
+	burnAt = now + BURN_EVERY
+	for u, st in state do
+		local hum = st.alive and u.Character and u.Character:FindFirstChildOfClass("Humanoid")
+		local dps = if hum then Goo.burn(hum) else 0
+		if dps > 0 then
+			burn(u, dps * BURN_EVERY)
+		end
+	end
+end
+
+-- Every frame: the goo burns, shields recharge once a unit has gone a while without being hit, and frost thaws.
 function Combat.step(now: number, dt: number)
+	stepGoo(now)
 	for u, st in state do
 		if st.alive and st.chill > 0 and now - st.chillAt > T.Chill.hold then
 			st.chill = math.max(0, st.chill - T.Chill.thaw * dt)

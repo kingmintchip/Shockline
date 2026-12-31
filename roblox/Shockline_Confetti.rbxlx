@@ -1500,8 +1500,174 @@ return Cosmetics
       </Item>
       <Item class="ModuleScript" referent="13">
         <Properties>
+          <string name="Name">Goo</string>
+          <string name="Source"><![CDATA[-- The vat that floods (Whirligig Works): every so often a klaxon sounds, then goo fills the vat for a few seconds. It slows
+-- whoever is in it and burns them, shield first, as in the browser game (gooLevel and inGoo in src/world.js).
+-- A map with `goo` in its data gets an unseen part, ShocklineMap.Goo, that fills the vat. Its attributes say how the cycle goes, and
+-- Began when the match did (workspace:GetServerTimeNow), or nothing between matches, when the vat stays dry. So everyone works out
+-- the goo's height for themselves. The server burns people and slows the bots (Combat, Bots); players slow themselves (client
+-- Movement.luau), and client Factory.luau draws it and makes its sounds.
+local T = require(script.Parent.Tuning)
+local S = T.S
+
+local Goo = {}
+
+local LABEL = "Vat"
+local SHUN = 25 -- for pathfinding, while it floods: a way through the vat counts as this many times longer
+local FEET = 0.05 * S -- feet this little under the surface are still dry
+local LOW = 0.2 * S -- feet a little below its floor still count
+local ABOVE = 0.5 * S -- this near over the goo's top is still in the vat, for bots
+local NEAR_EXIT = 0.8 * S
+local CYCLE = { "every", "lasts", "warn", "rise", "fall", "pace", "dps" }
+
+Goo.version = 0 -- goes up when what bots should plan for changes
+Goo.costs = {} :: { [string]: number }
+local exits: { { foot: Vector3, on: Vector3 } } = {}
+
+function Goo.build(map, root: Instance)
+	exits, Goo.costs = {}, {}
+	local data = map.goo
+	if not data then
+		return
+	end
+	local lo, hi = Vector3.new(data.min[1], data.min[2], data.min[3]) * S, Vector3.new(data.max[1], data.max[2], data.max[3]) * S
+	local p = Instance.new("Part")
+	p.Name = "Goo"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Transparency = 1
+	p.Size = hi - lo
+	p.Position = (lo + hi) / 2
+	for _, k in CYCLE do
+		p:SetAttribute(k, data[k])
+	end
+	local modifier = Instance.new("PathfindingModifier")
+	modifier.Label = LABEL
+	modifier.Parent = p
+	p.Parent = root
+	for _, e in data.exits do
+		table.insert(exits, { foot = Vector3.new(e[1], 0, e[2]) * S, on = Vector3.new(e[3], 0, e[4]) * S })
+	end
+end
+
+function Goo.vat(): BasePart?
+	local root = workspace:FindFirstChild("ShocklineMap")
+	return root and root:FindFirstChild("Goo") :: BasePart?
+end
+
+-- What the vat is doing `t` seconds into a match, and how full it is, 0 to 1. `data` holds the cycle's numbers.
+function Goo.at(data, t: number): (string, number)
+	local into = t % data.every - (data.every - data.lasts) -- seconds since it began to fill
+	if into < -data.warn then
+		return "dry", 0
+	elseif into < 0 then
+		return "klaxon", 0
+	end
+	return "goo", math.clamp(math.min(into / data.rise, (data.lasts - into) / data.fall), 0, 1)
+end
+
+local cycle, cycleOf = nil :: any, nil :: BasePart? -- the vat's own numbers, read once
+
+-- The same, right now.
+function Goo.now(vat: BasePart?): (string, number)
+	local began = vat and vat:GetAttribute("Began")
+	if not vat or not began then
+		return "dry", 0
+	end
+	if cycleOf ~= vat then
+		cycle, cycleOf = vat:GetAttributes(), vat
+	end
+	return Goo.at(cycle, workspace:GetServerTimeNow() - began)
+end
+
+-- Server, every frame. `t`: seconds into the match, or nil between matches.
+function Goo.step(map, t: number?)
+	local vat = map.goo and Goo.vat()
+	if not vat then
+		return
+	end
+	local began, want = vat:GetAttribute("Began"), if t then workspace:GetServerTimeNow() - t else nil
+	if (began == nil) ~= (want == nil) or began and want and math.abs(began - want) > 0.2 then
+		vat:SetAttribute("Began", want)
+	end
+	local cost = if Goo.danger() then SHUN else nil
+	if Goo.costs[LABEL] ~= cost then
+		Goo.costs = { [LABEL] = cost }
+		Goo.version += 1
+	end
+end
+
+-- Whether the vat is a bad place to be: from the klaxon until the goo has drained.
+function Goo.danger(): boolean
+	return Goo.now(Goo.vat()) ~= "dry"
+end
+
+local function over(vat: BasePart, feet: Vector3): boolean
+	local off, half = feet - vat.Position, vat.Size / 2
+	return math.abs(off.X) < half.X and math.abs(off.Z) < half.Z and off.Y > -half.Y - LOW and off.Y < half.Y + ABOVE
+end
+
+-- Whether a place is in the vat.
+function Goo.holds(feet: Vector3): boolean
+	local vat = Goo.vat()
+	return vat ~= nil and over(vat, feet)
+end
+
+local function feetOf(hum: Humanoid): Vector3?
+	local hrp = hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return if hrp then hrp.Position - Vector3.new(0, hum.HipHeight + hrp.Size.Y / 2, 0) else nil
+end
+
+local function under(hum: Humanoid): BasePart?
+	local vat = Goo.vat()
+	local state, full = Goo.now(vat)
+	local feet = if vat and state == "goo" then feetOf(hum) else nil
+	if not vat or not feet or not over(vat, feet) then
+		return nil
+	end
+	return if feet.Y < vat.Position.Y + vat.Size.Y * (full - 0.5) - FEET then vat else nil
+end
+
+-- How fast someone walks where they are, 0 to 1.
+function Goo.pace(hum: Humanoid): number
+	local vat = under(hum)
+	return if vat then vat:GetAttribute("pace") else 1
+end
+
+-- How much it burns them, a second: 0 out of the goo.
+function Goo.burn(hum: Humanoid): number
+	local vat = under(hum)
+	return if vat then vat:GetAttribute("dps") else 0
+end
+
+-- For bots: the way out (flat, one long) for someone in the vat when it is no place to be, or nil. To the nearest ramp or jump pad.
+function Goo.wayOut(hum: Humanoid): Vector3?
+	local feet = if Goo.danger() then feetOf(hum) else nil
+	if not feet or not Goo.holds(feet) then
+		return nil
+	end
+	local best, bestD = nil, math.huge
+	for _, e in exits do
+		local off = Vector3.new(e.foot.X - feet.X, 0, e.foot.Z - feet.Z)
+		if off.Magnitude < bestD then
+			best, bestD = if off.Magnitude < NEAR_EXIT then Vector3.new(e.on.X - feet.X, 0, e.on.Z - feet.Z) else off, off.Magnitude
+		end
+	end
+	return if best and best.Magnitude > 0.1 then best.Unit else nil
+end
+
+return Goo
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="14">
+        <Properties>
           <string name="Name">Lanes</string>
-          <string name="Source"><![CDATA[-- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them.
+          <string name="Source"><![CDATA[-- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them. With no time off
+-- (Whirligig Works' conveyor) they never stop, and their arrows ride along (client Factory.luau).
 -- Each lane is a thin anchored part with a velocity, which is how Roblox conveyors work, so players, bots and loose
 -- parts are all carried without any code of their own. Runs on the server; the parts replicate.
 local T = require(script.Parent.Tuning)
@@ -1512,9 +1678,9 @@ local Lanes = {}
 local THICK = 0.04 * S -- low enough to walk onto without noticing
 local ON, OFF = Color3.fromRGB(255, 194, 26), Color3.fromRGB(58, 52, 34)
 
-local function strip(parent: Instance, size: Vector3, cf: CFrame): BasePart
+local function strip(parent: Instance, size: Vector3, cf: CFrame, name: string?): BasePart
 	local p = Instance.new("Part")
-	p.Name = "LaneMark"
+	p.Name = name or "LaneMark"
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
@@ -1535,8 +1701,9 @@ function Lanes.build(map, root: Instance)
 	local folder = Instance.new("Folder")
 	folder.Name = "Lanes"
 	folder.Parent = root
+	folder:SetAttribute("Rolls", data.off <= 0 or nil)
 	local belts, marks = {}, {}
-	for _, l in data.list do
+	for k, l in data.list do
 		local dir = Vector3.new(l.dir[1], 0, l.dir[2])
 		local x0, z0, x1, z1 = l.box[1], l.box[2], l.box[3], l.box[4]
 		local size = Vector3.new(x1 - x0, 0, z1 - z0) * S
@@ -1555,6 +1722,8 @@ function Lanes.build(map, root: Instance)
 		belt.CastShadow = false
 		belt.Size = Vector3.new(width, THICK, length)
 		belt.CFrame = cf * CFrame.new(0, THICK / 2, 0)
+		belt:SetAttribute("Belt", k)
+		belt:SetAttribute("Speed", data.speed * T.walkSpeed)
 		belt.Parent = folder
 		table.insert(belts, { part = belt, push = dir * data.speed * T.walkSpeed })
 
@@ -1569,7 +1738,9 @@ function Lanes.build(map, root: Instance)
 			local at = cf * CFrame.new(0, y, (i - (n + 1) / 2) * gap)
 			for _, side in { -1, 1 } do
 				local turn = CFrame.Angles(0, side * math.rad(45), 0)
-				table.insert(marks, strip(folder, Vector3.new(0.14 * S, 0.06, arm), at * turn * CFrame.new(0, 0, arm / 2)))
+				local arrow = strip(folder, Vector3.new(0.14 * S, 0.06, arm), at * turn * CFrame.new(0, 0, arm / 2), "LaneArrow")
+				arrow:SetAttribute("Belt", k)
+				table.insert(marks, arrow)
 			end
 		end
 	end
@@ -1585,6 +1756,9 @@ function Lanes.build(map, root: Instance)
 		end
 	end
 	set(true)
+	if data.off <= 0 then
+		return
+	end
 	task.spawn(function()
 		local on = true
 		while true do
@@ -1602,7 +1776,7 @@ return Lanes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">Levels</string>
           <string name="Source"><![CDATA[-- Levels and challenges: what earns XP and Bolts, how much each level takes, what levels give, and what there is to do each day and
@@ -1744,7 +1918,7 @@ return Levels
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">MapBuilder</string>
           <string name="Source"><![CDATA[-- Builds a Shockline map in Roblox from the generated map data (shared/Maps/*.luau).
@@ -1757,6 +1931,7 @@ local Lighting = game:GetService("Lighting")
 local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
+local Goo = require(script.Parent.Goo)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
@@ -2169,6 +2344,26 @@ local function addLights(parent: Instance, lights)
 	end
 end
 
+-- Says which pieces of the look turn, round what and how fast (radians a second), for client Factory.luau.
+local function addSpins(parent: Instance, spins)
+	if not spins then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Spins"
+	for _, s in spins do
+		local c = Instance.new("Configuration")
+		c.Name = s.piece
+		c:SetAttribute("Pieces", s.pieces)
+		c:SetAttribute("At", v3(s.at))
+		c:SetAttribute("Axis", if s.axis == "x" then Vector3.xAxis else Vector3.zAxis)
+		c:SetAttribute("Speed", s.speed)
+		c:SetAttribute("Alarm", s.alarm)
+		c.Parent = folder
+	end
+	folder.Parent = parent
+end
+
 -- Builds everything. Returns the Map folder: Map/Collision, Map/Spawns (Ember, Tide, Any), Map/Pads, Map/Health.
 function MapBuilder.build(map): Folder
 	local old = workspace:FindFirstChild("ShocklineMap")
@@ -2228,6 +2423,8 @@ function MapBuilder.build(map): Folder
 	Shutters.build(map, root)
 	Smoke.build(map, root)
 	Water.build(map, root)
+	Goo.build(map, root)
+	addSpins(root, map.spins)
 	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)
@@ -2259,11 +2456,11 @@ return MapBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="16">
+      <Item class="Folder" referent="17">
         <Properties>
           <string name="Name">Maps</string>
         </Properties>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Confetti</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (confetti). Do not edit by hand.
@@ -2485,7 +2682,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Coralline</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (coralline). Do not edit by hand.
@@ -2756,7 +2953,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">Gunmetal</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (gunmetal). Do not edit by hand.
@@ -2997,7 +3194,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">HalcyonExpo</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (halcyon). Do not edit by hand.
@@ -3258,7 +3455,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">Kosmograd</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (kosmograd). Do not edit by hand.
@@ -3524,7 +3721,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">PalmsideGalleria</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (palmside). Do not edit by hand.
@@ -3784,7 +3981,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">StarliteMotorCourt</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (starlite). Do not edit by hand.
@@ -4004,8 +4201,277 @@ return {
 ]]></string>
           </Properties>
         </Item>
+        <Item class="ModuleScript" referent="25">
+          <Properties>
+            <string name="Name">WhirligigWorks</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_map.py from art/export/ (whirligig). Do not edit by hand.
+-- Units are metres, in the game's own axes (Roblox's axes match: Y up, -Z forward). Tuning.S turns metres into studs.
+-- cols: {x0, z0, x1, z1, bottom, top at (x0,z0), (x1,z0), (x1,z1), (x0,z1), role}. role "rail" stops bodies, not shots.
+return {
+	name = "whirligig", title = "Whirligig Works",
+	size = {50.0, 46.0}, wall = 9.0,
+	-- bounding box of whirligig_visual.glb, used to fit the imported model onto the collision
+	visualMin = {-34.506, -3, -39.0349}, visualMax = {34.506, 29.98, 39.0349},
+	look = { sky = 16773320, ground = 6971472, sun = 16771248, fog = {15260864, 60, 170}, skyGrad = {5933784, 12112112, 16769162} },
+	lighting = { lighting = { ClockTime = 14.6, Brightness = 2.3, ExposureCompensation = -0.4, Ambient = {84, 78, 72}, OutdoorAmbient = {158, 148, 134}, ColorShift_Top = {60, 44, 16}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.14, Haze = 0, Glare = 0, Color = {232, 220, 192}, Decay = {232, 220, 192} }, grade = { Saturation = 0.2, TintColor = {255, 250, 240} }, sky = { top = {90, 138, 216}, middle = {184, 208, 240}, low = {255, 224, 138}, away = {222, 222, 214}, ground = {150, 142, 128}, sun = {{255, 246, 200}, {255, 206, 96}} }, lights = {{ pos = {-22, 6.4, 0}, range = 13, color = {255, 122, 42}, brightness = 0.8 }, { pos = {22, 6.4, 0}, range = 13, color = {58, 122, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 14, color = {158, 255, 74}, brightness = 0.6 }} },
+	lanes = { on = 1, off = 0, speed = 0.55, list = {{ box = {-16, -13.5, 14, -11.5}, y = 0, dir = {1, 0} }, { box = {14, -13.5, 16, 11.5}, y = 0, dir = {0, 1} }, { box = {-14, 11.5, 16, 13.5}, y = 0, dir = {-1, 0} }, { box = {-16, -11.5, -14, 13.5}, y = 0, dir = {0, -1} }} },
+	goo = { every = 50, lasts = 12, warn = 3, rise = 1.6, fall = 1.4, pace = 0.55, dps = 32, min = {-7, -2.5, -5}, max = {7, -0.7, 5}, exits = {{-6.6, 2.75, -13, 2.75}, {6.6, -2.75, 13, -2.75}, {-3, -3.6, -3, -3.6}, {3, 3.6, 3, 3.6}} },
+	-- pieces that turn: round which point and axis, how fast (radians a second), and how fast while the vat floods
+	spins = {{ piece = "CogA", pieces = 4, at = {-24.9, 5.5, -17}, axis = "x", speed = 0.1818, alarm = 0.1818 }, { piece = "CogB", pieces = 4, at = {-24.9, 6.5, 16}, axis = "x", speed = -0.25, alarm = -0.25 }, { piece = "CogC", pieces = 4, at = {24.9, 5.5, 17}, axis = "x", speed = 0.1818, alarm = 0.1818 }, { piece = "CogD", pieces = 4, at = {24.9, 6.5, -16}, axis = "x", speed = -0.25, alarm = -0.25 }, { piece = "CogE", pieces = 4, at = {-10, 6, -22.9}, axis = "z", speed = 0.2, alarm = 0.2 }, { piece = "CogF", pieces = 4, at = {10, 6, 22.9}, axis = "z", speed = 0.2, alarm = 0.2 }, { piece = "CogG", pieces = 4, at = {-6, 5, -22.9}, axis = "z", speed = -0.3333, alarm = -0.3333 }, { piece = "CogH", pieces = 4, at = {6, 5, 22.9}, axis = "z", speed = -0.3333, alarm = -0.3333 }, { piece = "Hypno", pieces = 3, at = {0, 10, 0}, axis = "x", speed = 0.6, alarm = 6 }},
+	probes = {{ name = "StackColumns5", center = {-18.562, 19.56, -11.5} }, { name = "StackColumns6", center = {18.42, 12.2, 11.5} }, { name = "CogA", center = {-24.9, 5.508, -17.008} }},
+	zones = {{ name = "Hill", min = {-7.0, -2.5, -5.0}, max = {7.0, 9.0, 5.0} }},
+	-- colours for the untextured pieces of the imported look (the importer drops them)
+	paints = {
+		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
+		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
+		["StackColumns"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["StackColumns2"] = { color = {255, 246, 220}, neon = false, metal = false },
+		["StackColumns3"] = { color = {232, 69, 44}, neon = false, metal = false },
+		["StackColumns4"] = { color = {255, 210, 63}, neon = false, metal = false },
+		["StackColumns5"] = { color = {155, 93, 229}, neon = false, metal = false },
+		["StackColumns6"] = { color = {46, 107, 230}, neon = false, metal = false },
+		["Barrels"] = { color = {125, 178, 57}, neon = true, metal = false },
+		["Barrels2"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["VatLip"] = { color = {255, 210, 63}, neon = false, metal = false },
+		["VatLip2"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Spouts"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Spouts2"] = { color = {255, 127, 176}, neon = false, metal = false },
+		["WheelGantry"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["WheelGantry2"] = { color = {255, 210, 63}, neon = false, metal = false },
+		["Pediments"] = { color = {242, 107, 33}, neon = false, metal = false },
+		["Pediments2"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Pediments3"] = { color = {255, 246, 220}, neon = false, metal = false },
+		["Pediments4"] = { color = {46, 107, 230}, neon = false, metal = false },
+		["DockTrim"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Pipes"] = { color = {255, 127, 176}, neon = false, metal = false },
+		["Pipes2"] = { color = {255, 210, 63}, neon = false, metal = false },
+		["Pipes3"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Conveyor"] = { color = {58, 63, 85}, neon = false, metal = false },
+		["Springs"] = { color = {232, 69, 44}, neon = false, metal = false },
+		["Sheds"] = { color = {232, 69, 44}, neon = false, metal = false },
+		["Sheds2"] = { color = {144, 153, 160}, neon = true, metal = false },
+		["Sheds3"] = { color = {27, 35, 64}, neon = false, metal = false },
+		["Sheds4"] = { color = {255, 210, 63}, neon = false, metal = false },
+		["Sheds5"] = { color = {46, 107, 230}, neon = false, metal = false },
+		["Sheds6"] = { color = {155, 93, 229}, neon = false, metal = false },
+		["Sheds7"] = { color = {242, 107, 33}, neon = false, metal = false },
+		["Ink"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogA"] = { color = {255, 197, 26}, neon = false, metal = false },
+		["CogA2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogA3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogA4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogB"] = { color = {232, 51, 42}, neon = false, metal = false },
+		["CogB2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogB3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogB4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogC"] = { color = {47, 111, 224}, neon = false, metal = false },
+		["CogC2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogC3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogC4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogD"] = { color = {255, 122, 184}, neon = false, metal = false },
+		["CogD2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogD3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogD4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogE"] = { color = {74, 208, 138}, neon = false, metal = false },
+		["CogE2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogE3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogE4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogF"] = { color = {255, 197, 26}, neon = false, metal = false },
+		["CogF2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogF3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogF4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogG"] = { color = {232, 51, 42}, neon = false, metal = false },
+		["CogG2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogG3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogG4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogH"] = { color = {47, 111, 224}, neon = false, metal = false },
+		["CogH2"] = { color = {255, 241, 208}, neon = false, metal = false },
+		["CogH3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["CogH4"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["Hypno"] = { color = {255, 246, 220}, neon = false, metal = false },
+		["Hypno2"] = { color = {122, 74, 208}, neon = false, metal = false },
+		["Hypno3"] = { color = {27, 42, 92}, neon = false, metal = false },
+		["HypnoAxle"] = { color = {27, 42, 92}, neon = false, metal = false },
+	},
+	-- pieces that throw no shadow
+	shadeless = { Rails = true, PickupPads = true, VatLip = true, VatLip2 = true, DockTrim = true, Conveyor = true, Ink = true },
+	markers = {
+		{ kind = "Pickup", sub = "Scatter", pos = {0.0, -2.5, 0.0}, push = nil },
+		{ kind = "Pickup", sub = "Rail", pos = {4.0, 3.0, -6.754}, push = nil },
+		{ kind = "Pickup", sub = "Orb", pos = {-4.0, 3.0, 6.754}, push = nil },
+		{ kind = "JumpPad", sub = "", pos = {-3.0, -2.5, -3.6}, push = {0, -1}, rise = 5.5 },
+		{ kind = "JumpPad", sub = "", pos = {3.0, -2.5, 3.6}, push = {0, 1}, rise = 5.5 },
+		{ kind = "Pickup", sub = "Marksman", pos = {-12.0, 3.0, -18.0}, push = nil },
+		{ kind = "Pickup", sub = "Marksman", pos = {12.0, 3.0, 18.0}, push = nil },
+		{ kind = "Pickup", sub = "Arc", pos = {-9.0, 0.0, 9.0}, push = nil },
+		{ kind = "Pickup", sub = "Arc", pos = {9.0, 0.0, -9.0}, push = nil },
+		{ kind = "Pickup", sub = "Health", pos = {-21.0, 0.0, 17.0}, push = nil },
+		{ kind = "Pickup", sub = "Health", pos = {21.0, 0.0, -17.0}, push = nil },
+		{ kind = "Pickup", sub = "Grenades", pos = {-23.0, 3.0, 0.0}, push = nil },
+		{ kind = "Pickup", sub = "Grenades", pos = {23.0, 3.0, 0.0}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-23.0, 3.0, -5.949}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {23.0, 3.0, 6.051}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-23.0, 3.0, 6.051}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {23.0, 3.0, -5.949}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-21.0, 3.0, 0.051}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {21.0, 3.0, 0.051}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-22.0, 0.0, 17.051}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {22.0, 0.0, -16.949}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-22.0, 0.0, 21.051}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {22.0, 0.0, -20.949}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-14.0, 0.0, 21.051}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {14.0, 0.0, -20.949}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-21.0, 0.0, -20.949}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {21.0, 0.0, 21.051}, push = nil },
+		{ kind = "Spawn", sub = "Ember", pos = {-10.0, 0.0, -20.949}, push = nil },
+		{ kind = "Spawn", sub = "Tide", pos = {10.0, 0.0, 21.051}, push = nil },
+	},
+	cols = {
+		{-25.0, -23.0, -12.0, -5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, -5.0, -12.0, -4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, -4.5, -12.0, -1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, -1.0, -12.0, 1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, 1.0, -12.0, 4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, 4.5, -12.0, 5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-25.0, 5.0, -12.0, 23.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, -23.0, -7.0, -5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, -5.0, -7.0, -4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, -4.5, -7.0, -1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, -1.0, -7.0, 1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, 4.5, -7.0, 5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-12.0, 5.0, -7.0, 23.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-7.0, -23.0, 7.0, -5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-7.0, 5.0, 7.0, 23.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, -23.0, 12.0, -5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, -5.0, 12.0, -4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, -1.0, 12.0, 1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, 1.0, 12.0, 4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, 4.5, 12.0, 5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{7.0, 5.0, 12.0, 23.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, -23.0, 25.0, -5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, -5.0, 25.0, -4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, -4.5, 25.0, -1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, -1.0, 25.0, 1.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, 1.0, 25.0, 4.5, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, 4.5, 25.0, 5.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{12.0, 5.0, 25.0, 23.0, -3.0, 0.0, 0.0, 0.0, 0.0, "solid"},
+		{-7.0, -5.0, 7.0, 5.0, -3.0, -2.5, -2.5, -2.5, -2.5, "solid"},
+		{-12.0, 1.0, -7.0, 4.5, -3.0, 0.0, -2.5, -2.5, 0.0, "solid"},
+		{7.0, -4.5, 12.0, -1.0, -3.0, -2.5, 0.0, 0.0, -2.5, "solid"},
+		{-13.0, -8.0, -9.0, -5.0, -0.5, 0.0, 3.0, 3.0, 0.0, "solid"},
+		{9.0, 5.0, 13.0, 8.0, -0.5, 3.0, 0.0, 0.0, 3.0, "solid"},
+		{-19.0, -11.0, -16.5, -8.0, -0.5, 3.0, 0.0, 0.0, 3.0, "solid"},
+		{16.5, 8.0, 19.0, 11.0, -0.5, 0.0, 3.0, 3.0, 0.0, "solid"},
+		{-19.0, 8.0, -16.5, 11.0, -0.5, 3.0, 0.0, 0.0, 3.0, "solid"},
+		{16.5, -11.0, 19.0, -8.0, -0.5, 0.0, 3.0, 3.0, 0.0, "solid"},
+		{4.0, -19.0, 8.0, -17.0, -0.5, 3.0, 0.0, 0.0, 3.0, "solid"},
+		{-8.0, 17.0, -4.0, 19.0, -0.5, 0.0, 3.0, 3.0, 0.0, "solid"},
+		{-26.0, -24.0, 26.0, -23.0, -3.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{-26.0, 23.0, 26.0, 24.0, -3.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{-26.0, -23.0, -25.0, 23.0, -3.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{25.0, -23.0, 26.0, 23.0, -3.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{-25.0, -12.0, -19.0, 12.0, 0, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{19.0, -12.0, 25.0, 12.0, 0, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-9.0, -8.0, 9.0, -5.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-8.82, -7.82, -8.58, -7.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-8.82, -5.42, -8.58, -5.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.02, -7.82, -2.78, -7.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.02, -5.42, -2.78, -5.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{2.78, -7.82, 3.02, -7.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{2.78, -5.42, 3.02, -5.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{8.58, -7.82, 8.82, -7.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{8.58, -5.42, 8.82, -5.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-9.0, -7.99, -2.0, -7.91, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{0.0, -7.99, 9.0, -7.91, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-9.0, -5.09, -4.3, -5.01, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-1.7, -5.09, 9.0, -5.01, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-9.0, 5.0, 9.0, 8.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-8.82, 5.18, -8.58, 5.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-8.82, 7.58, -8.58, 7.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.02, 5.18, -2.78, 5.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.02, 7.58, -2.78, 7.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{2.78, 5.18, 3.02, 5.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{2.78, 7.58, 3.02, 7.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{8.58, 5.18, 8.82, 5.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{8.58, 7.58, 8.82, 7.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-9.0, 5.01, 1.7, 5.09, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{4.3, 5.01, 9.0, 5.09, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-9.0, 7.91, 0.0, 7.99, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{2.0, 7.91, 9.0, 7.99, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-25.0, -19.0, 4.0, -17.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-24.82, -18.82, -24.58, -18.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-24.82, -17.42, -24.58, -17.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-17.72, -18.82, -17.48, -18.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-17.72, -17.42, -17.48, -17.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-10.62, -18.82, -10.38, -18.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-10.62, -17.42, -10.38, -17.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.52, -18.82, -3.28, -18.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.52, -17.42, -3.28, -17.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{3.58, -18.82, 3.82, -18.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{3.58, -17.42, 3.82, -17.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-25.0, -18.99, 4.0, -18.91, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-23.0, -17.09, -2.0, -17.01, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{0.0, -17.09, 4.0, -17.01, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-4.0, 17.0, 25.0, 19.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-3.82, 17.18, -3.58, 17.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-3.82, 18.58, -3.58, 18.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{3.28, 17.18, 3.52, 17.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{3.28, 18.58, 3.52, 18.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{10.38, 17.18, 10.62, 17.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{10.38, 18.58, 10.62, 18.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{17.48, 17.18, 17.72, 17.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{17.48, 18.58, 17.72, 18.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{24.58, 17.18, 24.82, 17.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{24.58, 18.58, 24.82, 18.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-4.0, 17.01, 0.0, 17.09, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{2.0, 17.01, 23.0, 17.09, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-4.0, 18.91, 25.0, 18.99, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-25.0, -17.0, -23.0, -12.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-24.82, -16.82, -24.58, -16.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-23.42, -16.82, -23.18, -16.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-24.82, -12.42, -24.58, -12.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-23.42, -12.42, -23.18, -12.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-23.09, -17.0, -23.01, -12.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{23.0, 12.0, 25.0, 17.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{23.18, 12.18, 23.42, 12.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{24.58, 12.18, 24.82, 12.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{23.18, 16.58, 23.42, 16.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{24.58, 16.58, 24.82, 16.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{23.01, 12.0, 23.09, 17.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-2.0, -17.0, 0.0, -8.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{-1.82, -16.82, -1.58, -16.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-0.42, -16.82, -0.18, -16.58, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-1.82, -8.42, -1.58, -8.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-0.42, -8.42, -0.18, -8.18, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{-1.99, -17.0, -1.91, -8.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-0.09, -17.0, -0.01, -8.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{0.0, 8.0, 2.0, 17.0, 2.7, 3.0, 3.0, 3.0, 3.0, "solid"},
+		{0.18, 8.18, 0.42, 8.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{1.58, 8.18, 1.82, 8.42, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{0.18, 16.58, 0.42, 16.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{1.58, 16.58, 1.82, 16.82, 0.0, 2.7, 2.7, 2.7, 2.7, "solid"},
+		{0.01, 8.0, 0.09, 17.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{1.91, 8.0, 1.99, 17.0, 3.0, 4.0, 4.0, 4.0, 4.0, "rail"},
+		{-9.0, -16.0, -7.0, -14.5, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{7.0, 14.5, 9.0, 16.0, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{5.0, -10.5, 7.0, -9.0, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{-7.0, 9.0, -5.0, 10.5, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{-20.0, -16.0, -18.5, -14.5, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{18.5, 14.5, 20.0, 16.0, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{-6.0, 15.0, -4.0, 16.5, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{4.0, -16.5, 6.0, -15.0, 0.0, 1.3, 1.3, 1.3, 1.3, "solid"},
+		{-13.0, -2.5, -12.0, -1.5, 0.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{12.0, 1.5, 13.0, 2.5, 0.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{-4.0, -21.5, -3.0, -20.5, 0.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+		{3.0, 20.5, 4.0, 21.5, 0.0, 9.0, 9.0, 9.0, 9.0, "solid"},
+	},
+}
+]]></string>
+          </Properties>
+        </Item>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Pads</string>
           <string name="Source"><![CDATA[-- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
@@ -4161,7 +4627,7 @@ return Pads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Party</string>
           <string name="Source"><![CDATA[-- The party rules that are on (T.Party in Tuning.luau): Grab Bag, Low Orbit, and Funhouse's Big Head, Big Hands, Bobblehead
@@ -4247,7 +4713,7 @@ return Party
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">PickupPads</string>
           <string name="Source"><![CDATA[-- What waits on each map's pads (PADS and placePickups in src/world.js). The map plans only say where a pad is.
@@ -4306,6 +4772,15 @@ local LAYOUT = {
 		{ -4, -14, "health" }, { 4, 14, "health" }, -- inside two shops
 		{ -24, -13, "health" }, { 24, 13, "health" }, -- beside each court
 		{ -25, 0, "grenade" }, { 25, 0, "grenade" }, -- base decks
+	},
+	whirligig = {
+		{ 0, 0, { "scatter", "blade" } }, -- vat floor: low, exposed, and flooded with goo every 50 s
+		{ 4, -6.75, { "rail", "swarm" } }, -- north rim, over the vat
+		{ -4, 6.75, { "orb", "rocket" } }, -- south rim
+		{ -12, -18, { "saucer", "marksman" } }, { 12, 18, { "saucer", "marksman" } }, -- pipe galleries
+		{ -9, 9, { "chill", "arc" } }, { 9, -9, { "chill", "arc" } }, -- factory floor between the docks
+		{ -21, 17, "health" }, { 21, -17, "health" },
+		{ -23, 0, "grenade" }, { 23, 0, "grenade" }, -- dock decks
 	},
 	coralline = {
 		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
@@ -4390,7 +4865,7 @@ return PickupPads
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- How Comets, Bounce Orbs, Saucer discs and grenades fly and bounce (T.Projectiles has the numbers). The server flies the real one and
@@ -4509,7 +4984,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Rewards</string>
           <string name="Source"><![CDATA[-- Rewards for coming back: a daily one, playtime, joining the community, and badges. The numbers and ids; the server hands them
@@ -4552,7 +5027,7 @@ return Rewards
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Seasons</string>
           <string name="Source"><![CDATA[-- The seasons, and the hats each one brings. They come back every year on the same days.
@@ -4629,7 +5104,7 @@ return Seasons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- The settings players can change and save, and what each may be. The client uses this for its sliders, the server to check
@@ -4700,7 +5175,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[-- What the shop sells: prices, bundles, and which items are in it today. The items themselves are in Cosmetics.luau. The
@@ -4850,7 +5325,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Shutters</string>
           <string name="Source"><![CDATA[-- Shop grates (Palmside): every shop has a roll-up grate at the front and the back, in one of two sets. Every so often the
@@ -4989,7 +5464,7 @@ return Shutters
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Smoke</string>
           <string name="Source"><![CDATA[-- The engine test (Kosmograd): every so often a siren sounds, then smoke fills the trench for a few seconds. It hides
@@ -5099,7 +5574,7 @@ return Smoke
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Spaceman</string>
           <string name="Source"><![CDATA[-- Builds the Spaceman Mk2 (the robot), which is what bots look like. Players wear armor over their own avatar instead
@@ -5296,7 +5771,7 @@ return Spaceman
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Tuning</string>
           <string name="Source"><![CDATA[-- Shockline tuning for the Roblox test, copied from src/config.js in the browser game.
@@ -5665,7 +6140,7 @@ return T
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Water</string>
           <string name="Source"><![CDATA[-- Water you wade through (Coralline's flooded pit): it slows you, and on some maps dulls what you hear, as in the browser
@@ -5747,11 +6222,11 @@ return Water
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="37">
+      <Item class="Folder" referent="39">
         <Properties>
           <string name="Name">Weapons</string>
         </Properties>
-        <Item class="ModuleScript" referent="38">
+        <Item class="ModuleScript" referent="40">
           <Properties>
             <string name="Name">GunRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_guns.py from art/export/godot/weapons/. Do not edit by hand.
@@ -6150,7 +6625,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="39">
+        <Item class="ModuleScript" referent="41">
           <Properties>
             <string name="Name">Guns</string>
             <string name="Source"><![CDATA[-- Turns the imported gun file into ready-to-use models: ReplicatedStorage.ShocklineModels.<id>, one for each weapon
@@ -6484,7 +6959,7 @@ return Guns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="40">
+        <Item class="ModuleScript" referent="42">
           <Properties>
             <string name="Name">SkinRig</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/roblox/export_skins.py. Do not edit by hand.
@@ -6575,7 +7050,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="41">
+        <Item class="ModuleScript" referent="43">
           <Properties>
             <string name="Name">Spin</string>
             <string name="Source"><![CDATA[-- Guns that fire faster the longer you hold the trigger (the Arc Repeater). Spin runs from 0 to 1. Your client and the
@@ -6599,7 +7074,7 @@ return Spin
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="42">
+        <Item class="ModuleScript" referent="44">
           <Properties>
             <string name="Name">Spread</string>
             <string name="Source"><![CDATA[-- Random spread, for players (client) and bots (server).
@@ -6619,15 +7094,15 @@ return Spread
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="43">
+  <Item class="ServerScriptService" referent="45">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="44">
+    <Item class="Folder" referent="46">
       <Properties>
         <string name="Name">Shockline</string>
       </Properties>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Analytics</string>
           <string name="Source"><![CDATA[-- Player analytics: sends what players do to Roblox, to read in the Creator Hub under Analytics. README.md says which
@@ -6950,7 +7425,7 @@ return Analytics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Badges</string>
           <string name="Source"><![CDATA[-- Gives players Roblox badges for milestones. The list and their ids are in shared/Rewards.luau; one without an id is skipped.
@@ -7024,7 +7499,7 @@ return Badges
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Boards</string>
           <string name="Source"><![CDATA[-- Leaderboards and win streaks: most wins and most kills, this week and of all time, on the walls of the lobby.
@@ -7350,7 +7825,7 @@ return Boards
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Bolts</string>
           <string name="Source"><![CDATA[-- Bolts: the currency players earn by playing and spend in the shop. They are never sold for Robux. How many a match or a
@@ -7409,7 +7884,7 @@ return Bolts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Bots</string>
           <string name="Source"><![CDATA[-- Shockline bots for the Roblox test, ported from src/bots.js (the human-like bot plan):
@@ -7429,6 +7904,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
+local Goo = require(Shared.Goo)
 local Party = require(Shared.Party)
 local Shutters = require(Shared.Shutters)
 local Smoke = require(Shared.Smoke)
@@ -7831,9 +8307,12 @@ local function computePath(m, from: Vector3, to: Vector3)
 		return
 	end
 	m.pathBusy = true
-	m.gates = Shutters.version
+	m.gates = Shutters.version + Goo.version
 	local costs = table.clone(Water.COSTS) :: { [string]: number }
 	for label, cost in Shutters.costs do
+		costs[label] = cost
+	end
+	for label, cost in Goo.costs do
 		costs[label] = cost
 	end
 	task.spawn(function()
@@ -7851,9 +8330,21 @@ local function computePath(m, from: Vector3, to: Vector3)
 	end)
 end
 
+-- Nowhere in the vat is worth going to while it floods.
+local function dry(goal: Vector3?): Vector3?
+	return if goal and Goo.danger() and Goo.holds(goal) then nil else goal
+end
+
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
+	local out = Goo.wayOut(hum)
+	if out then
+		m.goal, m.path, m.objective, m.holdUntil = nil, nil, nil, 0
+		moveToward(hum, root, out)
+		aimSpring(m, math.atan2(-out.X, -out.Z), 0, dt)
+		return
+	end
 	if m.objective and not m.pathBusy then
 		local at, r = ctx.goal(u)
 		local moved = if at then (at - m.objective).Magnitude else math.huge
@@ -7876,10 +8367,11 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		-- wander to a hot spot
 		m.objective = nil
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
-		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
+		m.goal = dry(pickObjective(u, m)) or dry(if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize) or dry(pickGoal(u))
 		m.path = nil
 	end
-	if m.path and m.gates ~= Shutters.version then
+	if m.path and m.gates ~= Shutters.version + Goo.version then
+		m.goal = dry(m.goal) -- Whirligig's vat is about to flood, or has drained
 		m.path = nil -- Palmside's shop grates are about to swap, or have: the way may be shut now, or a shorter one open
 	end
 	if m.goal and not m.path and not m.pathBusy then
@@ -8021,6 +8513,10 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 			hum.Jump = true
 		end
 	end
+	local dryWay = Goo.wayOut(hum)
+	if dryWay then -- the vat is flooding: keep shooting, but get out
+		move = dryWay
+	end
 	local danger = ctx.threat(u, root.Position)
 	if danger then -- a grenade at your feet: get away from it
 		local away = root.Position - danger
@@ -8069,8 +8565,8 @@ local function step(u, m, dt: number)
 		playAnim(m, hum)
 		return
 	end
-	-- slower with frost on them, and wading, as players are on their own machines (client Movement.luau)
-	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum)
+	-- slower with frost on them, wading or in goo, as players are on their own machines (client Movement.luau)
+	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum) * Goo.pace(hum)
 	if math.abs(hum.WalkSpeed - speed) > 0.01 then
 		hum.WalkSpeed = speed
 	end
@@ -8127,7 +8623,7 @@ return Bots
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Career</string>
           <string name="Source"><![CDATA[-- What a match adds to a player's saved stats: matches, wins, kills and deaths.
@@ -8187,7 +8683,7 @@ return Career
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Cleaver</string>
           <string name="Source"><![CDATA[-- The Ion Cleaver: a slash cocks the blade, then cuts. In reach, the cut lands then; at someone further off that you
@@ -8333,7 +8829,7 @@ return Cleaver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Codes</string>
           <string name="Source"><![CDATA[-- Codes players type in for Bolts or an item, once each. They are on the experience's Configs page (Configs.luau), so one can be
@@ -8477,7 +8973,7 @@ return Codes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Combat</string>
           <string name="Source"><![CDATA[-- Shields, health, damage and deaths, for players and bots alike.
@@ -8486,6 +8982,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Goo = require(Shared.Goo)
 local Cosmetics = require(Shared.Cosmetics)
 local Party = require(Shared.Party)
 local Bots = require(script.Parent.Bots)
@@ -8621,8 +9118,42 @@ function Combat.chill(victim, attacker, amount: number)
 	Units.showChill(victim)
 end
 
--- Every frame: shields recharge once a unit has gone a while without being hit, and frost thaws.
+-- Whirligig Works' goo burns whoever stands in it: shield first, then health. It is nobody's kill.
+local function burn(u, amount: number)
+	local st = state[u]
+	local shield = st.shield
+	st.shield = math.max(0, shield - amount)
+	st.health -= math.max(0, amount - shield)
+	st.lastHit = os.clock()
+	Units.setVitals(u)
+	local kind = if shield <= 0 then "body" elseif st.shield > 0 then "shield" else "pop"
+	Remotes.HitFx:FireAllClients(u.Character, nil, kind)
+	Units.hud(u, "hurt", kind)
+	if st.health <= 0 then
+		Combat.kill(u, nil, "Goo")
+	end
+end
+
+local BURN_EVERY = 0.25 -- seconds between burns, so that each isn't a message every frame
+local burnAt = 0
+
+local function stepGoo(now: number)
+	if now < burnAt or Match.over or not Goo.vat() then
+		return
+	end
+	burnAt = now + BURN_EVERY
+	for u, st in state do
+		local hum = st.alive and u.Character and u.Character:FindFirstChildOfClass("Humanoid")
+		local dps = if hum then Goo.burn(hum) else 0
+		if dps > 0 then
+			burn(u, dps * BURN_EVERY)
+		end
+	end
+end
+
+-- Every frame: the goo burns, shields recharge once a unit has gone a while without being hit, and frost thaws.
 function Combat.step(now: number, dt: number)
+	stepGoo(now)
 	for u, st in state do
 		if st.alive and st.chill > 0 and now - st.chillAt > T.Chill.hold then
 			st.chill = math.max(0, st.chill - T.Chill.thaw * dt)
@@ -8652,7 +9183,7 @@ return Combat
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
@@ -8707,7 +9238,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Configs</string>
           <string name="Source"><![CDATA[-- The experience's configs: values that can be changed for the published game without a new build, on its Configs page (Creator
@@ -8786,7 +9317,7 @@ return Configs
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">Cosmetics</string>
           <string name="Source"><![CDATA[-- What each player owns and wears. The catalogue, and the attributes that show it to clients, are in shared/Cosmetics.luau.
@@ -8956,7 +9487,7 @@ return Cosmetics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">Crown</string>
           <string name="Source"><![CDATA[-- The crown: one fighter wears it, and whoever kills them takes it. It is only for show and changes nothing in a fight.
@@ -9077,7 +9608,7 @@ return Crown
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">Events</string>
           <string name="Source"><![CDATA[-- What happens in a match, for modules that only want to know: Progress (levels, challenges), Boards
@@ -9121,7 +9652,7 @@ return Events
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">Friends</string>
           <string name="Source"><![CDATA[-- Playing with friends: who came together, so Roster can put them on one team, and joining a friend's match elsewhere.
@@ -9237,7 +9768,7 @@ return Friends
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[-- Watches how players move. Roblox lets each player's own machine move their character, so a cheat can run, fly, teleport
@@ -9557,7 +10088,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">Hill</string>
           <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team, or in free-for-all the one player, standing in it with no enemies inside. It hops
@@ -9742,7 +10273,7 @@ return Hill
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">Host</string>
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
@@ -9875,7 +10406,7 @@ return Host
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
@@ -10043,11 +10574,11 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="64">
+      <Item class="Folder" referent="66">
         <Properties>
           <string name="Name">LobbyRooms</string>
         </Properties>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">CosmicArcade</string>
             <string name="Source"><![CDATA[-- Cosmic Arcade: neon, a snack bar and a carpet you could lose a token on.
@@ -10180,7 +10711,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">Kit</string>
             <string name="Source"><![CDATA[-- What the lobby's rooms are built from: plain parts, so there is nothing to import, and the furniture they share.
@@ -10410,7 +10941,7 @@ return Kit
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">OrbitLounge</string>
             <string name="Source"><![CDATA[-- Orbit Lounge: a bright space-age lounge of the 1960s, round a table that shows an arena.
@@ -10525,7 +11056,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">RecRoom</string>
             <string name="Source"><![CDATA[-- Rec Room: a wood-panelled basement on a space station, set up for a LAN party.
@@ -10644,7 +11175,7 @@ end
           </Properties>
         </Item>
       </Item>
-      <Item class="Script" referent="69">
+      <Item class="Script" referent="71">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -10736,6 +11267,7 @@ local Codes = require(script.Parent.Codes)
 local Badges = require(script.Parent.Badges)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
+local Goo = require(ReplicatedStorage.Shockline.Goo)
 local Shutters = require(ReplicatedStorage.Shockline.Shutters)
 local Smoke = require(ReplicatedStorage.Shockline.Smoke)
 
@@ -10830,6 +11362,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local played = if Match.over then nil else now - Match.began
 	Shutters.step(World.map, played)
 	Smoke.step(World.map, played)
+	Goo.step(World.map, played)
 end)
 
 Roster.start()
@@ -10837,7 +11370,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -11031,7 +11564,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes), and which party rules are on top of it
@@ -11134,7 +11667,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -11190,7 +11723,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -11495,7 +12028,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">Playlist</string>
           <string name="Source"><![CDATA[-- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
@@ -11584,7 +12117,7 @@ return Playlist
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -11951,7 +12484,7 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">Progress</string>
           <string name="Source"><![CDATA[-- Levels and challenges on the server: XP and Bolts for playing, three challenges a day and three a week, and cosmetics at some levels.
@@ -12192,7 +12725,7 @@ return Progress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -12395,7 +12928,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">Recap</string>
           <string name="Source"><![CDATA[-- What a match was worth to each player, in one message at its end: the XP and Bolts it gave, whatever else happened (the crown,
@@ -12629,7 +13162,7 @@ return Recap
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -12682,7 +13215,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">Rewards</string>
           <string name="Source"><![CDATA[-- Hands out the daily reward, Bolts for playtime, and the reward for joining the community. The numbers are in
@@ -12844,7 +13377,7 @@ return Rewards
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -12976,7 +13509,7 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">Rivals</string>
           <string name="Source"><![CDATA[-- Rivals: after a match, each player's rival is whoever has got the better of them. Kill them more often than they kill you in
@@ -13146,7 +13679,7 @@ return Rivals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -13457,7 +13990,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">Seasons</string>
           <string name="Source"><![CDATA[-- Seasonal hats: says which season it is, counts the matches each player finishes in it, and hands out its hats. The seasons, the
@@ -13553,7 +14086,7 @@ return Seasons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="85">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- Keeps each player's settings with their saved data. The client gets them once, as JSON in the player attribute Settings,
@@ -13601,7 +14134,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="86">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[-- Selling: checks every request, takes Bolts or opens Roblox's own purchase prompt, and delivers. What is for sale is in
@@ -13844,7 +14377,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -14054,7 +14587,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -14173,7 +14706,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="89">
+      <Item class="ModuleScript" referent="91">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -14563,7 +15096,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="90">
+      <Item class="ModuleScript" referent="92">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -14726,7 +15259,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="91">
+      <Item class="ModuleScript" referent="93">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -15217,7 +15750,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="92">
+      <Item class="ModuleScript" referent="94">
         <Properties>
           <string name="Name">Wire</string>
           <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores every second, for their team if they have one, but has to swing it instead
@@ -15425,7 +15958,7 @@ return Wire
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="93">
+      <Item class="ModuleScript" referent="95">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map, drawn at random; the vote
@@ -15514,15 +16047,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="94">
+  <Item class="StarterPlayer" referent="96">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="95">
+    <Item class="StarterCharacterScripts" referent="97">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="96">
+      <Item class="Script" referent="98">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -15532,15 +16065,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="97">
+    <Item class="StarterPlayerScripts" referent="99">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="98">
+      <Item class="Folder" referent="100">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="99">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -15688,7 +16221,7 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
@@ -16323,7 +16856,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">Bank</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/build_roblox_bank.py. Many sounds in one uploaded file, since Roblox allows few uploads.
@@ -16528,7 +17061,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="104">
           <Properties>
             <string name="Name">Boards</string>
             <string name="Source"><![CDATA[-- The leaderboards on the lobby's side walls: this week on one, all time on the other, each with most wins and most kills, and
@@ -16738,7 +17271,7 @@ return Boards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="103">
+        <Item class="ModuleScript" referent="105">
           <Properties>
             <string name="Name">CoreLook</string>
             <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
@@ -16813,7 +17346,7 @@ return CoreLook
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="106">
           <Properties>
             <string name="Name">Crown</string>
             <string name="Source"><![CDATA[-- Draws the crown over whoever wears it (server Crown.luau): a small gold ring with points, floating over the head. Walls hide it
@@ -16888,7 +17421,7 @@ return Crown
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
+        <Item class="ModuleScript" referent="107">
           <Properties>
             <string name="Name">Device</string>
             <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
@@ -16925,7 +17458,7 @@ return Device
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="108">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -17022,7 +17555,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="109">
           <Properties>
             <string name="Name">EmoteWheel</string>
             <string name="Source"><![CDATA[-- The emote wheel: pick one of your emotes to play, in the lobby or after a match. T, Y on a controller, or the button at the
@@ -17229,7 +17762,7 @@ return EmoteWheel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="110">
           <Properties>
             <string name="Name">Emotes</string>
             <string name="Source"><![CDATA[-- Emotes: short moves to show off with in the lobby and after a win. Posed in code like the gun holds (GunPose.luau), so they
@@ -17448,7 +17981,325 @@ return Emotes
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="111">
+          <Properties>
+            <string name="Name">Factory</string>
+            <string name="Source"><![CDATA[-- Whirligig Works at work: the goo that floods its vat (shared Goo.luau says when) with the klaxon and the glug that go with it,
+-- the arrows that ride its conveyor, the cogs on the walls and the spiral wheel over the vat. Looks and sounds only.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local Goo = require(Shared.Goo)
+local Audio = require(script.Parent.Audio)
+local Hud = require(script.Parent.Hud)
+local Quality = require(script.Parent.Quality)
+local S = T.S
+
+local Factory = {}
+
+-- The goo's stripes, loud on purpose so nobody takes it for water: red, yellow, sky, cream, black, orange, navy, amber
+local BANDS = {
+	Color3.fromRGB(235, 31, 26), Color3.fromRGB(255, 209, 26), Color3.fromRGB(115, 204, 250), Color3.fromRGB(255, 242, 217),
+	Color3.fromRGB(10, 8, 15), Color3.fromRGB(242, 77, 38), Color3.fromRGB(26, 51, 140), Color3.fromRGB(255, 179, 13),
+}
+local COLUMNS = 56 -- strips across the vat, each sliding on its own, that together make waves
+local REPEAT = 2.6 * S -- from one red band to the next
+local DETAIL = 10 -- pixels a stud
+local GLOW = Color3.fromRGB(255, 122, 200)
+local SETTLE = 1 -- seconds after a map comes before its turning pieces are taken as they stand
+
+-- ---------------------------------------------------------------- the goo
+local stripes: ColorSequence
+do
+	local keys = {}
+	for i, c in BANDS do
+		table.insert(keys, ColorSequenceKeypoint.new((i - 1) / #BANDS + (if i > 1 then 0.002 else 0), c))
+		table.insert(keys, ColorSequenceKeypoint.new(i / #BANDS, c))
+	end
+	stripes = ColorSequence.new(keys)
+end
+
+local function frame(parent: Instance, size: UDim2, at: UDim2): Frame
+	local f = Instance.new("Frame")
+	f.Size, f.Position = size, at
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = Color3.new(1, 1, 1)
+	f.Parent = parent
+	return f
+end
+
+local function band(f: Frame)
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Color = stripes
+	g.Parent = f
+end
+
+local function canvas(part: BasePart, face: Enum.NormalId): SurfaceGui
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.Active = false
+	gui.LightInfluence = 0 -- it glows
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = DETAIL
+	gui.ClipsDescendants = true
+	gui.Enabled = false
+	gui.Parent = part
+	return gui
+end
+
+type Pool = {
+	vat: BasePart, part: BasePart, guis: { SurfaceGui }, strips: { Frame }, period: number, -- how much of the canvas one repeat takes
+	light: PointLight, bubbles: ParticleEmitter, drawnAt: number,
+}
+local pool: Pool? = nil
+
+local function fill(vat: BasePart): Pool
+	local p = Instance.new("Part")
+	p.Name = "ShocklineGoo"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = BANDS[8]
+	p.Transparency = 1
+	p.Size = Vector3.new(vat.Size.X - 0.1, 0.2, vat.Size.Z - 0.1)
+	p.Position = vat.Position - Vector3.new(0, vat.Size.Y / 2, 0)
+
+	local top = canvas(p, Enum.NormalId.Top)
+	local period, strips = REPEAT / p.Size.Z, {}
+	local rows = math.ceil(1 / period) + 1
+	for i = 1, COLUMNS do
+		-- one repeat longer than the vat, so it can slide by up to a repeat
+		local strip = frame(top, UDim2.new(1 / COLUMNS, 1, 1, 0), UDim2.fromScale((i - 1) / COLUMNS, 0))
+		strip.BackgroundTransparency = 1
+		for r = 1, rows do
+			band(frame(strip, UDim2.new(1, 0, period, 1), UDim2.fromScale(0, (r - 1) * period)))
+		end
+		strips[i] = strip
+	end
+	local guis = { top }
+	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do -- seen from the ramps
+		local side = canvas(p, face)
+		band(frame(side, UDim2.fromScale(1, 1), UDim2.new()))
+		table.insert(guis, side)
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color = GLOW
+	light.Range = 14 * S
+	light.Brightness = 1.5
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = p
+
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds" -- a soft dot at this size
+	e.Shape = Enum.ParticleEmitterShape.Box
+	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	e.EmissionDirection = Enum.NormalId.Top
+	e.Color = ColorSequence.new(Color3.new(1, 1, 1))
+	e.LightEmission = 0.5
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(0.16 * S, 0.32 * S)
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.8, 0.3), NumberSequenceKeypoint.new(1, 1) })
+	e.Lifetime = NumberRange.new(0.4, 0.8)
+	e.Speed = NumberRange.new(0.3 * S, 0.9 * S)
+	e.Rate = 0
+	e.Parent = p
+	p.Parent = workspace
+	return { vat = vat, part = p, guis = guis, strips = strips, period = period, light = light, bubbles = e, drawnAt = 0 }
+end
+
+-- How far strip `i` has slid at `now`, in repeats: mirrored lobes that drift, stirred by a few slow waves.
+local function slide(i: number, now: number): number
+	local x = (i - 0.5) / COLUMNS * 14 -- metres
+	local lobe = math.abs((x * 0.19 + 0.5 * math.sin(now * 0.15)) % 1 - 0.5) * 1.3
+	return lobe + math.sin(x * 0.7 + now * 0.6) * 0.22 + math.sin(x * 1.6 - now * 0.9) * 0.06 - now * 0.25
+end
+
+-- Your eyes are under the surface: a wash of colour over the screen.
+local screen = Instance.new("ScreenGui")
+screen.Name = "ShocklineGooView"
+screen.IgnoreGuiInset = true
+screen.ResetOnSpawn = false
+screen.DisplayOrder = -2 -- under the rest of the HUD
+screen.Enabled = false
+local wash = frame(screen, UDim2.fromScale(1, 1), UDim2.new())
+wash.BackgroundColor3 = BANDS[8]
+wash.BackgroundTransparency = 0.45
+screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+local state = "dry"
+
+local function stepGoo(vat: BasePart?, now: number)
+	if vat ~= (pool and pool.vat) then
+		if pool then
+			pool.part:Destroy()
+		end
+		pool = if vat then fill(vat) else nil
+		state = Goo.now(vat) -- no klaxon for one that began before you came
+		screen.Enabled = false
+	end
+	local p = pool
+	if not vat or not p then
+		return
+	end
+	local new, full = Goo.now(vat)
+	if new ~= state then
+		if new == "klaxon" then
+			Hud.center("Goo fill: get out of the vat", 3)
+			Audio.own("klaxon")
+		elseif new == "goo" then
+			Audio.own("gooFill")
+		end
+		state = new
+	end
+	local shown = full > 0
+	if p.light.Enabled ~= shown then
+		p.light.Enabled = shown
+		p.part.Transparency = if shown then 0 else 1
+		for _, gui in p.guis do
+			gui.Enabled = shown
+		end
+	end
+	p.bubbles.Rate = if shown then 50 * Quality.level() else 0
+	if not shown then
+		screen.Enabled = false
+		return
+	end
+	local floor = vat.Position.Y - vat.Size.Y / 2
+	local height = math.max(0.1, vat.Size.Y * full)
+	p.part.Size = Vector3.new(p.part.Size.X, height, p.part.Size.Z)
+	p.part.Position = Vector3.new(vat.Position.X, floor + height / 2, vat.Position.Z)
+	local off = workspace.CurrentCamera.CFrame.Position - p.part.Position
+	screen.Enabled = math.abs(off.X) < p.part.Size.X / 2 and math.abs(off.Z) < p.part.Size.Z / 2 and math.abs(off.Y) < height / 2
+	if now - p.drawnAt >= (if Quality.level() < 1 then 1 / 15 else 1 / 60) - 0.002 then -- every change draws the whole canvas again
+		p.drawnAt = now
+		for i, strip in p.strips do
+			strip.Position = UDim2.fromScale((i - 1) / COLUMNS, (slide(i, now) % 1 - 1) * p.period)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- the conveyor
+type Belt = { start: CFrame, length: number, speed: number, parts: { BasePart }, at: { number }, turn: { CFrame } }
+local belts: { Belt } = {}
+
+-- The arrows of belts that never stop (shared Lanes.luau).
+local function findBelts(root: Instance)
+	table.clear(belts)
+	local folder = root:FindFirstChild("Lanes")
+	if not folder or not folder:GetAttribute("Rolls") then
+		return
+	end
+	for _, belt in folder:GetChildren() do
+		if belt.Name ~= "Lane" then
+			continue
+		end
+		local length = belt.Size.Z
+		local b: Belt = { start = belt.CFrame * CFrame.new(0, 0, length / 2), length = length, speed = belt:GetAttribute("Speed") or 0, parts = {}, at = {}, turn = {} }
+		for _, mark in folder:GetChildren() do
+			if mark.Name == "LaneArrow" and mark:GetAttribute("Belt") == belt:GetAttribute("Belt") then
+				local rel = b.start:ToObjectSpace(mark.CFrame)
+				table.insert(b.parts, mark)
+				table.insert(b.at, -rel.Z)
+				table.insert(b.turn, rel * CFrame.new(rel:VectorToObjectSpace(Vector3.new(0, 0, -rel.Z)))) -- where it would be at the start
+			end
+		end
+		table.insert(belts, b)
+	end
+end
+
+local function stepBelts(now: number)
+	if Quality.level() <= 0.25 then
+		return -- they still point the way
+	end
+	local parts, cfs = {}, {}
+	for _, b in belts do
+		for i, part in b.parts do
+			table.insert(parts, part)
+			table.insert(cfs, b.start * CFrame.new(0, 0, -((b.at[i] + now * b.speed) % b.length)) * b.turn[i])
+		end
+	end
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+-- ---------------------------------------------------------------- cogs and the wheel
+type Spin = { at: CFrame, axis: Vector3, speed: number, alarm: number, angle: number, parts: { BasePart }, rest: { CFrame } }
+local spins: { Spin } = {}
+
+local function findSpins(root: Instance): boolean
+	table.clear(spins)
+	local folder = root:FindFirstChild("Spins")
+	local look = workspace:FindFirstChild(`{root:GetAttribute("MapName")}_visual`, true)
+	if not folder or not look then
+		return folder == nil -- a map with nothing that turns; or its look is still on its way
+	end
+	for _, c in folder:GetChildren() do
+		local at = CFrame.new(c:GetAttribute("At"))
+		local s: Spin = { at = at, axis = c:GetAttribute("Axis"), speed = c:GetAttribute("Speed"), alarm = c:GetAttribute("Alarm"), angle = 0, parts = {}, rest = {} }
+		for i = 1, c:GetAttribute("Pieces") do
+			local part = look:FindFirstChild(c.Name .. (if i > 1 then tostring(i) else ""), true) :: BasePart?
+			if part then
+				table.insert(s.parts, part)
+				table.insert(s.rest, at:ToObjectSpace(part.CFrame))
+			end
+		end
+		table.insert(spins, s)
+	end
+	return true
+end
+
+local function stepSpins(dt: number)
+	local parts, cfs = {}, {}
+	for _, s in spins do
+		s.angle = (s.angle + dt * (if state == "dry" then s.speed else s.alarm)) % (2 * math.pi)
+		local cf = s.at * CFrame.fromAxisAngle(s.axis, s.angle)
+		for i, part in s.parts do
+			table.insert(parts, part)
+			table.insert(cfs, cf * s.rest[i])
+		end
+	end
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+local shown: Instance? = nil -- the map they are for
+local since, found = 0, true
+
+-- Every frame.
+function Factory.step(now: number, dt: number)
+	local root = workspace:FindFirstChild("ShocklineMap")
+	if root ~= shown then
+		shown, since, found = root, now, root == nil
+		table.clear(belts)
+		table.clear(spins)
+	end
+	if not found and now - since > SETTLE then
+		since = now -- if the look isn't here yet, look again in a while
+		found = findSpins(root :: Instance)
+		if found then
+			findBelts(root :: Instance)
+		end
+	end
+	stepGoo(root and root:FindFirstChild("Goo") :: BasePart?, now)
+	stepBelts(now)
+	stepSpins(dt)
+end
+
+return Factory
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Frames</string>
             <string name="Source"><![CDATA[-- Measures how smoothly the game ran on this device, once a match, for the server's statistics (server Analytics.luau).
@@ -17498,7 +18349,7 @@ return Frames
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="113">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -17596,7 +18447,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="111">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -17963,7 +18814,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="115">
           <Properties>
             <string name="Name">Grates</string>
             <string name="Source"><![CDATA[-- Palmside's shop grates (shared Shutters.luau says when they swap): the slats that roll up and down, the mall's chime before
@@ -18079,7 +18930,7 @@ return Grates
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="113">
+        <Item class="ModuleScript" referent="116">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -18450,7 +19301,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="114">
+        <Item class="ModuleScript" referent="117">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -18687,7 +19538,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="115">
+        <Item class="ModuleScript" referent="118">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -18817,7 +19668,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="116">
+        <Item class="ModuleScript" referent="119">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -19281,7 +20132,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="117">
+        <Item class="ModuleScript" referent="120">
           <Properties>
             <string name="Name">Icons</string>
             <string name="Source"><![CDATA[-- The little pictures beside messages, and the colour that goes with each. Recap.luau and Progress.luau draw them.
@@ -19310,7 +20161,7 @@ return Icons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="118">
+        <Item class="ModuleScript" referent="121">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -19567,7 +20418,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="119">
+        <Item class="ModuleScript" referent="122">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -19732,7 +20583,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="120">
+        <Item class="ModuleScript" referent="123">
           <Properties>
             <string name="Name">KillFx</string>
             <string name="Source"><![CDATA[-- Kill effects: what the killer has chosen to see where someone falls, on top of the usual death (Ragdolls.luau). Everyone
@@ -19928,7 +20779,7 @@ return KillFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="121">
+        <Item class="ModuleScript" referent="124">
           <Properties>
             <string name="Name">LobbyLife</string>
             <string name="Source"><![CDATA[-- Small movement in the lobby (server LobbyRooms): the TVs and arcade cabinets change picture and lava lamps bubble.
@@ -19975,7 +20826,7 @@ return LobbyLife
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="122">
+        <Item class="ModuleScript" referent="125">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
@@ -20246,7 +21097,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="123">
+        <Item class="LocalScript" referent="126">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -20267,6 +21118,7 @@ return Locker
 --   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Grates     Palmside's shop grates rolling up and down
+--   Factory    Whirligig Works' goo, conveyor, cogs and spiral wheel
 --   SeaLight   Coralline's rippling light, and the bubbles in its tubes
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
@@ -20315,6 +21167,7 @@ local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
 local EmoteWheel = require(script.Parent.EmoteWheel)
+local Factory = require(script.Parent.Factory)
 local Frames = require(script.Parent.Frames)
 local Frost = require(script.Parent.Frost)
 local Grates = require(script.Parent.Grates)
@@ -20408,6 +21261,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Weather.step(now)
 	Grates.step(dt)
 	SeaLight.step()
+	Factory.step(now, dt)
 	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)
@@ -20551,7 +21405,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="124">
+        <Item class="ModuleScript" referent="127">
           <Properties>
             <string name="Name">MapSounds</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/build_roblox_maps.mjs. Maps' background loops and their own sounds, in one uploaded file (`maps` in
@@ -20589,7 +21443,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="125">
+        <Item class="ModuleScript" referent="128">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -21019,7 +21873,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="126">
+        <Item class="ModuleScript" referent="129">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -21031,6 +21885,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Pads = require(Shared.Pads)
 local Water = require(Shared.Water)
+local Goo = require(Shared.Goo)
 
 local Audio = require(script.Parent.Audio)
 
@@ -21040,10 +21895,10 @@ local Movement = {}
 
 local crouched = false
 
--- Your walking speed: slower crouched, slower wading, and slower the more frost the Chill Ray has put on you.
+-- Your walking speed: slower crouched, slower wading or in goo, and slower the more frost the Chill Ray has put on you.
 local function pace(hum: Humanoid)
 	local chill = (hum.Parent :: Instance):GetAttribute("Chill") or 0
-	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill) * Water.pace(hum)
+	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill) * Water.pace(hum) * Goo.pace(hum)
 	if math.abs(hum.WalkSpeed - speed) > 0.01 then
 		hum.WalkSpeed = speed
 	end
@@ -21165,7 +22020,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="127">
+        <Item class="ModuleScript" referent="130">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -21492,7 +22347,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="128">
+        <Item class="ModuleScript" referent="131">
           <Properties>
             <string name="Name">Patterns</string>
             <string name="Source"><![CDATA[-- Puts a skin on a gun: its colours, and the raised pattern from ReplicatedStorage.ShocklineSkins (shared/Weapons/Guns.luau).
@@ -21586,7 +22441,7 @@ return Patterns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="129">
+        <Item class="ModuleScript" referent="132">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -21918,7 +22773,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="130">
+        <Item class="ModuleScript" referent="133">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[-- Pictures of what a player can wear, for the locker and the shop: a gun in its skin, a helmet, or yourself in your armor.
@@ -22142,7 +22997,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="131">
+        <Item class="ModuleScript" referent="134">
           <Properties>
             <string name="Name">Progress</string>
             <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
@@ -22457,7 +23312,7 @@ return Progress
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="132">
+        <Item class="ModuleScript" referent="135">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -22651,7 +23506,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="133">
+        <Item class="ModuleScript" referent="136">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -22708,7 +23563,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="134">
+        <Item class="ModuleScript" referent="137">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -23116,7 +23971,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="135">
+        <Item class="ModuleScript" referent="138">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -23247,7 +24102,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="136">
+        <Item class="ModuleScript" referent="139">
           <Properties>
             <string name="Name">Recap</string>
             <string name="Source"><![CDATA[-- What the match was worth, on one small card (server Recap.luau): the XP bar fills, Bolts fly into your total, and under them
@@ -23613,7 +24468,7 @@ return Recap
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="137">
+        <Item class="ModuleScript" referent="140">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -23681,7 +24536,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="138">
+        <Item class="ModuleScript" referent="141">
           <Properties>
             <string name="Name">Rewards</string>
             <string name="Source"><![CDATA[-- The rewards page of the Level menu (J): the daily reward, Bolts for playtime, codes, and joining our community. The server
@@ -23918,7 +24773,7 @@ return Rewards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="139">
+        <Item class="ModuleScript" referent="142">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -24064,7 +24919,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="140">
+        <Item class="ModuleScript" referent="143">
           <Properties>
             <string name="Name">Rumble</string>
             <string name="Source"><![CDATA[-- Controller vibration: your shots, hits, what hits you, and blasts nearby. Only while you play with a controller, and as
@@ -24148,7 +25003,7 @@ return Rumble
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="141">
+        <Item class="ModuleScript" referent="144">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
@@ -24323,7 +25178,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="142">
+        <Item class="ModuleScript" referent="145">
           <Properties>
             <string name="Name">SeaLight</string>
             <string name="Source"><![CDATA[-- The light of the sea above (Coralline): bright ripples that wander over the floors, walls and ceilings, and the bubbles
@@ -24493,7 +25348,7 @@ return SeaLight
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="143">
+        <Item class="ModuleScript" referent="146">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -24598,7 +25453,7 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="144">
+        <Item class="ModuleScript" referent="147">
           <Properties>
             <string name="Name">SettingsMenu</string>
             <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
@@ -24776,7 +25631,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="145">
+        <Item class="ModuleScript" referent="148">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -25165,7 +26020,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="146">
+        <Item class="ModuleScript" referent="149">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -25355,7 +26210,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="147">
+        <Item class="ModuleScript" referent="150">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -25463,7 +26318,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="148">
+        <Item class="ModuleScript" referent="151">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -25494,7 +26349,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="149">
+        <Item class="ModuleScript" referent="152">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -25625,7 +26480,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="150">
+        <Item class="ModuleScript" referent="153">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -25989,7 +26844,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="151">
+        <Item class="ModuleScript" referent="154">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -26130,7 +26985,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="152">
+        <Item class="ModuleScript" referent="155">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -26236,7 +27091,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="153">
+        <Item class="ModuleScript" referent="156">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -26567,7 +27422,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="154">
+        <Item class="ModuleScript" referent="157">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -26805,7 +27660,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="155">
+        <Item class="ModuleScript" referent="158">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -27305,7 +28160,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="156">
+        <Item class="ModuleScript" referent="159">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -27432,7 +28287,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="157">
+        <Item class="ModuleScript" referent="160">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,

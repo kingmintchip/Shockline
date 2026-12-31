@@ -28,6 +28,8 @@ LOOKS = {
                  "skyGrad": [0x140a2a, 0x2b1b4f, 0x7b3fe4]},
     "coralline": {"sky": 0x5fb8c8, "ground": 0x0b2a3a, "sun": 0x7fd0d8, "fog": [0x155f6e, 26, 110],
                   "skyGrad": [0x071820, 0x0b2a3a, 0x2a8c8c]},
+    "whirligig": {"sky": 0xfff0c8, "ground": 0x6a6050, "sun": 0xffe8b0, "fog": [0xe8dcc0, 60, 170],
+                  "skyGrad": [0x5a8ad8, 0xb8d0f0, 0xffe08a]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -121,6 +123,20 @@ LIGHTING = {
                    for x in (-10, 10) for z in (-10, 10)]
                   + [{"pos": [-20, 6.4, 0], "range": 13, "color": [255, 122, 92], "brightness": 1},
                      {"pos": [20, 6.4, 0], "range": 13, "color": [53, 180, 180], "brightness": 1}]},
+    # Factory Pomo: a warm, bright first-shift morning, loud primaries on putty, and a cartoon sky that goes yellow at the
+    # horizon. The floors are pale, so the exposure stays low. Lamps are the browser's three: a team glow over each dock and
+    # lime over the vat. First values, not yet seen in Studio.
+    "whirligig": {
+        "lighting": {"ClockTime": 14.6, "Brightness": 2.3, "ExposureCompensation": -0.4, "Ambient": [84, 78, 72],
+                     "OutdoorAmbient": [158, 148, 134], "ColorShift_Top": [60, 44, 16], "EnvironmentDiffuseScale": 0.3,
+                     "EnvironmentSpecularScale": 0.2},
+        "atmosphere": {"Density": 0.14, "Haze": 0, "Glare": 0, "Color": [232, 220, 192], "Decay": [232, 220, 192]},
+        "grade": {"Saturation": 0.2, "TintColor": [255, 250, 240]},
+        "sky": {"top": [90, 138, 216], "middle": [184, 208, 240], "low": [255, 224, 138], "away": [222, 222, 214],
+                "ground": [150, 142, 128], "sun": [[255, 246, 200], [255, 206, 96]]},
+        "lights": [{"pos": [-22, 6.4, 0], "range": 13, "color": [255, 122, 42], "brightness": 0.8},
+                   {"pos": [22, 6.4, 0], "range": 13, "color": [58, 122, 255], "brightness": 0.8},
+                   {"pos": [0, 6.4, 0], "range": 14, "color": [158, 255, 74], "brightness": 0.6}]},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -139,15 +155,36 @@ GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_
 # Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
 # (dressVisual in src/world.js leaves out the same).
 SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "PickupPads"],
-             "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"]}
+             "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"],
+             "whirligig": ["Ink", "Rails", "PickupPads", "VatLip", "DockTrim", "Conveyor"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
-# a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
+# a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z. With off 0 they never stop.
 LANES = {
     "gunmetal": {"on": 20, "off": 20, "speed": 0.95, "list": [
         {"box": [-11.6, -9.4, -9.6, 2], "y": 0, "dir": [0, 1]}, {"box": [9.6, -2, 11.6, 9.4], "y": 0, "dir": [0, -1]},
         {"box": [-14, -9, 6, -7], "y": 3, "dir": [1, 0]}, {"box": [-6, 7, 14, 9], "y": 3, "dir": [-1, 0]}]},
+    # the conveyor: a ring round the factory floor, clockwise from above
+    "whirligig": {"on": 1, "off": 0, "speed": 0.55, "list": [
+        {"box": [-16, -13.5, 14, -11.5], "y": 0, "dir": [1, 0]}, {"box": [14, -13.5, 16, 11.5], "y": 0, "dir": [0, 1]},
+        {"box": [-14, 11.5, 16, 13.5], "y": 0, "dir": [-1, 0]}, {"box": [-16, -11.5, -14, 13.5], "y": 0, "dir": [0, -1]}]},
 }
+
+# The vat that floods with goo, copied from look.goo in src/world.js: every `every` s a klaxon sounds for `warn` s, then goo
+# fills the box min to max for `lasts` s. It slows you to `pace` of walking speed and burns `dps`, shield first. exits are the ways out for
+# bots: x, z to walk to, then x, z to go on to (the two ramps, and the two jump pads).
+GOO = {"whirligig": {"every": 50, "lasts": 12, "warn": 3, "rise": 1.6, "fall": 1.4, "pace": 0.55, "dps": 32,
+                     "min": [-7, -2.5, -5], "max": [7, -0.7, 5],
+                     "exits": [[-6.6, 2.75, -13, 2.75], [6.6, -2.75, 13, -2.75], [-3, -3.6, -3, -3.6], [3, 3.6, 3, 3.6]]}}
+
+# Turning cogs (x, y, z, radius, which way), the spiral wheel (x, y, z, radius) and the cartoon ink round the props, copied from
+# look.cogs, look.hypno and look.outline in src/world.js. The ink doesn't grow with distance as the browser's does, so it is a
+# little wider. plain: materials as dark as the ink, which need none.
+FACTORY = {"whirligig": {
+    "cogs": [[-24.9, 5.5, -17, 2.2, 1], [-24.9, 6.5, 16, 1.6, -1], [24.9, 5.5, 17, 2.2, 1], [24.9, 6.5, -16, 1.6, -1],
+             [-10, 6, -22.9, 2.0, 1], [10, 6, 22.9, 2.0, 1], [-6, 5, -22.9, 1.2, -1], [6, 5, 22.9, 1.2, -1]],
+    "hypno": [0, 10, 0, 3.2], "ink": (0.04, (0x1B, 0x2A, 0x5C)), "plain": ["M_Wacky_Navy"],
+    "skip": re.compile(r"Floor|Walls|Pit|Rails|Ceiling|Conveyor|-col|VatLip|DockTrim|PickupPads|Lifts")}}
 
 # An engine test that fills a box with smoke, copied from look.smoke in src/world.js: it fires at the end of every `every`
 # seconds of a match and lasts `lasts`, after a siren `warn` seconds long. min and max are x, y, z in metres.
@@ -344,6 +381,15 @@ def main(name):
     j["scene"] = 0
     binchunk = turn_inward(j, binchunk, INWARD.get(name, []))
     binchunk = bake_glow(j, binchunk)
+    spins = []
+    if name in FACTORY:
+        import factory_parts
+        F = FACTORY[name]
+        parts = factory_parts.Glb(j, binchunk)
+        factory_parts.add_ink(parts, F["skip"], F["plain"], F["ink"])
+        spins = factory_parts.add_spins(parts, F["cogs"], F["hypno"], F["ink"])
+        binchunk = parts.done()
+        j["scenes"][0]["nodes"] = list(range(len(j["nodes"])))
     out_glb = os.path.join(ROOT, "roblox/assets", f"{name}_visual.glb")
     write_glb(out_glb, j, binchunk)
     lo, hi = bounds(j)
@@ -408,6 +454,11 @@ def main(name):
         L.append(f"\tlighting = {lua(LIGHTING[name])},")
     if name in LANES:
         L.append(f"\tlanes = {lua(LANES[name])},")
+    if name in GOO:
+        L.append(f"\tgoo = {lua(GOO[name])},")
+    if spins:
+        L.append("\t-- pieces that turn: round which point and axis, how fast (radians a second), and how fast while the vat floods")
+        L.append(f"\tspins = {lua(spins)},")
     if name in SMOKE:
         L.append(f"\tsmoke = {lua(SMOKE[name])},")
     if name in SHUTTERS:
@@ -459,7 +510,7 @@ def main(name):
     L.append("}")
     out_lua = os.path.join(ROOT, "roblox/src/shared/Maps", f"{title.replace(' ', '')}.luau")
     open(out_lua, "w").write("\n".join(L) + "\n")
-    print(f"wrote {os.path.relpath(out_glb, ROOT)} ({len(keep)} meshes, {sum(tris(j, m) for m in j['meshes'])} tris)")
+    print(f"wrote {os.path.relpath(out_glb, ROOT)} ({len(j['meshes'])} meshes, {sum(tris(j, m) for m in j['meshes'])} tris)")
     print(f"wrote {os.path.relpath(out_lua, ROOT)} ({len(cols)} slabs, {len(markers)} markers); bounds {lo} .. {hi}")
 
 

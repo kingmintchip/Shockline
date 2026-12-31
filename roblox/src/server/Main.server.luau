@@ -86,6 +86,7 @@ local Codes = require(script.Parent.Codes)
 local Badges = require(script.Parent.Badges)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
+local Goo = require(ReplicatedStorage.Shockline.Goo)
 local Shutters = require(ReplicatedStorage.Shockline.Shutters)
 local Smoke = require(ReplicatedStorage.Shockline.Smoke)
 
@@ -180,6 +181,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local played = if Match.over then nil else now - Match.began
 	Shutters.step(World.map, played)
 	Smoke.step(World.map, played)
+	Goo.step(World.map, played)
 end)
 
 Roster.start()

@@ -16,6 +16,7 @@
 --   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Grates     Palmside's shop grates rolling up and down
+--   Factory    Whirligig Works' goo, conveyor, cogs and spiral wheel
 --   SeaLight   Coralline's rippling light, and the bubbles in its tubes
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
@@ -64,6 +65,7 @@ local Device = require(script.Parent.Device)
 local Effects = require(script.Parent.Effects)
 local Emotes = require(script.Parent.Emotes)
 local EmoteWheel = require(script.Parent.EmoteWheel)
+local Factory = require(script.Parent.Factory)
 local Frames = require(script.Parent.Frames)
 local Frost = require(script.Parent.Frost)
 local Grates = require(script.Parent.Grates)
@@ -157,6 +159,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Weather.step(now)
 	Grates.step(dt)
 	SeaLight.step()
+	Factory.step(now, dt)
 	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)
