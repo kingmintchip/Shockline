@@ -5,6 +5,9 @@ local Sounds = {}
 -- How loud everyone else's are right beside you, where that isn't 1.
 Sounds.others = { explosion = 1.2, carbineTail = 0.6, shieldPop = 0.8, death = 0.6, bounce = 0.7 } :: { [string]: number }
 
+-- Your own that play louder than the browser game's, by how many times. There, a swing is far under the guns and hard to hear.
+Sounds.louder = { whoosh = 6, lunge = 4 } :: { [string]: number }
+
 -- What a burst sounds like, by kind (T.Projectiles, or "cut" for the Ion Cleaver), and how loud.
 Sounds.boom = {
 	comet = { explosion = 1 }, frag = { explosion = 1 }, disc = { discHit = 1 }, cut = { meleeKill = 1, bladeKill = 1 },
