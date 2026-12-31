@@ -15,6 +15,7 @@
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
+--   Grates     Palmside's shop grates rolling up and down
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped helmets and confetti
@@ -64,6 +65,7 @@ local Emotes = require(script.Parent.Emotes)
 local EmoteWheel = require(script.Parent.EmoteWheel)
 local Frames = require(script.Parent.Frames)
 local Frost = require(script.Parent.Frost)
+local Grates = require(script.Parent.Grates)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Funhouse = require(script.Parent.Funhouse)
 local Hill = require(script.Parent.Hill)
@@ -151,6 +153,7 @@ RunService.RenderStepped:Connect(function(dt)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Audio.step(now, if armed then char else nil)
 	Weather.step(now)
+	Grates.step(dt)
 	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)

@@ -10,6 +10,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/gunmetal_visual.glb` - Gunmetal's look (19 meshes, about 8,300 triangles, 512 px textures).
 - `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
 - `assets/kosmograd_visual.glb` - Kosmograd's look (54 pieces in Studio, about 9,500 triangles).
+- `assets/palmside_visual.glb` - Palmside Galleria's look (42 pieces in Studio, about 9,600 triangles).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -22,7 +23,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   the map builder and the character builder. `Weapons/Guns.luau` turns the imported guns into
   `ReplicatedStorage.ShocklineModels`, using `Weapons/GunRig.luau` (generated: piece positions, muzzle points, colours).
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
-  `Smoke.luau` times Kosmograd's engine test and says who its smoke hides.
+  `Smoke.luau` times Kosmograd's engine test and says who its smoke hides. `Shutters.luau` swaps Palmside's shop grates, and
+  tells bots which shops they can walk through (`client/Grates.luau` draws them).
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -40,7 +42,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Rumble` (controller vibration), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges, and messages), `Recap` (the card after a match), `Icons` (their little pictures), `Boards` (the lobby's leaderboards), `LobbyLife` (its TVs and lava lamps), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
-  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
+  `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds`, `Recordings`, `Bank` and `MapSounds` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
 - `default.project.json` - a [Rojo](https://rojo.space) project. `rojo build -o Shockline_Confetti.rbxlx` makes the place file.
@@ -565,6 +567,21 @@ Import `assets/kosmograd_visual.glb` and set `Map` to `kosmograd`. In Studio, ch
 
 `lune run tools/roblox/test_smoke.luau` checks when the smoke comes and who it hides.
 
+## Palmside Galleria
+Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, check:
+- The deck with orange trim is on the west side (-X), under the Ember spawns. The map looks the same after a half turn.
+- It reads as a mall at night: floors lit pink and aqua, dark walls with glowing cornices, neon shop signs, and a violet sky, not
+  Roblox's own, through the skylight. The roof throws no shadow on the floor. `LIGHTING`, `PAINTS`, `GLOWS` and `SHADELESS` in
+  `tools/roblox/export_map.py` have the values.
+- The two glass lifts by the fountain land you on the skylight bridge. Bots use them.
+- 42 s into a match a chime and a message warn you, and at 45 s the shop grates swap over 3 s: those under a pink strip come down and
+  those under an aqua one go up. 45 s later they swap back. You can shoot and see through a grate that is down, but not walk
+  through it, and one never closes on someone in its doorway. A shop whose grates are down can be left through the one next door.
+- Bots take the shops whose grates are up, and don't run against the others.
+- Its background loop, the chime and the rattle play, once `maps` has an id in `src/client/SoundIds.luau`.
+
+`lune run tools/roblox/test_shutters.luau` checks when the grates swap and what bots plan for.
+
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to
 `gunmetal`. The looks of other maps can stay in Workspace: the builder puts them away. In Studio, check:
@@ -601,3 +618,9 @@ The Swarm Pod, Roblox Server Authority (client prediction with rollback), and ph
 - To add a helmet shape, add it to `HELMETS` in `tools/roblox/export_armor.py`, run that, and import
   `shockline_helmets.glb` again. To add a pattern, see `patterns()` in `export_skins.py`.
 - Tests: `lune run tools/roblox/test_cosmetics.luau` and `python3 tools/roblox/test_armor.py`.
+
+## Sounds of the newer maps
+`node tools/audio/build_roblox_maps.mjs` records the background loops of Palmside, Coralline, Lumen, Whirligig, Relay, Spindle and Cistern,
+and those maps' own sounds, into one file, `art/audio/roblox3/maps.ogg`, so that they cost a single upload. It also writes
+`src/client/MapSounds.luau`, which says where each one is. Put the uploaded file's id in `src/client/SoundIds.luau` as `maps`.
+Rebuilding changes the file, so it would have to be uploaded again.

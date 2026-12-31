@@ -24,6 +24,8 @@ LOOKS = {
                 "skyGrad": [0x4fb3e6, 0xb8a4ec, 0xffc28a]},
     "kosmograd": {"sky": 0xb8c8e8, "ground": 0x3a3c48, "sun": 0xffc8a0, "fog": [0x56607a, 45, 150],
                   "skyGrad": [0x141c34, 0x4a5a82, 0xe0a07a]},
+    "palmside": {"sky": 0xc8a8ff, "ground": 0x3a2a5a, "sun": 0xd8c8ff, "fog": [0x2b1b4f, 50, 150],
+                 "skyGrad": [0x140a2a, 0x2b1b4f, 0x7b3fe4]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -84,6 +86,24 @@ LIGHTING = {
         "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
                    {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
                    {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6}]},
+    # Vaporwave mall at 2 a.m.: a violet night through the skylight, and the floors lit pink and aqua by the browser's seven
+    # lamps. The roof throws no shadow (SHADELESS), so what little moonlight there is reaches the floor, as in the browser.
+    # First values, not yet seen in Studio.
+    "palmside": {
+        "lighting": {"ClockTime": 15.4, "Brightness": 1.3, "ExposureCompensation": 0, "Ambient": [92, 74, 128],
+                     "OutdoorAmbient": [122, 98, 160], "ColorShift_Top": [40, 20, 60], "EnvironmentDiffuseScale": 0.1,
+                     "EnvironmentSpecularScale": 0.2},
+        "atmosphere": {"Density": 0.12, "Haze": 0, "Glare": 0, "Color": [43, 27, 79], "Decay": [43, 27, 79]},
+        "grade": {"Saturation": 0.15, "TintColor": [255, 242, 252]},
+        "bloom": {"Intensity": 0.5, "Size": 22, "Threshold": 1.5},
+        "sky": {"top": [20, 10, 42], "middle": [43, 27, 79], "low": [123, 63, 228], "away": [82, 44, 150], "ground": [20, 10, 42]},
+        "lights": [{"pos": [-25, 7, 0], "range": 15, "color": [255, 138, 92], "brightness": 0.8},
+                   {"pos": [25, 7, 0], "range": 15, "color": [47, 168, 176], "brightness": 0.8},
+                   {"pos": [0, 7.4, 0], "range": 15, "color": [95, 196, 207], "brightness": 0.8},
+                   {"pos": [-10, 6.4, -14], "range": 16, "color": [255, 111, 181], "brightness": 1},
+                   {"pos": [10, 6.4, 14], "range": 16, "color": [255, 111, 181], "brightness": 1},
+                   {"pos": [10, 6.4, -14], "range": 16, "color": [63, 224, 208], "brightness": 0.8},
+                   {"pos": [-10, 6.4, 14], "range": 16, "color": [63, 224, 208], "brightness": 0.8}]},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -93,7 +113,15 @@ TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 15
 
 # Looks for untextured materials that come out wrong as they are: Metal goes black in the shade, and orange Neon yellow.
 PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False, "metal": False},
-                        "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}}}
+                        "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}},
+          "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False}}}
+
+# How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
+GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}}
+
+# Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
+# (dressVisual in src/world.js leaves out the same).
+SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "PickupPads"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
 # a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
@@ -107,6 +135,13 @@ LANES = {
 # seconds of a match and lasts `lasts`, after a siren `warn` seconds long. min and max are x, y, z in metres.
 SMOKE = {"kosmograd": {"every": 90, "lasts": 10, "warn": 3, "min": [-3, -2, -14], "max": [3, 3.2, 14]}}
 SNOW = ["kosmograd"]  # maps where it snows
+
+# Shop grates that swap every `every` seconds of a match, copied from look.shutters in src/world.js: a chime `warn` seconds
+# before, then one set rolls down and the other up over `roll`. list is x0, z0, x1, z1, height (metres) and the set, 0 or 1.
+SHUTTERS = {"palmside": {"every": 45, "roll": 3, "warn": 3, "colors": [[255, 111, 181], [63, 224, 208]], "list": [
+    [x0 * s if s > 0 else -x1, z * s - 0.125, x1 if s > 0 else -x0, z * s + 0.125, high, k]
+    for x0, x1, k in ((-13.5, -10.5, 0), (-5.5, -2.5, 1), (2.5, 5.5, 0), (10.5, 13.5, 1))
+    for z, high in ((-12, 2.7), (-16, 3.2)) for s in (1, -1)]}}
 
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
@@ -228,7 +263,7 @@ def lua(v, ind=""):
     if isinstance(v, list):
         return "{" + ", ".join(lua(x, ind) for x in v) + "}"
     if isinstance(v, dict):
-        inner = ", ".join(f"{k} = {lua(x, ind)}" for k, x in v.items())
+        inner = ", ".join(f"{k if k.isidentifier() else '[' + json.dumps(k) + ']'} = {lua(x, ind)}" for k, x in v.items())
         return "{ " + inner + " }"
     raise TypeError(v)
 
@@ -269,12 +304,16 @@ def main(name):
 
     # The importer drops plain (untextured) glTF colours, so record them per piece. Roblox names a mesh's pieces
     # <mesh>, <mesh>2, <mesh>3... in primitive order.
-    paints, tints = {}, {}
+    paints, tints, glows, shadeless = {}, {}, {}, {}
     for m in j["meshes"]:
         for k, prim in enumerate(m["primitives"]):
             mat = j["materials"][prim["material"]] if "material" in prim else {}
             pbr = mat.get("pbrMetallicRoughness", {})
             piece = m["name"] + (str(k + 1) if k else "")
+            if m["name"] in SHADELESS.get(name, []):
+                shadeless[piece] = True
+            if mat.get("name") in GLOWS.get(name, {}):
+                glows[piece] = GLOWS[name][mat["name"]]
             if "baseColorTexture" in pbr:
                 if mat["name"] in TINTS.get(name, {}):
                     tints[piece] = TINTS[name][mat["name"]]
@@ -312,6 +351,8 @@ def main(name):
         L.append(f"\tlanes = {lua(LANES[name])},")
     if name in SMOKE:
         L.append(f"\tsmoke = {lua(SMOKE[name])},")
+    if name in SHUTTERS:
+        L.append(f"\tshutters = {lua(SHUTTERS[name])},")
     if name in SNOW:
         L.append("\tsnow = true,")
     if name in HOPS:
@@ -329,6 +370,12 @@ def main(name):
         for k, v in tints.items():
             L.append(f"\t\t[{lua(k)}] = {lua(v)},")
         L.append("\t},")
+    if glows:
+        L.append("\t-- how strongly these pieces' textures glow")
+        L.append(f"\tglows = {lua(glows)},")
+    if shadeless:
+        L.append("\t-- pieces that throw no shadow")
+        L.append(f"\tshadeless = {lua(shadeless)},")
     L.append("\tmarkers = {")
     for m in markers:
         L.append(f"\t\t{lua(m)},")

@@ -1,7 +1,8 @@
 -- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
 --   Audio.own    you did it, or it happened to you: no direction
 --   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
--- Most sounds are stretches of one long file, the bank (Bank.luau, tools/audio/build_roblox_bank.py). The rest have a file each,
+-- Most sounds are stretches of one long file, the bank (Bank.luau, tools/audio/build_roblox_bank.py). So are the newer maps' background
+-- loops and their own sounds, in a second one (MapSounds.luau, tools/audio/build_roblox_maps.mjs). The rest have a file each,
 -- recorded from the browser game's own mixer (src/audio.js). Both have their echo in them, so nothing is added here: your own sounds, and what your camera hears, go through a limiter and
 -- the volume setting to your speakers.
 local CollectionService = game:GetService("CollectionService")
@@ -12,6 +13,7 @@ local SoundService = game:GetService("SoundService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Bank = require(script.Parent.Bank)
+local MapSounds = require(script.Parent.MapSounds)
 local Quality = require(script.Parent.Quality)
 local Recordings = table.clone(require(script.Parent.Recordings))
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
@@ -25,20 +27,26 @@ local Audio = {}
 
 local GROUP = "Shockline" -- keeps our microphone to our own sounds, so it never doubles voice chat
 local MOST = 3 -- of one recording at once, near and far each
-local BANK, BANK_MOST, BANK_READY = "bank", 20, 8 -- its players take any sound in it: at most this many each, and this many made at the start
+local BANK, MAPS, BANK_MOST, BANK_READY = "bank", "maps", 20, 8 -- its players take any sound in it: at most this many each, and this many made at the start
 local RANGE = 12 -- metres to half as loud, as in the browser game
 local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
 local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
 local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
 local PATIENCE = 30 -- seconds after which a file that still hasn't come is reported
 
--- Once the bank is uploaded, what is in it replaces the browser game's recordings.
-local banked: { [string]: { number } } = if SoundIds[BANK] then Bank.at else {}
-if SoundIds[BANK] then
-	for name, r in Bank.levels do
-		local old = Recordings[name]
-		r.own, r.carry = if old then old.own else 1, if old then old.carry else 1.25
-		Recordings[name] = r
+-- Once the bank is uploaded, what is in it replaces the browser game's recordings. The maps' file adds to them.
+local banked: { [string]: { number } } = {} -- where a sound is in its file, and which file that is
+local home: { [string]: string } = {}
+for file, contents in { [BANK] = Bank, [MAPS] = MapSounds } :: { [string]: any } do
+	if SoundIds[file] then
+		for name, at in contents.at do
+			banked[name], home[name] = at, file
+		end
+		for name, r in contents.levels do
+			local old = Recordings[name]
+			r.own, r.carry = r.own or (if old then old.own else 1), r.carry or (if old then old.carry else 1.25)
+			Recordings[name] = r
+		end
 	end
 end
 
@@ -109,7 +117,7 @@ end
 
 -- A free voice for this recording, or the one that has played the longest.
 local function voiceFor(pool: { [string]: { Voice } }, sound: string): Voice
-	local file = if banked[sound] then BANK else sound
+	local file = home[sound] or sound
 	local list = pool[file]
 	if not list then
 		list = {}
@@ -124,7 +132,7 @@ local function voiceFor(pool: { [string]: { Voice } }, sound: string): Voice
 			oldest = v
 		end
 	end
-	if oldest and #list >= (if file == BANK then BANK_MOST else MOST) then
+	if oldest and #list >= (if file == BANK or file == MAPS then BANK_MOST else MOST) then
 		return oldest
 	end
 	local v = newVoice(file, pool == far)
@@ -431,11 +439,14 @@ local function enter(map: Instance)
 	if SoundIds[loop .. "2"] then
 		loop ..= "2" -- a newer one
 	end
-	local id = SoundIds[loop]
+	local id, part = SoundIds[home[loop] or loop], banked[loop]
 	if id then
 		local a = Instance.new("AudioPlayer")
 		a.Name = loop
 		a.Asset = `rbxassetid://{id}`
+		if part then
+			a.PlaybackRegion = NumberRange.new(part[1], part[2])
+		end
 		a.Looping = true
 		a.Volume = Recordings[loop].level
 		wire(a, limiter)
@@ -446,6 +457,9 @@ local function enter(map: Instance)
 				task.wait(0.1)
 			end
 			if a.Parent then
+				if part then
+					a.TimePosition = part[1]
+				end
 				a:Play()
 			end
 		end)
@@ -503,6 +517,9 @@ function Audio.start()
 			if SoundIds[BANK] then
 				ready(pool, BANK, BANK_READY)
 			end
+		end
+		if SoundIds[MAPS] then
+			ready(near, MAPS, 2) -- or a map's first chime would be skipped
 		end
 		for name, r in Recordings do
 			if Bank.levels[name] and SoundIds[BANK] then

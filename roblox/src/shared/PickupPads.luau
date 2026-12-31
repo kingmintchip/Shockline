@@ -46,6 +46,15 @@ local LAYOUT = {
 		{ -14, 17, { "saucer", "marksman" } }, { 14, 17, { "saucer", "marksman" } }, -- statue court
 		{ -26, 0, "grenade" }, { 26, 0, "grenade" }, -- lab decks
 	},
+	palmside = {
+		{ 0, 3, { "rocket", "scatter" } }, -- food court by the fountain: low, and overlooked from both galleries
+		{ 0, 0, { "rail", "swarm" } }, -- skylight bridge, only reached by the two glass lifts
+		{ 1, -19, { "saucer", "marksman" } }, { -1, 19, { "saucer", "marksman" } }, -- service corridors, behind the shops
+		{ -6, -9.5, { "chill", "arc" } }, { 6, 9.5, { "chill", "arc" } }, -- north and south galleries
+		{ -4, -14, "health" }, { 4, 14, "health" }, -- inside two shops
+		{ -24, -13, "health" }, { 24, 13, "health" }, -- beside each court
+		{ -25, 0, "grenade" }, { 25, 0, "grenade" }, -- base decks
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

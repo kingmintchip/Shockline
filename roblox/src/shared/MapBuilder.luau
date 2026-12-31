@@ -11,6 +11,7 @@ local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
+local Shutters = require(script.Parent.Shutters)
 local Smoke = require(script.Parent.Smoke)
 local S = T.S
 
@@ -185,7 +186,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints, tints = map.paints or {}, map.tints or {}
+	local paints, tints, glows, shadeless = map.paints or {}, map.tints or {}, map.glows or {}, map.shadeless or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -199,6 +200,11 @@ function MapBuilder.fitVisual(map, model: Model)
 			if surface then
 				(surface :: any).Color = Color3.fromRGB(tint[1], tint[2], tint[3])
 			end
+			local glow = glows[d.Name]
+			local lit = glow and d:FindFirstChildOfClass("SurfaceAppearance")
+			if lit then
+				(lit :: any).EmissiveStrength = glow -- does nothing if the importer left the glow picture out
+			end
 			-- The glowing trim lies exactly on the faces of the deck it edges, so the two flickered through each other as you
 			-- moved. A touch bigger, it always wins. (The browser game nudges it forward in depth instead.)
 			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
@@ -209,7 +215,7 @@ function MapBuilder.fitVisual(map, model: Model)
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
 			d.CanTouch = false
-			d.CastShadow = not (paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+			d.CastShadow = not (shadeless[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
 		end
 	end
 end
@@ -469,6 +475,7 @@ function MapBuilder.build(map): Folder
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 	Lanes.build(map, root)
+	Shutters.build(map, root)
 	Smoke.build(map, root)
 	Pads.addLinks(map, root)
 
