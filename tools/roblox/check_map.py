@@ -75,6 +75,7 @@ roblox.implementMethod("Model", "GetBoundingBox", function(m)
 	end
 	return rot * CFrame.new((lo + hi) * 0.5), hi - lo
 end)
+roblox.implementMethod("Lighting", "GetSunDirection", function() return Vector3.new(-0.8, 0.6, 0) end)
 roblox.implementMethod("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
 -- Good enough for what the shared modules use it for: straight down onto the collision parts (a wedge counts as its box).
 roblox.implementMethod("Workspace", "Raycast", function(ws, from, dir)
@@ -113,6 +114,8 @@ local function build(quarter)
 		Vector3 = setmetatable({ zero = Vector3.new(), one = Vector3.new(1, 1, 1), xAxis = Vector3.new(1, 0, 0),
 			yAxis = Vector3.new(0, 1, 0), zAxis = Vector3.new(0, 0, 1) }, { __index = Vector3 }),
 		CFrame = LevelCFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
+		UDim = roblox.UDim, UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
+		NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 		RaycastParams = { new = function() return {} end }, task = { spawn = function() end },
 	}
 	-- MapBuilder's neighbours in shared/ load the same way it does

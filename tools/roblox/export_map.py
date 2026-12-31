@@ -67,19 +67,33 @@ LIGHTING = {
         "lights": [{"pos": [-24.5, 6.4, 0], "range": 14, "color": [255, 138, 31], "brightness": 1},
                    {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
-    # Cosmic modernism: a cold winter dusk, slate-blue shade under a sun on the horizon. Any earlier and Roblox's sky is a
-    # midday blue; any later and it is night. Lamps are the browser's three, one in each lab and one under the saucer, kept
-    # weak: brighter ones turned the whole map orange. Picked in Studio.
+    # Cosmic modernism: a cold winter dusk under a painted sky, since Roblox's own is a midday blue whenever its sun is high
+    # enough to reach over the walls. So the sun can stand at about the browser's height.
+    # Warm light, violet shade. Lamps are the browser's three, weak: brighter ones turned the whole map orange.
+    # Tuned in Studio beside the browser game.
     "kosmograd": {
-        "lighting": {"ClockTime": 17.8, "Brightness": 1.6, "ExposureCompensation": 0, "Ambient": [66, 74, 104],
-                     "OutdoorAmbient": [98, 110, 148], "ColorShift_Top": [60, 40, 26]},
-        "atmosphere": {"Density": 0.36, "Haze": 2.2, "Glare": 0.2, "Color": [92, 106, 148], "Decay": [214, 140, 104]},
-        "grade": {"Saturation": 0.1, "TintColor": [244, 246, 255]},
+        "lighting": {"ClockTime": 15.6, "Brightness": 2.4, "ExposureCompensation": 0, "Ambient": [92, 70, 92],
+                     "OutdoorAmbient": [134, 102, 122], "ColorShift_Top": [110, 60, 24], "EnvironmentDiffuseScale": 0.15,
+                     "EnvironmentSpecularScale": 0.25},
+        "atmosphere": {"Density": 0.18, "Haze": 0, "Glare": 0, "Color": [104, 100, 138], "Decay": [104, 100, 138]},
+        "grade": {"Saturation": 0.15, "TintColor": [255, 238, 228]},
         "bloom": {"Intensity": 0.4, "Size": 22, "Threshold": 1.7},
-        "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5},
-                   {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5},
-                   {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.5}]},
+        "sky": {"top": [20, 28, 52], "middle": [58, 72, 108], "low": [214, 150, 120], "away": [82, 82, 118],
+                "ground": [34, 40, 66],
+                "sun": [[255, 217, 89], [255, 96, 140]]},
+        "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
+                   {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
+                   {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6}]},
 }
+
+# Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
+# as Kosmograd's yellow steel to rust. 255 leaves a channel as it is.
+TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 153, 217], "M_Cosmo_DeckTide": [140, 215, 255],
+                       "M_Grey_Wall": [236, 218, 226]}}
+
+# Looks for untextured materials that come out wrong as they are: Metal goes black in the shade, and orange Neon yellow.
+PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False, "metal": False},
+                        "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}}}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
 # a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
@@ -255,14 +269,17 @@ def main(name):
 
     # The importer drops plain (untextured) glTF colours, so record them per piece. Roblox names a mesh's pieces
     # <mesh>, <mesh>2, <mesh>3... in primitive order.
-    paints = {}
+    paints, tints = {}, {}
     for m in j["meshes"]:
         for k, prim in enumerate(m["primitives"]):
             mat = j["materials"][prim["material"]] if "material" in prim else {}
             pbr = mat.get("pbrMetallicRoughness", {})
+            piece = m["name"] + (str(k + 1) if k else "")
             if "baseColorTexture" in pbr:
+                if mat["name"] in TINTS.get(name, {}):
+                    tints[piece] = TINTS[name][mat["name"]]
                 continue
-            paints[m["name"] + (str(k + 1) if k else "")] = paint(mat)
+            paints[piece] = PAINTS.get(name, {}).get(mat["name"]) or paint(mat)
 
     # Probes: where a few off-centre pieces should end up, so the scripts can undo the importer's turn of the model.
     # Pieces off both axes are best; a map that looks the same turned 180 degrees may only have some off one axis.
@@ -306,6 +323,12 @@ def main(name):
     for k, v in paints.items():
         L.append(f"\t\t[{lua(k)}] = {lua(v)},")
     L.append("\t},")
+    if tints:
+        L.append("\t-- colours to lay over the textures of these pieces")
+        L.append("\ttints = {")
+        for k, v in tints.items():
+            L.append(f"\t\t[{lua(k)}] = {lua(v)},")
+        L.append("\t},")
     L.append("\tmarkers = {")
     for m in markers:
         L.append(f"\t\t{lua(m)},")
