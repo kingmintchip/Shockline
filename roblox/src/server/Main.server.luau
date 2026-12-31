@@ -26,6 +26,7 @@
 --   Codes     codes players type in for Bolts or an item
 --   Badges    Roblox badges
 --   Events    tells the next five what happens in a match
+--   Recap     what a match was worth to each player, on one card
 --   Progress  levels, and the daily and weekly challenges
 --   Boards    leaderboards and win streaks
 --   Crown     the crown: who wears it, and what for
@@ -71,6 +72,7 @@ local Profile = require(script.Parent.Profile)
 local Settings = require(script.Parent.Settings)
 local Career = require(script.Parent.Career)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Recap = require(script.Parent.Recap)
 local Progress = require(script.Parent.Progress)
 local Boards = require(script.Parent.Boards)
 local Crown = require(script.Parent.Crown)
@@ -104,6 +106,7 @@ Profile.start()
 Career.start()
 Cosmetics.start()
 Bolts.start()
+Recap.start()
 Progress.start()
 Boards.start()
 Crown.start()

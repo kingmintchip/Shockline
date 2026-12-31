@@ -106,7 +106,7 @@ local MODULES = {
 	Profile = { get = function(p) return data[p] end, onLoaded = function(fn) onLoaded = fn end },
 	Remotes = { Equip = "Equip", Emote = { FireAllClients = function(_, char, id) table.insert(shown, { char, id }) end } },
 	Suspicion = { listen = function(remote, fn) if remote == "Equip" then onEquip = fn else onEmote = fn end end },
-	Events = { on = function(_, fn) onFinished = fn end },
+	Events = { on = function(_, fn) onFinished = fn end, tell = function() end },
 	Units = { state = {}, isPlayer = function(u) return u.GetAttribute ~= nil end, teamIndex = function(u) return u.team end },
 }
 local tree = setmetatable({}, { __index = function(self, k) return MODULES[k] or self end })

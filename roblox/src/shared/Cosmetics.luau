@@ -141,6 +141,17 @@ function Cosmetics.paints(id: string?): { [string]: Paint }?
 	return item and item.paints
 end
 
+-- What to call an item in a sentence: "Dome Helmet", "Grudge Pistol", "Rain hat".
+function Cosmetics.title(id: string): string
+	local item = Cosmetics.items[id]
+	for _, slot in Cosmetics.slots do
+		if item and slot.id == item.slot and slot.id ~= "hat" then
+			return `{item.name} {slot.name}`
+		end
+	end
+	return if item then item.name else id
+end
+
 -- Has a player got this item? For clients; false until their saved data is in.
 function Cosmetics.owns(p: Player, id: string): boolean
 	local json = p:GetAttribute("Owned")

@@ -16,8 +16,8 @@ local Scoreboard = {}
 local WIDTH, ROW = 600, 28
 local COLUMNS = { 0.42, 0.11, 0.11, 0.12, 0.12, 0.12 } -- how much of the width each gets
 
--- For the final scores on touch: kept free above for who won and the menu buttons, and below for messages (Progress.luau).
-local TOP, BOTTOM = 54, 36
+-- For the final scores on touch: kept free above for who won and the menu buttons.
+local TOP, BOTTOM = 54, 8
 
 local held, tapped, pinned = false, false, false
 

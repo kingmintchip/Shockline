@@ -98,6 +98,7 @@ function Cosmetics.grant(p: Player, id: string): boolean
 		if Catalogue.items[id].slot == "year" then
 			Cosmetics.hat(p)
 		end
+		Events.tell("item", p, id)
 	end
 	return true
 end

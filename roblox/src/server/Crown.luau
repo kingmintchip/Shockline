@@ -42,15 +42,15 @@ local function onKilled(victim, killer)
 	if holder == nil then
 		if killer then
 			give(killer)
-			Units.hud(killer, "say", "You have the crown! Keep it to the end")
+			Units.hud(killer, "say", "You have the crown! Keep it to the end", "crown")
 		end
 	elseif holder == victim then
 		give(killer)
 		if killer then
-			Units.hud(killer, "say", `You stole {victim.DisplayName}'s crown! Keep it to the end`)
-			Units.hud(victim, "say", `{killer.DisplayName} stole your crown. Take it back!`)
+			Units.hud(killer, "say", `You stole {victim.DisplayName}'s crown! Keep it to the end`, "crown")
+			Units.hud(victim, "say", `{killer.DisplayName} stole your crown. Take it back!`, "crown")
 		else
-			Units.hud(victim, "say", "You dropped the crown")
+			Units.hud(victim, "say", "You dropped the crown", "crown")
 		end
 	end
 end
@@ -60,7 +60,7 @@ local function onLanded(u)
 		mark(u, true)
 		if Units.isPlayer(u) and not told[u] then
 			told[u] = true
-			Units.hud(u, "say", `You still have the crown. Keep it to the end: +{T.Crown.bolts} Bolts`)
+			Units.hud(u, "say", `You still have the crown. Keep it to the end: +{T.Crown.bolts} Bolts`, "crown")
 		end
 	end
 end
@@ -81,7 +81,7 @@ local function onFinished()
 	end
 	Profile.addStat(p, "crowns", 1)
 	Progress.earn(p, T.Crown.xp, T.Crown.bolts)
-	Units.hud(p, "say", `You kept the crown! +{T.Crown.bolts} Bolts{Progress.towards(p, "crowns", T.Crown)}`)
+	Events.tell("note", p, { icon = "crown", text = "You kept the crown!", bolts = T.Crown.bolts })
 	reward(p)
 	Events.tell("crown", p)
 end

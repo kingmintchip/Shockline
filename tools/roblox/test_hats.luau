@@ -46,9 +46,8 @@ local modules = {
 	Cosmetics = { items = { hat_propeller = { name = "Propeller cap" }, hat_flowers = { name = "Flower crown" }, hat_rain = { name = "Rain hat" } } },
 	Shop = Offers, Seasons = Rules, Config = {},
 	Wardrobe = { grant = function(_, id) data.owned[id] = true return true end, hat = function() hatted += 1 end },
-	Events = { on = function(name, f) check(name == "played", name) played = f end },
+	Events = { on = function(name, f) check(name == "played", name) played = f end, tell = function(name, _, note) check(name == "note", name) table.insert(said, note.text) end },
 	Profile = { get = function() return data end },
-	Units = { hud = function(_, _, text) table.insert(said, text) end },
 }
 local Server = run("server/Seasons.luau", {
 	game = { GetService = function(_, n)
@@ -72,13 +71,13 @@ local function hats()
 	return n
 end
 for i = 1, 9 do played(p) end
-check(hats() == 0 and said[3] == "3 of 10 matches for the Propeller cap", "counting")
+check(hats() == 0 and #said == 0 and data.season.matches == 9, "counting")
 played(p)
-check(data.owned.hat_propeller and #said == 10 and said[10]:find("hat earned: Propeller cap"), "earned")
+check(data.owned.hat_propeller and #said == 0, "earned")
 for i = 11, 29 do played(p) end
-check(hats() == 1 and #said == 10, "quiet after that")
+check(hats() == 1 and #said == 0, "no luck yet")
 played(p)
-check(hats() == 2 and said[11]:find("found a hat: Flower crown"), "certain by the 30th")
+check(hats() == 2 and data.owned.hat_flowers and said[1] == "You found a hat!", "certain by the 30th")
 for i = 1, 60 do played(p) end
 check(hats() == 2, "one a season")
 print("ok  10 matches earn the first hat, and the 30th at the latest finds another")

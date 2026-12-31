@@ -6,14 +6,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local Catalogue = require(Shared.Cosmetics)
 local Offers = require(Shared.Shop)
 local Rules = require(Shared.Seasons)
 local Config = require(script.Parent.Config)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Events = require(script.Parent.Events)
 local Profile = require(script.Parent.Profile)
-local Units = require(script.Parent.Units)
 
 local Seasons = {}
 
@@ -53,20 +51,16 @@ local function onPlayed(p: Player)
 	end
 	mine.matches += 1
 	if not data.owned[s.earn] then
-		local name = Catalogue.items[s.earn].name
 		if mine.matches >= Rules.MATCHES then
-			Cosmetics.grant(p, s.earn)
-			Units.hud(p, "say", `{s.name} hat earned: {name}! It's in your locker`)
-		else
-			Units.hud(p, "say", `{mine.matches} of {Rules.MATCHES} matches for the {name}`)
+			Cosmetics.grant(p, s.earn) -- Recap.luau shows it, and until then how close it is
 		end
 	end
 	local list = left(data, s)
 	if not mine.found and #list > 0 and (mine.matches >= Rules.SURE or math.random() < Rules.CHANCE) then
 		local hat = list[math.random(#list)]
 		mine.found = true
+		Events.tell("note", p, { icon = "hat", text = "You found a hat!" })
 		Cosmetics.grant(p, hat)
-		Units.hud(p, "say", `You found a hat: {Catalogue.items[hat].name}! It's in your locker`)
 	end
 end
 
