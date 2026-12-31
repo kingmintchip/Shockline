@@ -32,6 +32,8 @@ LOOKS = {
               "skyGrad": [0x2f5db8, 0x7fb0ea, 0xe6f0fa]},
     "whirligig": {"sky": 0xfff0c8, "ground": 0x6a6050, "sun": 0xffe8b0, "fog": [0xe8dcc0, 60, 170],
                   "skyGrad": [0x5a8ad8, 0xb8d0f0, 0xffe08a]},
+    "spindle": {"sky": 0x8a70ff, "ground": 0x1a0a2a, "sun": 0xb8a8ff, "fog": [0x0a0814, 30, 120],
+                "skyGrad": [0x05030c, 0x2a0a3a, 0x8a1a6a]},
     "relay": {"sky": 0xffd2a8, "ground": 0x6a3a22, "sun": 0xffc080, "fog": [0xc07a58, 50, 170],
               "skyGrad": [0x3a1430, 0xc8582e, 0xffb860]},
     "cistern": {"sky": 0xeef4f8, "ground": 0x5a5650, "sun": 0xf4f2ea, "fog": [0x9aa6ac, 45, 160],
@@ -155,6 +157,19 @@ LIGHTING = {
         "lights": [{"pos": [-22, 6.4, 0], "range": 13, "color": [255, 122, 42], "brightness": 0.8},
                    {"pos": [22, 6.4, 0], "range": 13, "color": [58, 122, 255], "brightness": 0.8},
                    {"pos": [0, 6.4, 0], "range": 14, "color": [158, 255, 74], "brightness": 0.6}]},
+    # Laser Grid: an 80s space station at night, all indoors but for the atrium's glass roof. Black gloss and glowing grids,
+    # lit by the browser's six neon lamps, in turn magenta and cyan. The ambient light is a dim violet, higher than the
+    # browser's so that enemies stand out. Space beyond the glass is a plain dark shell. First values, not yet seen in Studio.
+    "spindle": {
+        "lighting": {"ClockTime": 12, "Brightness": 0.8, "ExposureCompensation": 0, "Ambient": [92, 78, 132],
+                     "OutdoorAmbient": [92, 78, 132], "ColorShift_Top": [30, 20, 60], "EnvironmentDiffuseScale": 0,
+                     "EnvironmentSpecularScale": 0.2},
+        "atmosphere": {"Density": 0.12, "Haze": 0, "Glare": 0, "Color": [10, 8, 20], "Decay": [10, 8, 20]},
+        "grade": {"Saturation": 0.15, "Contrast": 0.12, "Brightness": 0},
+        "bloom": {"Intensity": 0.5, "Size": 22, "Threshold": 1.4},
+        "backdrop": [40, 24, 74],
+        "lights": [{"pos": [x, 6.2, z], "range": 16, "color": [255, 90, 200] if (x == 0) == (z > 0) else [90, 232, 255],
+                    "brightness": 1.2} for z in (-9, 9) for x in (-20, 0, 20)]},
     # Supergraphic ultramodern: an amber 1970s sunset over a canyon. The painted sky goes from aubergine through burnt orange to
     # gold behind the walls, warm sun rakes in from +X and the shade is violet. No lamps, as in the browser: it is all outdoors.
     # First values, not yet seen in Studio.
@@ -188,10 +203,12 @@ TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 15
 PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False, "metal": False},
                         "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}},
           "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False}},
+          "spindle": {"M_Kit_Laser_Chrome": {"color": [176, 180, 204], "neon": False, "metal": False}},
           "relay": {"M_Prop_Solar": {"color": [29, 42, 68], "neon": False, "metal": False}}}
 
 # How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
-GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5}}
+GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5},
+         "spindle": {f"M_Grey_{k}": 1.5 for k in ("Floor", "Pit", "Ramp", "Wall", "Deck", "Ceiling")}}
 
 # Maps whose glow pictures are only small lights on pale walls. They are painted on (bake_glow) and left out of the export, since
 # the importer breaks them and each would have to be mended by hand after every import.
@@ -202,8 +219,9 @@ PAINTED_GLOW = {"cistern"}
 SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "PickupPads"],
              "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"],
              "lumen": ["Rails", "PickupPads", "Dome", "DomePosts", "DomePosts-col"],
-             "cistern": ["Rails", "PickupPads"],
              "whirligig": ["Ink", "Rails", "PickupPads", "VatLip", "DockTrim", "Conveyor"],
+             "spindle": ["Rails", "PickupPads", "AtriumGlass-col"],
+             "cistern": ["Rails", "PickupPads"],
              "relay": ["Rails", "PickupPads"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
@@ -252,8 +270,13 @@ SHUTTERS = {"palmside": {"every": 45, "roll": 3, "warn": 3, "colors": [[255, 111
 SEA = {"coralline": {"bubbles": 3.2, "tile": 7.5, "strength": 0.2, "pit": [-7, -7, 7, 7]}}
 
 # How far up the platform over a jump pad is, where the browser's own number (padRise, 3 m) is too low for Roblox, whose
-# players would start to drift before they are over its edge.
-RISES = {"coralline": 3.5, "relay": 3}  # Relay's own height, but listing it holds riders clear of the railings beside its pads
+# players would start to drift before they are over its edge. A table goes by the height of the pad's own floor.
+# Relay's is the browser's own height, but listing it holds riders clear of the railings beside its pads. Spindle's are from the
+# atrium floor to the balconies, 4.75 m up.
+RISES = {"coralline": 3.5, "relay": 3, "spindle": {-2.0: 5.0}}
+
+# Rooms with light gravity (the plan's LowGravity zone): the share of normal in there, as gravityScale in src/world.js.
+FLOAT = {"spindle": 0.38}
 
 # Lifts that need a nudge: push (x, z; the pad drifts you that way once you are up) and rise as in RISES. x says which side's.
 # Relay's go up through a hatch in a bunker's roof, where the browser leaves it to you to steer off the hole. The nudge is toward
@@ -276,6 +299,7 @@ ORRERY = {"lumen": {"period": 48, "radius": 6, "half": 1.0, "thick": 0.5, "plane
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
     "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
+    "spindle": [[s * 8.2, -2, z, s * 9.8, 0, z] for s in (-1, 1) for z in (-5, 5)],  # out of the atrium, by a floaty jump
 }
 
 # Meshes that are a thin shell facing out but only ever seen from inside. Roblox may draw one side only, so turn them in.
@@ -505,11 +529,20 @@ def main(name):
         if src.get("rise"):
             m["rise"] = src["rise"]  # a jump pad that throws higher than usual: how far up its platform is
         elif m["kind"] == "JumpPad" and name in RISES:
-            m["rise"] = RISES[name]
+            rise = RISES[name]
+            rise = rise.get(src["y"]) if isinstance(rise, dict) else rise
+            if rise:
+                m["rise"] = rise
         elif m["kind"] == "Lift":
             for own in LIFTS.get(name, []):
                 if own["x"] * m["pos"][0] > 0:
                     m["push"], m["rise"] = own["push"], own["rise"]
+    for m in markers:
+        if m["kind"] == "Pickup":
+            # Spindle's plan draws four pads over its planters, which leaves them buried inside: put those on top
+            x, y, z = m["pos"]
+            m["pos"][1] = max([y] + [min(c["tops"]) for c in level["cols"]
+                                     if c["x0"] < x < c["x1"] and c["z0"] < z < c["z1"] and c["b"] <= y + 0.01 < min(c["tops"])])
     zones = [{"name": z["name"], "min": z["min"], "max": z["max"]} for z in level.get("zones") or []]
     look = LOOKS.get(name, {})
 
@@ -577,6 +610,10 @@ def main(name):
     if water:
         L.append("\t-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear")
         L.append(f"\twater = {lua({'speed': level.get('waterSpeed') or 0.65, 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
+    light = next((z for z in level.get("zones") or [] if z["name"] == "LowGravity"), None)
+    if light:
+        L.append("\t-- a room where everything falls slower: the share of normal gravity in there (shared Float.luau)")
+        L.append(f"\tfloat = {lua({'weight': FLOAT[name], 'min': light['min'], 'max': light['max']})},")
     if name in SEA:
         sea = dict(SEA[name])
         floors, others = sea_sheets(level, sea.pop("pit"))
