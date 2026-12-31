@@ -37,7 +37,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (on-screen buttons), `Aim` (aim help for sticks and thumbs, the red crosshair), `Weapons` (firing, reload,
   swap, zoom, grenades), `Movement` (crouch, jump pads, blasts, lunges), `ViewModel` (the gun in your hands), `GunAnim`
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
-  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
+  air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Rumble` (controller vibration), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
   teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges, and messages), `Recap` (the card after a match), `Icons` (their little pictures), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
@@ -105,9 +105,11 @@ In Studio, check:
 
 ## Hits and deaths
 All of this is drawn by each client; the server only says what happened (`Remotes.HitFx` and `Remotes.Death`).
-- **Hits**: a shield hit is cyan (sparks, the whole body lights up, cyan hit marker), a breaking shield is a big cyan burst,
+- **Hits**: a shield hit is cyan (sparks, the whole body lights up, white hit marker), a breaking shield is a big cyan burst and marker,
   and a body hit is a red flash with orange sparks and a yellow marker. The body flinches. Kills turn the marker red. Your own hits show at once.
 - **Being hit**: the whole screen tints cyan while the shield takes it, and red when it doesn't.
+- **Vibration** (`client/Rumble.luau`): on a controller, for your shots (`rumble` in `Tuning.Weapons`), shields you break, kills, melee,
+  what hits you, and blasts nearby. A small one never cuts a big one short.
 - **Deaths**: the body goes limp in the pose it died in, falls away from the killer, and stays 7 seconds. The camera follows
   yours until you respawn. Power weapons sometimes burst the body into armor plates, sparks and confetti,
   and the Ion Cleaver melts it (`Tuning.Deaths`).
@@ -390,12 +392,12 @@ Roblox's Input Action System.
 | | Keyboard and mouse | Controller | Phone or tablet |
 |---|---|---|---|
 | Fire | Left mouse | RT | Fire button (slide the same thumb to aim) |
-| Zoom | Right mouse, held | Click right stick | Zoom button, if the gun zooms |
+| Zoom | Right mouse, held | LT, held, or click right stick | Zoom button, if the gun zooms |
 | Reload | R | X | Tap the ammo, or the Reload button from half empty |
 | Swap guns | Q, 1, 2 or wheel | Y | Swap button |
 | Take a gun | Hold E | Hold X | Hold the prompt |
 | Melee | F | B | Melee button |
-| Throw, change grenade | G, H | LT, LB | Throw button while you have any, and a small one while you have both kinds |
+| Throw, change grenade | G, H | LB, left on the D-pad | Throw button while you have any, and a small one while you have both kinds |
 | Crouch | Hold C or Shift | Click left stick | Crouch button |
 | Friends | P | D-pad down (LB and RB change menu) | Menu button, then Friends |
 | Settings | M | D-pad down (LB and RB change menu) | Menu button, then Settings |
@@ -418,7 +420,7 @@ Roblox's Input Action System.
 - **Menus** (`client/Menus.luau`): buttons at the left edge (one button on touch) and one panel. A menu adds itself with `Menus.add` and draws its rows;
   freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
 - **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
-  view (60 to 105 degrees up and down) and volume. Look speeds multiply the player's own Roblox sensitivity.
+  view (60 to 105 degrees up and down) and volume, and with a controller its vibration. Look speeds multiply the player's own Roblox sensitivity.
 - **Move buttons** (touch): drag a button, tap it to change its size. Places are kept in jump button widths from Roblox's
   jump button, so they suit another device too. Buttons can't cover Roblox's thumbstick area or the menu buttons, and the
   thumbstick and jump button themselves stay where Roblox puts them.
@@ -535,9 +537,9 @@ Import `assets/kosmograd_visual.glb` and set `Map` to `kosmograd`. In Studio, ch
 - 77 s into a match a siren and a message warn you, at 80 s smoke rolls south down the trench, and by 90 s it is gone. You
   can't see through it, also at the lowest graphics level, and enemies in it lose their outline. Shots still go through.
 - Snow falls round you on the map, not in the lobby.
-- The sky is painted on a drum round the map (`addSky` in `src/shared/MapBuilder.luau`): navy overhead, peach behind the walls,
-  a striped sun low on the +X side. No seams or gaps show, also from the saucer's roof, and never Roblox's own sky.
-- Sunlight comes from the +X side and throws shadows on the floors. It reads as a cold, warm-lit dusk, and you can still see
+- The sky is painted on a drum round the map (`addSky` in `src/shared/MapBuilder.luau`): navy overhead, a striped sun
+  low on the +X side with a peach glow round it, slate behind the other walls. No seams or gaps show, also from the saucer's roof, and never Roblox's own sky.
+- Sunlight comes from the +X side. It reads as a cold, warm-lit dusk, and you can still see
   enemies in the shade. Steel is rust brown, not yellow, and the statues brown, not black. `LIGHTING`, `TINTS` and `PAINTS`
   in `tools/roblox/export_map.py` have the values.
 - Frame rate on a phone, standing in the smoke.

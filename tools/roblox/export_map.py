@@ -68,17 +68,18 @@ LIGHTING = {
                    {"pos": [24.5, 6.4, 0], "range": 14, "color": [47, 164, 217], "brightness": 1},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [234, 223, 247], "brightness": 0.8}]},
     # Cosmic modernism: a cold winter dusk under a painted sky, since Roblox's own is a midday blue whenever its sun is high
-    # enough to reach over the walls. So the sun can stand at the browser's 36 degrees and throw the same long shadows.
+    # enough to reach over the walls. So the sun can stand at about the browser's height.
     # Warm light, violet shade. Lamps are the browser's three, weak: brighter ones turned the whole map orange.
-    # The sky and sun are first values, not yet seen in Studio.
+    # Tuned in Studio beside the browser game.
     "kosmograd": {
-        "lighting": {"ClockTime": 15.6, "Brightness": 2.2, "ExposureCompensation": 0, "Ambient": [78, 68, 100],
-                     "OutdoorAmbient": [108, 94, 132], "ColorShift_Top": [96, 48, 18], "EnvironmentDiffuseScale": 0.15,
+        "lighting": {"ClockTime": 15.6, "Brightness": 2.4, "ExposureCompensation": 0, "Ambient": [92, 70, 92],
+                     "OutdoorAmbient": [134, 102, 122], "ColorShift_Top": [110, 60, 24], "EnvironmentDiffuseScale": 0.15,
                      "EnvironmentSpecularScale": 0.25},
         "atmosphere": {"Density": 0.18, "Haze": 0, "Glare": 0, "Color": [104, 100, 138], "Decay": [104, 100, 138]},
-        "grade": {"Saturation": 0.15, "TintColor": [255, 244, 238]},
+        "grade": {"Saturation": 0.15, "TintColor": [255, 238, 228]},
         "bloom": {"Intensity": 0.4, "Size": 22, "Threshold": 1.7},
-        "sky": {"top": [20, 28, 52], "middle": [74, 90, 130], "low": [224, 160, 122], "ground": [34, 40, 66],
+        "sky": {"top": [20, 28, 52], "middle": [58, 72, 108], "low": [214, 150, 120], "away": [82, 82, 118],
+                "ground": [34, 40, 66],
                 "sun": [[255, 217, 89], [255, 96, 140]]},
         "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
                    {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
@@ -87,7 +88,7 @@ LIGHTING = {
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
 # as Kosmograd's yellow steel to rust. 255 leaves a channel as it is.
-TINTS = {"kosmograd": {"M_Grey_Metal": [190, 130, 150], "M_Grey_Cover": [158, 153, 217], "M_Cosmo_DeckTide": [140, 215, 255],
+TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 153, 217], "M_Cosmo_DeckTide": [140, 215, 255],
                        "M_Grey_Wall": [236, 218, 226]}}
 
 # Looks for untextured materials that come out wrong as they are: Metal goes black in the shade, and orange Neon yellow.

@@ -1,10 +1,12 @@
--- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
+-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
+-- and on touch, moving the buttons.
 -- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Rules = require(ReplicatedStorage:WaitForChild("Shockline").Settings)
 local Menus = require(script.Parent.Menus)
+local Rumble = require(script.Parent.Rumble)
 local Settings = require(script.Parent.Settings)
 local TouchEditor = require(script.Parent.TouchEditor)
 
@@ -23,6 +25,7 @@ local SLIDERS = {
 	zoomed = { text = "Speed when zoomed", show = speed },
 	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
 	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
+	rumble = { text = "Vibration", show = function(v: number) return `{math.round(v * 100)}%` end },
 }
 
 local paints: { () -> () } = {} -- one for each slider on screen
@@ -51,6 +54,9 @@ local function slider(name: string)
 		local side = if i == 1 then -1 else 1
 		local b = Menus.makeButton(`{name}_{if side < 0 then "less" else "more"}`, sign, false, function()
 			Settings.set(name, Settings.get(name) + side * (if name == "fov" then 5 else 0.1))
+			if name == "rumble" then
+				Rumble.play("try")
+			end
 		end)
 		b.Position = UDim2.new(if side < 0 then 0 else 1, if side < 0 then LABEL else -VALUE - size, 0, 0)
 		b.Size = UDim2.new(0, size, 1, 0)
@@ -119,6 +125,10 @@ local function draw(page: Menus.Page)
 	slider("zoomed")
 	slider("fov")
 	slider("volume")
+	local pad = using == Enum.PreferredInput.Gamepad
+	if pad then
+		slider("rumble")
+	end
 	if touch then
 		Menus.button("buttons", "Move buttons", false, function()
 			Menus.setHidden(true)
@@ -131,6 +141,9 @@ local function draw(page: Menus.Page)
 	Menus.button("normal", "Back to normal", false, function()
 		for _, name in { mine, "zoomed", "fov", "volume" } do
 			Settings.set(name, nil)
+		end
+		if pad then
+			Settings.set("rumble", nil)
 		end
 	end, if touch then 2 else nil)
 end

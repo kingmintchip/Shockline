@@ -115,6 +115,7 @@ local function build(quarter)
 			yAxis = Vector3.new(0, 1, 0), zAxis = Vector3.new(0, 0, 1) }, { __index = Vector3 }),
 		CFrame = LevelCFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
 		UDim = roblox.UDim, UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
+		NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 		RaycastParams = { new = function() return {} end }, task = { spawn = function() end },
 	}
 	-- MapBuilder's neighbours in shared/ load the same way it does
