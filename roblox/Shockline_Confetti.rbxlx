@@ -17070,6 +17070,13 @@ local function bannerText(left: number): string
 	return workspace:GetAttribute("Result") or ""
 end
 
+-- On touch a message (Progress.luau) takes the hill line's place for a moment.
+function Hud.talking(on: boolean)
+	local hide = on and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	hillText.TextTransparency = if hide then 1 else 0
+	hillText.TextStrokeTransparency = if hide then 1 else 0.5
+end
+
 function Hud.hill(text: string, color: Color3)
 	hillText.Text = text
 	hillText.TextColor3 = color
@@ -19959,6 +19966,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
+local Hud = require(script.Parent.Hud)
 local Icons = require(script.Parent.Icons)
 local Menus = require(script.Parent.Menus)
 local Recap = require(script.Parent.Recap)
@@ -20022,12 +20030,14 @@ local function piece(order: number, color: Color3): TextLabel
 	return l
 end
 local iconText, message, boltsText = piece(1, Menus.WHITE), piece(2, Menus.WHITE), piece(3, Icons.GOLD)
--- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
+-- Under the shield bars and the hill's line. On touch there is no room there: in a fight it takes the hill line's place (Hud.talking),
+-- above the big text and well clear of the crosshair, and between matches it goes under the countdown and the big text.
 -- With a menu open it is only there for Bolts you got from it: at the bottom, clear of the menu's rows.
 local function place(low: boolean?)
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local fighting = workspace:GetAttribute("Phase") == "Playing" and not player:GetAttribute("InLobby")
 	pill.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
-	pill.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if touch then 104 else 72)
+	pill.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if not touch then 72 elseif fighting then 32 else 104)
 	pill.Size = UDim2.fromOffset(0, if touch then 28 else 36)
 	iconText.TextSize = if touch then 16 else 21
 	message.TextSize = if touch then 12 else 16
@@ -20038,7 +20048,7 @@ UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
 end)
 place()
 
-type Line = { text: string, icon: string?, bolts: number?, over: boolean? }
+type Line = { text: string, icon: string?, bolts: number?, over: boolean?, on: number? }
 local queue: { Line } = {}
 local talking = false
 
@@ -20047,12 +20057,23 @@ local function show(line: Line)
 	iconText.Text, message.Text = icon.text, line.text
 	edge.Color = icon.color
 	boltsText.Visible = line.bolts ~= nil
-	place(line.over and Menus.isOpen())
 	-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
-	local on = 0
+	local on = line.on or 0
 	while on < MESSAGE_TIME do
-		pill.Visible = (line.over or not Menus.isOpen()) and not Recap.isBusy()
+		local menu = Menus.isOpen()
+		if menu and not line.over and queue[1] and queue[1].over then -- let the one that can show now go first
+			line.on = on
+			local after = 1
+			while queue[after] and queue[after].over do
+				after += 1
+			end
+			table.insert(queue, after, line)
+			return
+		end
+		pill.Visible = (line.over or not menu) and not Recap.isBusy()
+		Hud.talking(pill.Visible)
 		if pill.Visible then
+			place(line.over and menu)
 			bounce.Scale = if on < 0.12 then 0.7 + on * 3.5 elseif on < 0.24 then 1.12 - (on - 0.12) else 1
 			if line.bolts then -- counts up
 				boltsText.Text = `+{math.ceil(line.bolts * math.clamp((on - 0.2) / 0.5, 0, 1))} {Icons.get("bolts").text}`
@@ -20067,9 +20088,16 @@ local function show(line: Line)
 end
 
 -- Shows a line for a few seconds, after those that are already waiting. `icon` is one of Icons.luau's, `bolts` how many you
--- just got, `over` shows it even with a menu open.
+-- just got, `over` shows it even with a menu open, before any that can't.
 function Progress.say(text: string, icon: string?, bolts: number?, over: boolean?)
-	table.insert(queue, { text = text, icon = icon, bolts = bolts, over = over })
+	local at = #queue + 1
+	if over then
+		at = 1
+		while queue[at] and queue[at].over do
+			at += 1
+		end
+	end
+	table.insert(queue, at, { text = text, icon = icon, bolts = bolts, over = over })
 	if talking then
 		return
 	end
@@ -20079,6 +20107,7 @@ function Progress.say(text: string, icon: string?, bolts: number?, over: boolean
 			show(table.remove(queue, 1) :: Line)
 		end
 		pill.Visible = false
+		Hud.talking(false)
 		talking = false
 	end)
 end
