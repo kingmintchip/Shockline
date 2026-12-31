@@ -185,7 +185,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints = map.paints or {}
+	local paints, tints = map.paints or {}, map.tints or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -193,6 +193,11 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
+			local tint = tints[d.Name]
+			local surface = tint and d:FindFirstChildOfClass("SurfaceAppearance")
+			if surface then
+				(surface :: any).Color = Color3.fromRGB(tint[1], tint[2], tint[3])
 			end
 			-- The glowing trim lies exactly on the faces of the deck it edges, so the two flickered through each other as you
 			-- moved. A touch bigger, it always wins. (The browser game nudges it forward in depth instead.)
@@ -256,6 +261,9 @@ function MapBuilder.applyLighting(map)
 	override(atmo, own.atmosphere)
 	override(cc, own.grade)
 	override(bloom, own.bloom)
+	if own.sky and Lighting:GetSunDirection().X < 0 then
+		Lighting.ClockTime = 24 - Lighting.ClockTime -- shine from the side the painted sun is on
+	end
 end
 
 -- An unlit box round the whole map in one colour, for maps with no sky. Neon ignores the lighting.
@@ -275,6 +283,113 @@ local function addBackdrop(parent: Instance, color: { number })
 		p.Position = side * half
 		p.Parent = parent
 	end
+end
+
+-- A painted sky, for maps Roblox's own doesn't suit: a drum round the map with a gradient on the inside, a lid, and a big
+-- striped sun low on the +X side. It is drawn with SurfaceGuis, so nothing has to be uploaded. `sky` holds the colours: top, middle,
+-- low (behind the walls, round the sun), away (the same height, on the other sides), ground, sun (its top and bottom).
+local SKY = { sides = 12, radius = 240, top = 240, bottom = -80 } -- studs; a body thrown up to the fence's top stays under the lid
+local function addSky(parent: Instance, sky)
+	local function rgb(c: { number }): Color3
+		return Color3.fromRGB(c[1], c[2], c[3])
+	end
+	local function panel(name: string, size: Vector3, cf: CFrame, color: Color3): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false -- or the map would have no sunlight
+		p.Material = Enum.Material.SmoothPlastic -- seen only until its painting is drawn; Neon flashed bright blue
+		p.Color = color
+		p.Size = size
+		p.CFrame = cf
+		p.Parent = parent
+		return p
+	end
+	local height = SKY.top - SKY.bottom
+	local width = 2 * SKY.radius * math.tan(math.pi / SKY.sides) + 1 -- a little overlap, so no seam shows
+	local function down(y: number): number -- how far down the drum a height is, 0 to 1
+		return (SKY.top - y) / height
+	end
+	-- Two layers: the colour behind the walls, blended sideways so that no edge shows between panels, and over it the sky
+	-- above and the ground below, which fade out toward it.
+	local over = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, rgb(sky.top)), ColorSequenceKeypoint.new(down(150), rgb(sky.middle)),
+		ColorSequenceKeypoint.new(down(40), rgb(sky.middle)), ColorSequenceKeypoint.new(down(20), rgb(sky.ground)), ColorSequenceKeypoint.new(1, rgb(sky.ground)),
+	})
+	local clear = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(down(150), 0), NumberSequenceKeypoint.new(down(50), 1),
+		NumberSequenceKeypoint.new(down(10), 1), NumberSequenceKeypoint.new(down(-10), 0), NumberSequenceKeypoint.new(1, 0),
+	})
+	local function low(a: number): Color3 -- the glow round the sun, which is at 0
+		return rgb(sky.away):Lerp(rgb(sky.low), math.max(0, math.cos(a)) ^ 3)
+	end
+	local function layer(gui: SurfaceGui, turn: number, colors: ColorSequence, see: NumberSequence?)
+		local paint = Instance.new("Frame")
+		paint.Size = UDim2.fromScale(1, 1)
+		paint.BorderSizePixel = 0
+		paint.BackgroundColor3 = Color3.new(1, 1, 1)
+		local fade = Instance.new("UIGradient")
+		fade.Rotation = turn
+		fade.Color = colors
+		if see then
+			fade.Transparency = see
+		end
+		fade.Parent = paint
+		paint.Parent = gui
+	end
+	local function canvas(face: Enum.NormalId, detail: number): SurfaceGui
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Active = false
+		gui.LightInfluence = 0
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = detail
+		return gui
+	end
+	local mid = (SKY.top + SKY.bottom) / 2
+	for i = 0, SKY.sides - 1 do
+		local a = i / SKY.sides * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * SKY.radius, mid, math.sin(a) * SKY.radius)
+		local p = panel("Sky", Vector3.new(width, height, 1), CFrame.lookAt(at, Vector3.new(0, mid, 0)), rgb(sky.middle))
+		local gui = canvas(Enum.NormalId.Front, 4)
+		local half = math.pi / SKY.sides
+		-- seen from inside, the angle grows toward the right
+		layer(gui, 0, ColorSequence.new({
+			ColorSequenceKeypoint.new(0, low(a - half)), ColorSequenceKeypoint.new(0.5, low(a)), ColorSequenceKeypoint.new(1, low(a + half)),
+		}))
+		layer(gui, 90, over, clear)
+		if i == 0 and sky.sun then
+			-- a disc cut into bands that get thinner toward the bottom, as in the browser game's sky
+			local size, y = 76, 74 -- studs across, and how high its middle is
+			local bands = 9
+			for b = 0, bands - 1 do
+				local slot = size / bands
+				local band = Instance.new("Frame") -- cuts the disc to one band
+				band.ClipsDescendants = true
+				band.BackgroundTransparency = 1
+				band.Size = UDim2.fromOffset(size * 4, slot * 4 * (if b < 3 then 1.02 else 1 - 0.09 * (b - 2)))
+				band.Position = UDim2.new(0.5, -size * 2, 0, (SKY.top - y - size / 2 + b * slot) * 4)
+				local disc = Instance.new("Frame")
+				disc.Size = UDim2.fromOffset(size * 4, size * 4)
+				disc.Position = UDim2.fromOffset(0, -b * slot * 4)
+				disc.BorderSizePixel = 0
+				disc.BackgroundColor3 = rgb(sky.sun[1]):Lerp(rgb(sky.sun[2]), b / (bands - 1))
+				local round = Instance.new("UICorner")
+				round.CornerRadius = UDim.new(0.5, 0)
+				round.Parent = disc
+				disc.Parent = band
+				band.Parent = gui
+			end
+		end
+		gui.Parent = p
+	end
+	local lid = panel("Sky", Vector3.new(2 * SKY.radius + 80, 1, 2 * SKY.radius + 80), CFrame.new(0, SKY.top, 0), rgb(sky.top))
+	local gui = canvas(Enum.NormalId.Bottom, 1)
+	layer(gui, 0, ColorSequence.new(rgb(sky.top)))
+	gui.Parent = lid
 end
 
 local function addLights(parent: Instance, lights)
@@ -347,6 +462,9 @@ function MapBuilder.build(map): Folder
 	local own = map.lighting or {}
 	if own.backdrop then
 		addBackdrop(dressing, own.backdrop)
+	end
+	if own.sky then
+		addSky(dressing, own.sky)
 	end
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
