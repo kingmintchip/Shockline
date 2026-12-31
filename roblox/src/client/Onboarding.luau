@@ -29,7 +29,7 @@ local PRAISE = 0.9 -- seconds a ticked-off tip stays up
 local KEYS = {
 	fire = { "Left mouse", "RT", "The glowing button" },
 	melee = { "F", "B", "the glowing button" },
-	throw = { "G", "LT", "The glowing button" },
+	throw = { "G", "LB", "The glowing button" },
 	take = { "E", "X", "the prompt" },
 }
 local function key(name: string): string

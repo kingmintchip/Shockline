@@ -85,6 +85,7 @@ local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
 local Recap = require(script.Parent.Recap)
 local Round = require(script.Parent.Round)
+local Rumble = require(script.Parent.Rumble)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Settings = require(script.Parent.Settings)
 local SettingsMenu = require(script.Parent.SettingsMenu)
@@ -207,10 +208,12 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
 			Hud.gain(Levels.XP.kill)
+			Rumble.play("kill")
 			Audio.own("kill")
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
+		Rumble.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
 	elseif kind == "say" then
@@ -238,7 +241,12 @@ Remotes.Projectile.OnClientEvent:Connect(function(id: number, kind: string, shoo
 	local from = if T.Grenades.max[kind] then HeldGuns.hand(shooter) else HeldGuns.muzzle(shooter)
 	Projectiles.started(id, kind, shooter, token, pos, vel, from)
 end)
-Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
+Remotes.Boom.OnClientEvent:Connect(function(id: number, kind: string?, at: Vector3)
+	Projectiles.burst(id, kind, at)
+	if kind then
+		Rumble.blast(kind, at)
+	end
+end)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
@@ -257,6 +265,9 @@ Impacts.onMine = function(char: Model)
 end
 Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?, effect: string?)
 	Audio.died(char, special)
+	if char and char == player.Character then
+		Rumble.play("died")
+	end
 	KillFx.play(effect, if char and char:FindFirstChild("HumanoidRootPart") then char:GetPivot().Position else nil)
 	Ragdolls.fall(char, from, kick, special)
 end)

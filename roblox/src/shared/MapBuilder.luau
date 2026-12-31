@@ -16,6 +16,8 @@ local S = T.S
 
 local MapBuilder = {}
 
+local TRIM_PROUD = 0.12 -- studs, half of it on each side
+
 local function v3(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
 end
@@ -191,6 +193,12 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
+			-- The glowing trim lies exactly on the faces of the deck it edges, so the two flickered through each other as you
+			-- moved. A touch bigger, it always wins. (The browser game nudges it forward in depth instead.)
+			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
+				d:SetAttribute("Proud", true) -- once: the look is put away and brought back between matches
+				d.Size += Vector3.one * TRIM_PROUD
 			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
