@@ -109,6 +109,7 @@ local function resetBrain(u)
 	m.stuckT, m.lastMovePos = 0, nil
 	m.aimHead = false
 	m.objective, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
+	m.fails, m.freeUntil, m.freeDir = 0, 0, Vector3.zero
 end
 
 function Bots.spawned(u)
@@ -433,13 +434,33 @@ local function computePath(m, from: Vector3, to: Vector3)
 			path:ComputeAsync(from, to)
 		end)
 		if ok and path.Status == Enum.PathStatus.Success then
-			m.path, m.wp, m.pathFailed = path:GetWaypoints(), 2, false
+			m.path, m.wp, m.pathFailed, m.fails = path:GetWaypoints(), 2, false, 0
 		else
 			m.path, m.goal, m.pathFailed = nil, nil, true
+			m.fails += 1
 			m.pathWait = os.clock() + 0.3
 		end
 		m.pathBusy = false
 	end)
+end
+
+-- The way with the most room round a bot, up to a few steps.
+local function roomiest(pos: Vector3): Vector3
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Include
+	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
+	local first = rand(0, 2 * math.pi) -- so that a bot with room all round goes any way
+	local best, bestRoom = Vector3.zero, -1
+	for i = 0, 7 do
+		local a = first + i * math.pi / 4
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local hit = workspace:Raycast(pos, dir * 2.5 * S, p)
+		local room = if hit then (hit.Position - pos).Magnitude else 2.5 * S
+		if room > bestRoom + 0.01 then
+			best, bestRoom = dir, room
+		end
+	end
+	return best
 end
 
 -- Nowhere in the vat is worth going to while it floods.
@@ -472,6 +493,15 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		-- holding the hill, or by the teammate with the core: stand and look around for a moment
 		moveToward(hum, root, Vector3.zero)
 		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
+		return
+	end
+	if m.fails >= 2 then
+		-- no way to anywhere, twice running: most likely up against a wall, where a way can't start. Step into the open first
+		m.fails, m.freeDir, m.freeUntil = 0, roomiest(pos), now + 0.6
+	end
+	if now < m.freeUntil then
+		moveToward(hum, root, m.freeDir)
+		aimSpring(m, math.atan2(-m.freeDir.X, -m.freeDir.Z), 0, dt)
 		return
 	end
 	if not m.goal and now >= m.pathWait then
