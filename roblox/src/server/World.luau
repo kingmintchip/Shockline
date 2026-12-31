@@ -1,4 +1,4 @@
--- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
+-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map, drawn at random; the vote
 -- between matches swaps it for another (World.load).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -63,7 +63,9 @@ function World.load(name: string)
 	end
 end
 
-World.load(Config.map)
+-- The first match: whatever the settings say, or any map, so that a new server isn't always the same.
+local first = World.playable()
+World.load(Config.map or first[math.random(#first)].name)
 
 Armor.install() -- what players wear over their own avatar (if shockline_armor was imported)
 Spaceman.install() -- bots are Mk2 robots (if spaceman_robot was imported)

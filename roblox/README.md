@@ -210,7 +210,7 @@ next match.
 - Bots fill a team match up to 4v4 and a free-for-all up to 6 fighters. A player who joins takes a bot's place; when one leaves, a bot comes back.
 - In team modes bots even out the sides, and players switch sides only between matches, if the teams are two apart or friends are split.
 - The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
-- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Party`, `Vote`
+- Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays; at random if not set), `Party`, `Vote`
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
   `LobbyTime`, `Lobby` (which room). `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
@@ -455,7 +455,7 @@ In Studio, check:
 - Settings survive leaving and rejoining (needs access to API services).
 
 ## Modes and voting
-Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is Team Slayer on Confetti.
+Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is any imported map and any mode but the party ones, drawn at random. Set `Mode` and `Map` on the Main script to choose them; `lune run tools/roblox/test_first_match.luau` checks the draw.
 - **Team Slayer** (`slayer`): Ember vs Tide, 4v4, first team to 50 kills.
 - **Hill Hop** (`hill`): Ember vs Tide, 4v4. Stand in the zone with no enemies inside to score a point a second, first to
   100. The zone hops every 60 seconds to another pickup spot at least 14 m away. The first is always the one nearest the

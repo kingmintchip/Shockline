@@ -1,9 +1,9 @@
 -- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
---   Mode: the first match's mode: slayer (Team Slayer, the default), hill (Hill Hop), ffa (free-for-all) or wire (Live
+--   Mode: the first match's mode (default: any but the party modes, at random): slayer (Team Slayer), hill (Hill Hop), ffa (free-for-all) or wire (Live
 --     Wire). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
 --   Party: always, weekend or off: when party modes are in the vote (default: what Playlist.luau says)
---   Map: the first match's map, by its name in shared/Maps (default confetti)
---   Vote: false to play that map and mode every time, instead of letting players vote between matches
+--   Map: the first match's map, by its name in shared/Maps (default: at random)
+--   Vote: false to play the first map and mode every time, instead of letting players vote between matches
 --   Codes: codes to try, in place of those on the Configs page: TEST=100, MINTY=carbine_mint (Codes.luau)
 --   Slots: how many fighters a match is filled up to (default: the mode's own, 8 for teams and 6 for free-for-all).
 --     Players come first; bots take what is left.
@@ -23,9 +23,13 @@ local RunService = game:GetService("RunService")
 
 local main = script.Parent:WaitForChild("Main")
 
+local function lower(s: string?): string?
+	return if s and s ~= "" then string.lower(s) else nil
+end
+
 return {
-	mode = string.lower(main:GetAttribute("Mode") or "slayer"),
-	map = string.lower(main:GetAttribute("Map") or "confetti"),
+	mode = lower(main:GetAttribute("Mode")), -- nil: at random (Modes.luau)
+	map = lower(main:GetAttribute("Map")), -- nil: at random (World.luau)
 	party = main:GetAttribute("Party") :: string?,
 	codes = main:GetAttribute("Codes") :: string?,
 	vote = main:GetAttribute("Vote") ~= false,
