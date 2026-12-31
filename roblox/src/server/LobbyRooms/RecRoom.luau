@@ -90,7 +90,7 @@ local function corners()
 		light(cylinder(x, 0, 7, 0.45, 0.06, DARK_WOOD))
 		cylinder(x, 0.06, 7, 0.06, 1.6, BRASS, M.Metal)
 		local shade = light(cylinder(x, 1.6, 7, 0.7, 0.5, hex("ffe0a0"), M.Neon))
-		lamp(shade, hex("ffb060"), 1.2, 10)
+		lamp(shade, hex("ffb060"), 0.8, 10)
 	end
 	-- string lights, and the room's main light over the table
 	local colors = { hex("ff6a4a"), hex("ffd24a"), hex("6affb0"), hex("5ac8ff"), hex("ff7ac8") }
@@ -101,7 +101,7 @@ local function corners()
 			light(ball(-10.6 + 21.2 * t, 4.68 - sag, z, 0.13, colors[(i + j) % 5 + 1], M.Neon))
 		end
 	end
-	glow(0, 3.7, 0, hex("ffd2a0"), 1.6, 16.8)
+	glow(0, 3.4, 0, hex("ffdcb8"), 0.7, 16.8)
 end
 
 return function(): Part
