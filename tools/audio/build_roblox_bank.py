@@ -115,11 +115,14 @@ def loud(y, push=1.7): return finish(sat(y / np.abs(y).max(), push))
 def pistol(i):  # a hand cannon that fires light
     return gun((rec(('shot_03', 'shot_01', 'shot_02')[i % 3], 0.85), 0.75, 0), (rec('laserLarge_000', 1.05), 0.8, 0),
                (lp(drop(1500, 95, 0.24, 6), 2600), 0.75, 0), (sub(170, 48, 0.3), 1.0, 0), [(hp(rec('bfh1_metal_hit_04', 1.3, 0.12), 300), 0.12, 0.07), (rec('bang_03', 0.8), 0.45, 0.005)], 2.6, BIG, 0.26, 2.6)
-def scatter(i):  # a wall of light: five drops at once over a cannon, then the pump
-    fan = sum(np.pad(lp(drop(700 * k, 45 * k ** 0.5, 0.42, 7), 2200), ((int(j * 90), 5 * 90 - int(j * 90)), (0, 0))) for j, k in enumerate((1, 1.31, 1.68, 2.2, 2.9)))
-    pump = mix((hp(rec('bfh1_metal_hit_03', 1.1, 0.14), 250), 0.24, 0), (hp(rec('bfh1_metal_hit_04', 0.9, 0.16), 250), 0.3, 0.13))
-    return gun((rec(alt(i, 'cannon_02', 'cannon_01', 'cannon_05'), 0.82), 1.0, 0), (rec('explosionCrunch_000', 0.9), 0.9, 0), (fan / 3, 0.9, 0),
-               (sub(120, 34, 0.7), 1.2, 0), [(pump, 1, 0.36), (rec('explosionCrunch_002', 0.7), 0.5, 0.01)], 3.2, BIG, 0.3, 3.0)
+def scatter(i):  # five lasers at once over a cannon, gone in a quarter of a second, and then the pump, in step with GunAnim's
+    fan = sum(np.pad(lp(drop(900 * k, 50 * k ** 0.5, 0.2, 7), 2600), ((int(j * 40), 5 * 40 - int(j * 40)), (0, 0))) for j, k in enumerate((1, 1.31, 1.68, 2.2, 2.9)))
+    blast = gun((rec(alt(i, 'cannon_02', 'cannon_01', 'cannon_05'), 1.0, 0.3), 1.0, 0), (rec('explosionCrunch_000', 1.15, 0.32), 0.9, 0), (fan / 3, 1.0, 0),
+                (sub(150, 40, 0.36, 0.1), 1.2, 0), (), 3.2, SMALL, 0.14, 3.0)
+    slide = bp(hiss(0.11), 900, 4500) * np.sin(np.pi * T(0.11) / 0.11)[:, None]
+    back = mix((slide, 0.35, 0), (rec('slam_05', 1.0, 0.16), 0.8, 0.1), (rec('bfh1_metal_hit_03', 0.95, 0.14), 0.5, 0.1), (sub(210, 95, 0.09), 0.5, 0.1))
+    forth = mix((slide, 0.25, 0), (rec('slam_01', 1.0, 0.24), 1.0, 0.07), (rec('bfh1_metal_hit_04', 0.85, 0.2), 0.6, 0.07), (sub(180, 70, 0.13), 0.7, 0.07))
+    return finish(mix((blast, 1, 0), (verb(mix((back, 0.42, 0), (forth, 0.5, 0.19)), SMALL, 0.15), 1, 0.33)))
 def rail(i):  # the big one: a bolt of light tears the air, and the thunder follows
     tear = lp(drop(5200, 60, 0.75, 7, 'saw', 0.02), 4200)
     return gun((rec(alt(i, 'bang_05', 'bang_03', 'bang_06'), 0.9), 1.0, 0), (rec('laserLarge_002', 0.62), 1.0, 0), (tear, 0.95, 0), (sub(150, 30, 1.1), 1.3, 0),
