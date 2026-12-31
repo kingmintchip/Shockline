@@ -5,15 +5,17 @@ local light, solid, move, glow, couch, plant = Kit.light, Kit.solid, Kit.move, K
 
 local hex = Color3.fromHex
 local M = Enum.Material
-local WHITE, STEEL, BRASS = hex("f6efe2"), hex("dcdcdc"), hex("c9a04a")
+local WHITE, STEEL, BRASS = hex("ddd3c1"), hex("dcdcdc"), hex("c9a04a")
 local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
-local WALL = hex("e6d3b3") -- not white, or the white text on screen is hard to read
+-- Not white: the map's own light nearly fills a pale room, and with the lamps on top (high graphics quality only) it burns
+-- out and hides the white text on screen.
+local WALL, FLOOR, CEILING = hex("c4a981"), hex("ae9877"), hex("b09c7e")
 local STRIPES = { RED, ORANGE, YELLOW, TEAL }
 local HOLOGRAM = hex("8feaff")
 local PIT = -0.9 -- z of the middle of the round couch
 
 local function walls()
-	Kit.shell({ hex("d6c6ac"), M.SmoothPlastic }, { WALL, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
+	Kit.shell({ FLOOR, M.SmoothPlastic }, { WALL, M.SmoothPlastic }, { CEILING, M.SmoothPlastic })
 	Kit.windows(WALL)
 	for i, c in STRIPES do
 		local y = 0.05 + i * 0.16
@@ -94,9 +96,9 @@ local function furniture()
 			light(cylinder(side * globe[1], globe[2], globe[3], 0.03, 5 - globe[2], BRASS, M.Metal))
 			light(ball(side * globe[1], globe[2], globe[3], 0.7, hex("fff0c8"), M.Neon))
 		end
-		glow(side * 7, 3, 3, hex("ffe6c0"), 0.8, 12)
+		glow(side * 7, 2.4, 3, hex("ffe6c0"), 0.25, 12)
 	end
-	glow(0, 3.7, -1, hex("fff4e2"), 1.2, 16.8)
+	glow(0, 2.6, -1, hex("fff4e2"), 0.35, 16.8)
 end
 
 return function(): Part
