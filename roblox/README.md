@@ -581,7 +581,7 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
   those under an aqua one go up. 45 s later they swap back. You can shoot and see through a grate that is down, but not walk
   through it, and one never closes on someone in its doorway. A shop whose grates are down can be left through the one next door.
 - Bots take the shops whose grates are up, and don't run against the others.
-- Its background loop, the chime and the rattle play, once `maps` has an id in `src/client/SoundIds.luau`.
+- Its background loop, the chime and the rattle come from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
 `lune run tools/roblox/test_shutters.luau` checks when the grates swap and what bots plan for.
 
