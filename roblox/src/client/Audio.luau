@@ -11,6 +11,7 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Water = require(Shared.Water)
 local Bank = require(script.Parent.Bank)
 local Quality = require(script.Parent.Quality)
 local Recordings = table.clone(require(script.Parent.Recordings))
@@ -66,7 +67,10 @@ end
 local output = stage("AudioDeviceOutput", "Output")
 output.Player = player
 local loudness = stage("AudioFader", "Volume", output) -- the player's own setting
-local limiter = stage("AudioLimiter", "Limiter", loudness) -- big moments stay big without crackling
+local muffle = stage("AudioFilter", "Muffle", loudness) -- wading in water that dulls what you hear
+muffle.FilterType = Enum.AudioFilterType.Lowpass12dB
+muffle.Bypass = true
+local limiter = stage("AudioLimiter", "Limiter", muffle) -- big moments stay big without crackling
 limiter.MaxLevel = -1 -- dB: a little room for the peaks between samples
 local ears = Instance.new("AudioListener")
 ears.AudioInteractionGroup = GROUP
@@ -551,11 +555,30 @@ function Audio.reset()
 	shield, charging, fall, spree, lastKill = T.maxShield, false, 0, 0, 0
 end
 
+local OPEN, DULL = 20000, 650 -- Hz, as in the browser game
+local dull = 0 -- 0 to 1
+local lastMuffle: number? = nil
+
+local function stepMuffle(on: boolean, now: number)
+	local dt = math.min(now - (lastMuffle or now), 0.1)
+	lastMuffle = now
+	local to = if on then 1 else 0
+	if dull == to then
+		return
+	end
+	-- quick, but not at once, or it clicks
+	dull = if on then math.min(1, dull + dt / 0.1) else math.max(0, dull - dt / 0.25)
+	muffle.Bypass = dull == 0
+	muffle.Frequency = OPEN * (DULL / OPEN) ^ dull
+end
+
 -- Every frame. `char` is your character while you are alive and fighting.
 function Audio.step(now: number, char: Model?)
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
+	local body = char and char:FindFirstChildOfClass("Humanoid")
+	stepMuffle(body ~= nil and Water.muffles(body), now)
 	if not char then
 		return
 	end

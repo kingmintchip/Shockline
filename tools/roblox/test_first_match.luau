@@ -3,7 +3,7 @@ local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@l
 local ROOT = "roblox/src/"
 local function run(path, env) return luau.load(fs.readFile(ROOT .. path .. ".luau"), { debugName = path, environment = env })() end
 
-local MAPS = { "confetti", "gunmetal", "halcyon", "starlite", "kosmograd" }
+local MAPS = { "confetti", "gunmetal", "halcyon", "starlite", "kosmograd", "coralline" }
 local T = {
 	Modes = { ffa = { name = "Free-for-all" }, slayer = { name = "Team Slayer" }, hill = { name = "Hill Hop" }, wire = { name = "Live Wire", party = true } },
 	Party = { order = { "orbit" }, orbit = { name = "Low Orbit", front = true } },
@@ -42,6 +42,6 @@ end
 local function is(got, want) assert(got == want, `got {got}, not {want}`) end
 
 is(draw({}, { confetti = true, gunmetal = true, kosmograd = true }), "ffa hill slayer | confetti gunmetal kosmograd") -- never a party mode, or a map without its look
-is(draw({}, {}), "ffa hill slayer | confetti gunmetal halcyon kosmograd starlite") -- nothing imported: all of them, as plain boxes
+is(draw({}, {}), "ffa hill slayer | confetti coralline gunmetal halcyon kosmograd starlite") -- nothing imported: all of them, as plain boxes
 is(draw({ mode = "hill+orbit", map = "starlite" }, { confetti = true }), "hill+orbit | starlite") -- the settings win
 print("ok")

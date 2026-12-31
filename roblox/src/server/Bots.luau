@@ -17,6 +17,7 @@ local Hitbox = require(Shared.Characters.Hitbox)
 local Pads = require(Shared.Pads)
 local Party = require(Shared.Party)
 local Smoke = require(Shared.Smoke)
+local Water = require(Shared.Water)
 local S = T.S
 
 local Bots = {}
@@ -415,7 +416,8 @@ local function computePath(m, from: Vector3, to: Vector3)
 	end
 	m.pathBusy = true
 	task.spawn(function()
-		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S })
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S,
+			Costs = Water.COSTS })
 		local ok = pcall(function()
 			path:ComputeAsync(from, to)
 		end)
@@ -635,6 +637,11 @@ local function step(u, m, dt: number)
 		hum:Move(Vector3.zero, false) -- the match is over: stand and wait
 		playAnim(m, hum)
 		return
+	end
+	-- slower with frost on them, and wading, as players are on their own machines (client Movement.luau)
+	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum)
+	if math.abs(hum.WalkSpeed - speed) > 0.01 then
+		hum.WalkSpeed = speed
 	end
 	m.think -= dt
 	if m.think <= 0 then

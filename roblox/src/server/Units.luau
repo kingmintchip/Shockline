@@ -267,7 +267,7 @@ function Units.setVitals(u)
 	end
 end
 
--- Frost slows you: players slow themselves by this attribute (client Movement.luau), the server slows the bots.
+-- Frost slows you: players slow themselves by this attribute (client Movement.luau), the server the bots (Bots.luau).
 function Units.showChill(u)
 	local st = state[u]
 	local char = u.Character
@@ -277,10 +277,6 @@ function Units.showChill(u)
 	local shown = math.ceil(st.chill * 20) / 20 -- in steps, so a thaw isn't a message every frame
 	if (char:GetAttribute("Chill") or 0) ~= shown then
 		char:SetAttribute("Chill", shown)
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		if hum and not Units.isPlayer(u) then
-			hum.WalkSpeed = T.walkSpeed * (1 - T.Chill.slow * shown)
-		end
 	end
 end
 

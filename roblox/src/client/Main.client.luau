@@ -15,6 +15,7 @@
 --   TeamMarks  outlines in team colours, and your teammates' names
 --   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
+--   SeaLight   Coralline's rippling light, and the bubbles in its tubes
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped helmets and confetti
@@ -97,6 +98,7 @@ local ViewModel = require(script.Parent.ViewModel)
 local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
 local Weather = require(script.Parent.Weather)
+local SeaLight = require(script.Parent.SeaLight)
 local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
@@ -151,6 +153,7 @@ RunService.RenderStepped:Connect(function(dt)
 	ViewModel.step(dt, now, hum, armed, Weapons.isZoomed())
 	Audio.step(now, if armed then char else nil)
 	Weather.step(now)
+	SeaLight.step()
 	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)

@@ -24,6 +24,8 @@ LOOKS = {
                 "skyGrad": [0x4fb3e6, 0xb8a4ec, 0xffc28a]},
     "kosmograd": {"sky": 0xb8c8e8, "ground": 0x3a3c48, "sun": 0xffc8a0, "fog": [0x56607a, 45, 150],
                   "skyGrad": [0x141c34, 0x4a5a82, 0xe0a07a]},
+    "coralline": {"sky": 0x5fb8c8, "ground": 0x0b2a3a, "sun": 0x7fd0d8, "fog": [0x155f6e, 26, 110],
+                  "skyGrad": [0x071820, 0x0b2a3a, 0x2a8c8c]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -84,6 +86,21 @@ LIGHTING = {
         "lights": [{"pos": [-26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
                    {"pos": [26, 6.4, 0], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6},
                    {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6}]},
+    # Nouveau organic: a resort under the sea, all indoors. Teal light falls through the stained glass onto the pool, the
+    # ambient light is a cool grey-lilac, and amber jellyfish lamps warm the plaster. The lamps are the browser's six.
+    # First values, not yet seen in Studio.
+    "coralline": {
+        "lighting": {"ClockTime": 12, "Brightness": 1.6, "ExposureCompensation": 0, "Ambient": [104, 104, 120],
+                     "OutdoorAmbient": [104, 112, 124], "ColorShift_Top": [30, 80, 84], "EnvironmentDiffuseScale": 0,
+                     "EnvironmentSpecularScale": 0.2},
+        "atmosphere": {"Density": 0.2, "Haze": 0, "Glare": 0, "Color": [21, 95, 110], "Decay": [21, 95, 110]},
+        "grade": {"Saturation": 0.15, "Contrast": 0.12, "Brightness": 0},
+        "bloom": {"Intensity": 0.35, "Size": 20, "Threshold": 1.6},
+        "backdrop": [11, 42, 58],
+        "lights": [{"pos": [x, 6.4, z], "range": 16, "color": [255, 199, 154], "brightness": 1.2}
+                   for x in (-10, 10) for z in (-10, 10)]
+                  + [{"pos": [-20, 6.4, 0], "range": 13, "color": [255, 122, 92], "brightness": 1},
+                     {"pos": [20, 6.4, 0], "range": 13, "color": [53, 180, 180], "brightness": 1}]},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -107,6 +124,20 @@ LANES = {
 # seconds of a match and lasts `lasts`, after a siren `warn` seconds long. min and max are x, y, z in metres.
 SMOKE = {"kosmograd": {"every": 90, "lasts": 10, "warn": 3, "min": [-3, -2, -14], "max": [3, 3.2, 14]}}
 SNOW = ["kosmograd"]  # maps where it snows
+
+# Light from the sea above, rippling over floors, walls and ceilings, and bubbles that stream up the jump pads' tubes, as in
+# addCaustics and addTubeBubbles in src/world.js. bubbles is how high they rise and tile how wide the ripples' picture is
+# (metres), strength how bright they are. pit is a flooded hole in the floor, open to a skylight above: x0, z0, x1, z1.
+SEA = {"coralline": {"bubbles": 3.2, "tile": 7.5, "strength": 0.2, "pit": [-7, -7, 7, 7]}}
+
+# How far up the platform over a jump pad is, where the browser's own number (padRise, 3 m) is too low for Roblox, whose
+# players would start to drift before they are over its edge.
+RISES = {"coralline": 3.5}
+
+# Meshes that throw no shadow: skylights, or the sun would never reach the floor (the browser leaves the same ones out), and
+# small pieces whose shadows nobody would miss.
+SHADOWLESS = {"coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads",
+                            "TowerLip"]}
 
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
@@ -216,6 +247,36 @@ def bake_glow(j, binchunk):
     return binchunk
 
 
+def sea_sheets(level, pit):
+    """Where the rippling light falls: flat strips just off the floor, the water, the ceiling and the walls. Each is
+    [from, to, facing, width]: the middles of its two ends, the way it faces, and how wide it is. Floors come first."""
+    off, half, top = 0.03, level["size"][0] / 2, level["ceiling"]
+    x0, z0, x1, z1 = pit
+    rows = [(-half, (z0 - half) / 2), ((z0 - half) / 2, z0), (z0, 0), (0, z1), (z1, (z1 + half) / 2), ((z1 + half) / 2, half)]
+    floors, others = [], []
+    for y, face, out in ((off, 1, floors), (top - off, -1, others)):
+        for a, b in rows:
+            for u, v in ([(-half, x0), (x1, half)] if z0 <= a < z1 else [(-half, half)]):
+                out.append([[u, y, (a + b) / 2], [v, y, (a + b) / 2], [0, face, 0], b - a])
+    for a, b in rows[2:4]:
+        y = level["water"] + off
+        floors.append([[x0, y, (a + b) / 2], [x1, y, (a + b) / 2], [0, 1, 0], b - a])
+    for c in level["cols"]:
+        if c["part"] != "Walls" or min(c["tops"]) < top:
+            continue
+        mx, mz, y = (c["x0"] + c["x1"]) / 2, (c["z0"] + c["z1"]) / 2, top / 2
+        for s in (-1, 1):
+            if c["x1"] - c["x0"] > c["z1"] - c["z0"]:
+                z = (c["z1"] if s > 0 else c["z0"]) + s * off
+                if abs(z) < half:  # not the far side of an outer wall
+                    others.append([[max(c["x0"], -half), y, z], [min(c["x1"], half), y, z], [0, 0, s], top])
+            else:
+                x = (c["x1"] if s > 0 else c["x0"]) + s * off
+                if abs(x) < half:
+                    others.append([[x, y, max(c["z0"], -half)], [x, y, min(c["z1"], half)], [s, 0, 0], top])
+    return floors, others
+
+
 def lua(v, ind=""):
     if v is None:
         return "nil"
@@ -264,6 +325,8 @@ def main(name):
     for m, src in zip(markers, level["markers"]):
         if src.get("rise"):
             m["rise"] = src["rise"]  # a jump pad that throws higher than usual: how far up its platform is
+        elif m["kind"] == "JumpPad" and name in RISES:
+            m["rise"] = RISES[name]
     zones = [{"name": z["name"], "min": z["min"], "max": z["max"]} for z in level.get("zones") or []]
     look = LOOKS.get(name, {})
 
@@ -314,6 +377,23 @@ def main(name):
         L.append(f"\tsmoke = {lua(SMOKE[name])},")
     if name in SNOW:
         L.append("\tsnow = true,")
+    water = next((z for z in level.get("zones") or [] if z["name"] == "Water"), None)
+    if water:
+        L.append("\t-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear")
+        L.append(f"\twater = {lua({'speed': level.get('waterSpeed', 0.65), 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
+    if name in SEA:
+        sea = dict(SEA[name])
+        floors, others = sea_sheets(level, sea.pop("pit"))
+        L.append("\t-- light rippling over the map, as strips: from, to, the way it faces, width (client SeaLight.luau)")
+        L.append(f"\tsea = {lua(sea)},")
+        for key, sheets in (("seaFloors", floors), ("seaWalls", others)):
+            L.append(f"\t{key} = {{")
+            L.extend(f"\t\t{lua(s)}," for s in sheets)
+            L.append("\t},")
+    if name in SHADOWLESS:
+        pieces = {m["name"] + (str(k + 1) if k else ""): True for m in j["meshes"] if m["name"] in SHADOWLESS[name]
+                  for k in range(len(m["primitives"]))}
+        L.append("\tshadowless = {" + ", ".join(f"[{lua(p)}] = true" for p in pieces) + "},")
     if name in HOPS:
         L.append(f"\thops = {lua(HOPS[name])},")
     L.append(f"\tprobes = {lua(probes)},")

@@ -12,6 +12,7 @@ local Lanes = require(script.Parent.Lanes)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
 local Smoke = require(script.Parent.Smoke)
+local Water = require(script.Parent.Water)
 local S = T.S
 
 local MapBuilder = {}
@@ -209,7 +210,8 @@ function MapBuilder.fitVisual(map, model: Model)
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
 			d.CanTouch = false
-			d.CastShadow = not (paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+			-- glowing pieces and glass throw no shadow, nor what the map says shouldn't, such as a skylight
+			d.CastShadow = not (paint and (paint.neon or paint.alpha)) and not (map.shadowless and map.shadowless[d.Name])
 		end
 	end
 end
@@ -470,6 +472,7 @@ function MapBuilder.build(map): Folder
 	root.Parent = workspace
 	Lanes.build(map, root)
 	Smoke.build(map, root)
+	Water.build(map, root)
 	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)
