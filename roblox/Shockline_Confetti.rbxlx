@@ -7861,6 +7861,7 @@ return Combat
 --   Private: true to try a private server in Studio, with the first player as its owner. Ignored outside Studio.
 --   BotDifficulty: easy, normal or hard
 --   ResultsTime, LobbyTime: seconds of final scores, then of lobby, between two matches (default 8 and 15)
+--   Lobby: rec, orbit or arcade to always have that lobby room (default: a different one every hour)
 --   CheatChecks: on (the default) sends players who move impossibly back and logs it; log only logs movement; off for
 --     neither. Shots that break the rules never count, whatever this says.
 --   CheatKicks: true to disconnect players whose cheat score gets very high (default false)
@@ -7884,6 +7885,7 @@ return {
 	botTier = main:GetAttribute("BotDifficulty") or "normal",
 	resultsTime = main:GetAttribute("ResultsTime") or 8,
 	lobbyTime = main:GetAttribute("LobbyTime") or 15,
+	lobby = main:GetAttribute("Lobby") :: string?,
 	cheatChecks = string.lower(main:GetAttribute("CheatChecks") or "on"),
 	analyticsLog = main:GetAttribute("AnalyticsLog") == true,
 	cheatKicks = main:GetAttribute("CheatKicks") == true,
@@ -9068,60 +9070,48 @@ return Host
         <Properties>
           <string name="Name">Lobby</string>
           <string name="Source"><![CDATA[-- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
--- scores on one wall and the leaderboards on two more (client Boards.luau draws those). Requiring this builds it. Bots don't come here; they leave the map until the next match.
+-- scores on one wall and the leaderboards on two more (client Boards.luau draws those).
+-- The room is one of three (LobbyRooms), a different one every hour, the same on every server.
+-- Requiring this builds it. Bots don't come here; they leave the map until the next match.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Config = require(script.Parent.Config)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Newcomers = require(script.Parent.Newcomers)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
+local Kit = require(script.Parent.LobbyRooms.Kit)
 local S = T.S
 
 local Lobby = {}
 
 local CENTER = Vector3.new(0, 60, 700) * S -- far enough out that neither place can see the other
-local HALF_X, HALF_Z = 11 * S, 8 * S
-local WALL = 5 * S
+-- In the order they take turns. The names are for the Lobby setting (Config.luau).
+local ROOMS = {
+	{ name = "rec", build = require(script.Parent.LobbyRooms.RecRoom) },
+	{ name = "orbit", build = require(script.Parent.LobbyRooms.OrbitLounge) },
+	{ name = "arcade", build = require(script.Parent.LobbyRooms.CosmicArcade) },
+}
+local TURN = 3600 -- seconds each
 local ROWS = 8 -- places shown on the wall
+local PLACES = 8 -- to arrive at: a full server
+local places = 0 -- the last one used
 
 local root = Instance.new("Folder")
 root.Name = "ShocklineLobby"
 root:SetAttribute("Center", CENTER) -- for the practice targets (client Range.luau)
 
-local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?, name: string?): Part
-	local p = Instance.new("Part")
-	p.Name = name or "Part"
-	p.Anchored = true
-	p.Size = size
-	p.CFrame = CFrame.new(CENTER + offset)
-	p.Color = color
-	p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.Parent = root
-	return p
-end
-
-local NAVY, CREAM = Color3.fromRGB(28, 32, 58), Color3.fromRGB(235, 228, 214)
-local EMBER, TIDE = T.Teams[1].color, T.Teams[2].color
-block(Vector3.new(HALF_X * 2, 2, HALF_Z * 2), Vector3.new(0, -1, 0), CREAM)
-block(Vector3.new(HALF_X, 0.2, HALF_Z), Vector3.new(0, 0.1, 0), NAVY)
-local screen = block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, -HALF_Z - 0.5), NAVY)
-block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, HALF_Z + 0.5), NAVY)
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(-HALF_X - 0.5, WALL / 2, 0), EMBER, false, "WeekWall")
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(HALF_X + 0.5, WALL / 2, 0), TIDE, false, "AllTimeWall")
-block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, -HALF_Z + 0.2), EMBER, true)
-block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, HALF_Z - 0.2), TIDE, true)
--- An unseen lid, so nobody jumps out.
-block(Vector3.new(HALF_X * 2, 1, HALF_Z * 2), Vector3.new(0, WALL + 0.5, 0), CREAM).Transparency = 1
+local CREAM = Color3.fromRGB(235, 228, 214)
 
 local gui = Instance.new("SurfaceGui")
 gui.Face = Enum.NormalId.Back -- the side that faces the room
 gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 gui.PixelsPerStud = 25
-gui.Parent = screen
+gui.LightInfluence = 0
 
 local function line(y: number, height: number, color: Color3): TextLabel
 	local l = Instance.new("TextLabel")
@@ -9143,6 +9133,42 @@ for i = 1, ROWS do
 	rows[i] = line(0.27 + (i - 1) * 0.08, 0.065, CREAM)
 end
 root.Parent = workspace
+
+-- Which room's turn it is, by its place in ROOMS.
+local function turn(): number
+	for i, room in ROOMS do
+		if room.name == Config.lobby then
+			return i
+		end
+	end
+	local now = os.time()
+	return (now // TURN + now // 86400) % #ROOMS + 1 -- the day counts too, or 8 o'clock would have the same room every evening
+end
+
+local built = 0
+local function build()
+	local now = turn()
+	if now == built then
+		return
+	end
+	built = now
+	gui.Parent = nil
+	root:ClearAllChildren()
+	Kit.begin(root, CENTER)
+	gui.Parent = ROOMS[now].build()
+	root:SetAttribute("Room", ROOMS[now].name)
+end
+build()
+
+-- The room changes as a match ends: nobody is in it, and while the scores show there is time for it to reach everyone.
+Events.on("finished", function()
+	for u in Units.state do
+		if Units.isPlayer(u) and u:GetAttribute("InLobby") then
+			return -- someone who hasn't landed in the match yet; next time, then
+		end
+	end
+	build()
+end)
 
 local function showScores()
 	title.Text = workspace:GetAttribute("Result") or "SHOCKLINE"
@@ -9172,10 +9198,12 @@ function Lobby.send(p: Player)
 	if not char or not p:GetAttribute("InLobby") then
 		return -- left, or the match started while the character loaded
 	end
-	local spot = Vector3.new((math.random() - 0.5) * HALF_X, 0, (math.random() * 0.5 + 0.1) * HALF_Z)
+	-- side by side behind the couch, in two rows
+	places = places % PLACES + 1
+	local spot = Vector3.new((places - (PLACES + 1) / 2) * 1.1, 0, if places % 2 == 0 then 4 else 4.8) * S
 	char:WaitForChild("Humanoid")
 	Spawns.paint(p, char)
-	Spawns.place(char, CENTER + spot, CENTER - Vector3.new(0, 0, HALF_Z)) -- facing the scores
+	Spawns.place(char, CENTER + spot, CENTER + Vector3.new(spot.X, 0, -Kit.Z * S)) -- facing the scores
 end
 
 -- The match is over and the scores have been seen: players to the lobby, bots off the map.
@@ -9206,7 +9234,602 @@ return Lobby
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="60">
+      <Item class="Folder" referent="60">
+        <Properties>
+          <string name="Name">LobbyRooms</string>
+        </Properties>
+        <Item class="ModuleScript" referent="61">
+          <Properties>
+            <string name="Name">CosmicArcade</string>
+            <string name="Source"><![CDATA[-- Cosmic Arcade: neon, a snack bar and a carpet you could lose a token on.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Kit = require(script.Parent.Kit)
+local at, box, cylinder, ball = Kit.at, Kit.box, Kit.cylinder, Kit.ball
+local light, solid, glow, cabinet = Kit.light, Kit.solid, Kit.glow, Kit.cabinet
+
+local hex = Color3.fromHex
+local M = Enum.Material
+local INK, STEEL = hex("15151f"), hex("dcdcdc")
+local PINK, CYAN, YELLOW, PURPLE, ORANGE = hex("ff4fa3"), hex("38e0d0"), hex("ffd23c"), hex("8a5cff"), hex("ff7a2c")
+local BRIGHT = { PINK, CYAN, YELLOW, PURPLE, ORANGE }
+local RED, CUSHION = hex("d8304a"), hex("f04a62")
+local CABINETS = { hex("1f4fb0"), hex("b02a5c"), hex("2a7a4a"), hex("c06a1c"), hex("5a2ab0") }
+local WALL = hex("2a2358")
+
+local function walls()
+	Kit.shell({ hex("1c1838"), M.Carpet }, { WALL, M.SmoothPlastic }, { hex("141028"), M.SmoothPlastic })
+	solid(box(at(0, 0, -8.15), Vector3.new(22.6, 5, 0.3), WALL))
+	for i, c in { PINK, CYAN } do
+		local y = 4.72 + i * 0.09
+		for _, side in { -1, 1 } do
+			light(box(at(0, y, side * 7.93), Vector3.new(21.8, 0.06, 0.08), c, M.Neon))
+			light(box(at(side * 10.93, y, 0), Vector3.new(0.08, 0.06, 15.8), c, M.Neon))
+		end
+	end
+	-- the pattern in the carpet, the same every time
+	local random = Random.new(7)
+	for i = 1, 70 do
+		local x, z, turn, c = random:NextNumber(-10.3, 10.3), random:NextNumber(-7.3, 7.3), random:NextNumber(0, 180), BRIGHT[i % 5 + 1]
+		local y = i * 0.0002 -- or two that overlap would flicker
+		if i % 3 == 0 then
+			light(cylinder(x, y, z, 0.45, 0.012, c))
+		else
+			light(box(at(x, y, z, turn), if i % 3 == 1 then Vector3.new(0.9, 0.012, 0.12) else Vector3.new(0.42, 0.012, 0.42), c))
+		end
+	end
+end
+
+local function booth(x: number, z: number)
+	for _, side in { -1, 1 } do
+		solid(box(at(x, 0, z + side), Vector3.new(3, 0.45, 0.7), RED))
+		solid(box(at(x, 0.45, z + side * 1.28), Vector3.new(3, 0.75, 0.2), CUSHION))
+		for _, dx in { -0.8, 0.8 } do
+			Kit.seat(at(x + dx, 0.45, z + side * 0.95, if side < 0 then 0 else 180), 1.1)
+		end
+	end
+	cylinder(x, 0, z, 0.14, 0.72, STEEL, M.Metal)
+	solid(box(at(x, 0.72, z), Vector3.new(2.4, 0.07, 0.95), hex("f4f4f4")))
+	light(cylinder(x - 0.5, 0.79, z, 0.55, 0.04, hex("ffcf7a")))
+	light(cylinder(x - 0.5, 0.81, z, 0.45, 0.03, ORANGE))
+	light(cylinder(x + 0.5, 0.79, z, 0.13, 0.28, T.Teams[1].color))
+end
+
+local function snackBar()
+	for i = 0, 13 do
+		for j = 0, 1 do
+			box(at(-1.75 + i * 0.5, 0.05 + j * 0.5, 7), Vector3.new(0.5, 0.5, 0.5), if (i + j) % 2 == 0 then INK else hex("f4f4f4"))
+		end
+	end
+	solid(box(at(1.5, 1.05, 6.95), Vector3.new(7.3, 0.1, 0.8), CYAN))
+	for i = 0, 4 do
+		local x = -0.5 + i
+		light(cylinder(x, 0, 6.1, 0.08, 0.7, STEEL, M.Metal))
+		cylinder(x, 0.7, 6.1, 0.48, 0.13, PINK)
+	end
+	-- popcorn
+	box(at(-1, 1.15, 7), Vector3.new(0.7, 0.9, 0.6), RED)
+	light(box(at(-1, 1.35, 6.69), Vector3.new(0.55, 0.5, 0.03), hex("ffe9a0"), M.Neon))
+	local sign = light(box(at(1.5, 3.3, 7.85), Vector3.new(6.4, 0.9, 0.2), INK))
+	for _, y in { 3.35, 4.08 } do
+		light(box(at(1.5, y, 7.73), Vector3.new(6.2, 0.06, 0.05), YELLOW, M.Neon))
+	end
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 25
+	gui.LightInfluence = 0
+	local text = Instance.new("TextLabel")
+	text.BackgroundTransparency = 1
+	text.Position = UDim2.fromScale(0.05, 0.2)
+	text.Size = UDim2.fromScale(0.9, 0.6)
+	text.Font = Enum.Font.GothamBold
+	text.TextScaled = true
+	text.TextColor3 = PINK
+	text.Text = "SNACKS & SODA"
+	text.Parent = gui
+	gui.Parent = sign
+end
+
+local function machines()
+	for i = 0, 3 do
+		cabinet(at(-10 + i * 1.05, 0, -7.35), CABINETS[i + 1], BRIGHT[i + 1])
+		cabinet(at(6.85 + i * 1.05, 0, -7.35), CABINETS[(i + 2) % 5 + 1], BRIGHT[(i + 3) % 5 + 1])
+	end
+	Kit.airHockey(at(0, 0, -1), hex("5a2ab0"), CYAN)
+	-- claw machine
+	local x, z = -5, 6.9
+	solid(box(at(x, 0, z), Vector3.new(1.7, 0.9, 1.7), PINK))
+	box(at(x, 0.9, z), Vector3.new(1.6, 1.4, 1.6), hex("bfefff")).Transparency = 0.8
+	solid(box(at(x, 2.3, z), Vector3.new(1.7, 0.45, 1.7), PINK))
+	light(box(at(x, 2.4, z - 0.87), Vector3.new(1.4, 0.25, 0.04), YELLOW, M.Neon))
+	light(box(at(x, 1.95, z), Vector3.new(0.06, 0.35, 0.06), STEEL, M.Metal))
+	local random = Random.new(3)
+	for i = 1, 12 do
+		light(ball(x + random:NextNumber(-0.6, 0.6), random:NextNumber(1.07, 1.4), z + random:NextNumber(-0.6, 0.6), 0.34, BRIGHT[i % 5 + 1], M.Fabric))
+	end
+end
+
+return function(): Part
+	walls()
+	snackBar()
+	machines()
+	for _, side in { -1, 1 } do
+		booth(side * 7.6, 0.8)
+		booth(side * 7.6, 4)
+	end
+	-- disco ball
+	light(cylinder(0, 4.6, -0.5, 0.03, 0.4, STEEL, M.Metal))
+	local mirrors = light(ball(0, 4.3, -0.5, 0.75, hex("cfd6ff"), M.Glass))
+	mirrors.Reflectance = 0.5
+	glow(0, 3.4, 1, hex("d8c0ff"), 1.5, 16.8)
+	glow(-8, 2.8, -4, PINK, 1.6, 11)
+	glow(8, 2.8, -4, CYAN, 1.6, 11)
+	return Kit.boards(PINK, M.Neon)
+end
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="62">
+          <Properties>
+            <string name="Name">Kit</string>
+            <string name="Source"><![CDATA[-- What the lobby's rooms are built from: plain parts, so there is nothing to import, and the furniture they share.
+-- Sizes here and in the rooms are in metres. Every room is 22 by 16 and 5 high, with the scores at z = -8. Players arrive at
+-- z = 4 to 5 and |x| < 4 (server Lobby.luau), so keep that strip clear, and put nothing much taller than a couch between it and the
+-- practice targets (client Range.luau).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local T = require(Shared.Tuning)
+local S = T.S
+
+local Kit = {}
+
+Kit.X, Kit.Z, Kit.H = 11, 8, 5 -- half the width, half the depth, and the height
+local X, Z, H = Kit.X, Kit.Z, Kit.H
+
+local hex = Color3.fromHex
+local M = Enum.Material
+local CREAM, INK = hex("f0dcb4"), hex("15151f")
+
+local root: Instance
+local middle = CFrame.new()
+local decor: Folder, alive: Folder
+
+-- Starts a room round `center` (studs, on the floor).
+function Kit.begin(newRoot: Instance, center: Vector3)
+	root, middle = newRoot, CFrame.new(center)
+	decor, alive = Instance.new("Folder"), Instance.new("Folder")
+	decor.Name, alive.Name = "Decor", "Alive"
+	decor.Parent, alive.Parent = root, root
+end
+
+-- Client LobbyLife.luau moves these: "Screen" changes colour, "Lava" goes up and down.
+local function move(p: Part, how: string)
+	p.Name = how
+	p.Parent = alive
+end
+
+-- `at` is the middle of the part's bottom.
+local function box(at: CFrame, size: Vector3, color: Color3, material: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size * S
+	p.CFrame = middle * CFrame.new(at.Position * S) * at.Rotation * CFrame.new(0, size.Y / 2 * S, 0)
+	p.Color = color
+	p.Material = material or M.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CastShadow = false -- the shell and the big furniture turn it on
+	p.Parent = decor
+	return p
+end
+
+local function at(x: number, y: number, z: number, turn: number?): CFrame
+	return CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(turn or 0), 0)
+end
+
+local function cylinder(x: number, y: number, z: number, width: number, height: number, color: Color3, material: Enum.Material?): Part
+	local p = box(at(x, y, z), Vector3.new(height, width, width), color, material) -- a cylinder lies along its x
+	p.Shape = Enum.PartType.Cylinder
+	p.CFrame = middle * CFrame.new(Vector3.new(x, y + height / 2, z) * S) * CFrame.Angles(0, 0, math.rad(90))
+	return p
+end
+
+-- `y` is its middle.
+local function ball(x: number, y: number, z: number, width: number, color: Color3, material: Enum.Material?): Part
+	local p = box(at(x, y - width / 2, z), Vector3.one * width, color, material)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+-- Too small or too flat to bump into.
+local function light(p: Part): Part
+	p.CanCollide, p.CanQuery, p.CanTouch = false, false, false
+	return p
+end
+
+local function solid(p: Part): Part
+	p.CastShadow = true
+	return p
+end
+
+local function lamp(p: Part, color: Color3, brightness: number, range: number)
+	local l = Instance.new("PointLight")
+	l.Color, l.Brightness, l.Range = color, brightness, math.min(range * S, 60)
+	l.Parent = p
+end
+
+-- Somewhere to sit, facing z of `where`: you sit down by walking into it, and jump to get up.
+local function seat(where: CFrame, width: number)
+	local p = Instance.new("Seat")
+	p.Anchored = true
+	p.Transparency = 1
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Size = Vector3.new(width * 0.7, 0.1, 0.45) * S
+	p.CFrame = middle * CFrame.new(where.Position * S) * where.Rotation * CFrame.Angles(0, math.pi, 0) -- a seat faces its -z
+	p.Parent = decor
+end
+
+-- A couch with its back to -z of `where`. `noArms`: for a row of them.
+local function couch(where: CFrame, length: number, color: Color3, cushion: Color3, noArms: boolean?)
+	solid(box(where * CFrame.new(0, 0.08, 0), Vector3.new(length, 0.34, 0.95), color, M.Fabric))
+	solid(box(where * CFrame.new(0, 0.42, -0.38), Vector3.new(length, 0.55, 0.28), color, M.Fabric))
+	for _, side in if noArms then {} else { -1, 1 } do
+		box(where * CFrame.new(side * (length / 2 + 0.12), 0.08, 0), Vector3.new(0.26, 0.62, 1), cushion, M.Fabric)
+	end
+	local n = math.max(1, math.floor(length / 0.95))
+	for i = 1, n do
+		local x = length * ((i - 0.5) / n - 0.5)
+		box(where * CFrame.new(x, 0.42, 0.1), Vector3.new(length / n - 0.05, 0.14, 0.7), cushion, M.Fabric)
+		seat(where * CFrame.new(x, 0.56, 0.15), length / n)
+	end
+end
+
+local function television(where: CFrame, color: Color3, glow: Color3)
+	box(where, Vector3.new(0.95, 0.75, 0.5), color)
+	box(where * CFrame.new(0, 0.08, -0.36), Vector3.new(0.6, 0.5, 0.3), color)
+	local screen = light(box(where * CFrame.new(-0.09, 0.1, 0.245), Vector3.new(0.68, 0.54, 0.03), glow, M.Neon))
+	move(screen, "Screen")
+	for _, y in { 0.25, 0.42 } do
+		light(box(where * CFrame.new(0.37, y, 0.25), Vector3.new(0.09, 0.09, 0.03), CREAM))
+	end
+end
+
+local function cabinet(where: CFrame, color: Color3, glow: Color3)
+	solid(box(where, Vector3.new(0.8, 0.95, 0.8), color))
+	solid(box(where * CFrame.new(0, 0.95, -0.15), Vector3.new(0.8, 1, 0.5), color))
+	box(where * CFrame.new(0, 0.95, 0.2), Vector3.new(0.8, 0.1, 0.42), INK)
+	light(box(where * CFrame.new(0, 1.72, 0.12), Vector3.new(0.8, 0.3, 0.2), glow, M.Neon))
+	local screen = light(box(where * CFrame.new(0, 1.12, 0.1), Vector3.new(0.62, 0.5, 0.05), glow, M.Neon))
+	move(screen, "Screen")
+	light(box(where * CFrame.new(-0.2, 1.03, 0.2), Vector3.new(0.07, 0.16, 0.07), T.Teams[1].color))
+	light(box(where * CFrame.new(0.17, 1.04, 0.22), Vector3.new(0.2, 0.04, 0.08), T.Teams[2].color, M.Neon))
+end
+
+local function plant(x: number, z: number, pot: Color3)
+	cylinder(x, 0, z, 0.55, 0.5, pot)
+	for i = 0, 5 do
+		local leaf = at(x, 0.45, z, i * 60) * CFrame.new(0, 0, 0.28) * CFrame.Angles(math.rad(28), 0, 0)
+		light(box(leaf, Vector3.new(0.2, 1.1, 0.05), if i % 2 == 0 then hex("5aa85e") else hex("3f8a4c")))
+	end
+end
+
+-- Floor, ceiling and the walls at the sides and behind you.
+local function shell(floor: { any }, wall: { any }, ceiling: { any })
+	solid(box(at(0, -0.4, 0), Vector3.new(2 * X + 0.6, 0.4, 2 * Z + 0.6), floor[1], floor[2]))
+	solid(box(at(0, H, 0), Vector3.new(2 * X + 0.6, 0.3, 2 * Z + 0.6), ceiling[1], ceiling[2]))
+	for _, side in { -1, 1 } do
+		solid(box(at(side * (X + 0.15), 0, 0), Vector3.new(0.3, H, 2 * Z + 0.6), wall[1], wall[2]))
+	end
+	solid(box(at(0, 0, Z + 0.15), Vector3.new(2 * X + 0.6, H, 0.3), wall[1], wall[2]))
+end
+
+-- The wall with the scores, with a window each side of them. The glass keeps you in.
+local function windows(color: Color3, material: Enum.Material?)
+	solid(box(at(0, 0, -Z - 0.15), Vector3.new(12.6, H, 0.3), color, material))
+	for _, side in { -1, 1 } do
+		solid(box(at(side * 8.65, 0, -Z - 0.15), Vector3.new(4.7, 1, 0.3), color, material))
+		solid(box(at(side * 8.65, H - 0.7, -Z - 0.15), Vector3.new(4.7, 0.7, 0.3), color, material))
+		box(at(side * 8.65, 1, -Z - 0.15), Vector3.new(4.7, H - 1.7, 0.1), hex("bfe6ff")).Transparency = 0.88
+	end
+	-- the planet, its ring and a moon
+	light(ball(-25, 8, -46, 18, hex("f2a24a")))
+	local ring = light(cylinder(-25, 8, -46, 30, 0.1, CREAM))
+	ring.CFrame = middle * CFrame.new(Vector3.new(-25, 8, -46) * S) * CFrame.Angles(math.rad(18), 0, math.rad(75))
+	ring.Transparency = 0.35
+	light(ball(28, 8, -46, 6, hex("8fd8d0")))
+end
+
+local function airHockey(where: CFrame, color: Color3, rim: Color3)
+	solid(box(where, Vector3.new(2.6, 0.75, 1.3), color))
+	light(box(where * CFrame.new(0, 0.75, 0), Vector3.new(2.4, 0.04, 1.1), hex("f4f4f4")))
+	light(box(where * CFrame.new(0, 0.77, 0), Vector3.new(0.05, 0.03, 1.1), T.Teams[1].color))
+	for i, side in { -1, 1 } do
+		box(where * CFrame.new(0, 0.75, side * 0.62), Vector3.new(2.6, 0.12, 0.08), rim)
+		local spot = where * CFrame.new(side * 0.8, 0.79, 0)
+		light(cylinder(spot.X, spot.Y, spot.Z, 0.16, 0.09, T.Teams[i].color))
+	end
+end
+
+-- A lamp with nothing to see, `y` metres up.
+local function glow(x: number, y: number, z: number, color: Color3, brightness: number, range: number)
+	local p = light(box(at(x, y, z), Vector3.one * 0.2, color))
+	p.Transparency = 1
+	lamp(p, color, brightness, range)
+end
+
+-- The dark boards: the leaderboards on the side walls, which client Boards.luau writes on, and the scores.
+-- Returns the part whose Back faces the room, for the scores.
+local function boards(frame: Color3, material: Enum.Material?): Part
+	local function board(name: string, where: CFrame, size: Vector3, rim: Vector3): Part
+		light(box(where * CFrame.new(0, -0.1, 0), size + rim, frame, material))
+		local p = light(box(where, size, INK))
+		p.Name = name
+		p.Parent = root
+		return p
+	end
+	board("WeekWall", at(-X + 0.1, 0.85, -1), Vector3.new(0.2, 3.8, 11.6), Vector3.new(-0.06, 0.2, 0.2))
+	board("AllTimeWall", at(X - 0.1, 0.85, -1), Vector3.new(0.2, 3.8, 11.6), Vector3.new(-0.06, 0.2, 0.2))
+	return board("Scores", at(0, 0.85, -Z + 0.1), Vector3.new(11.2, 3.8, 0.2), Vector3.new(0.2, 0.2, -0.06))
+end
+
+Kit.at = at
+Kit.box = box
+Kit.cylinder = cylinder
+Kit.ball = ball
+Kit.light = light
+Kit.solid = solid
+Kit.move = move
+Kit.lamp = lamp
+Kit.glow = glow
+Kit.seat = seat
+Kit.couch = couch
+Kit.television = television
+Kit.cabinet = cabinet
+Kit.plant = plant
+Kit.airHockey = airHockey
+Kit.shell = shell
+Kit.windows = windows
+Kit.boards = boards
+
+return Kit
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="63">
+          <Properties>
+            <string name="Name">OrbitLounge</string>
+            <string name="Source"><![CDATA[-- Orbit Lounge: a bright space-age lounge of the 1960s, round a table that shows an arena.
+local Kit = require(script.Parent.Kit)
+local at, box, cylinder, ball = Kit.at, Kit.box, Kit.cylinder, Kit.ball
+local light, solid, move, glow, couch, plant = Kit.light, Kit.solid, Kit.move, Kit.glow, Kit.couch, Kit.plant
+
+local hex = Color3.fromHex
+local M = Enum.Material
+local WHITE, STEEL, BRASS = hex("f6efe2"), hex("dcdcdc"), hex("c9a04a")
+local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
+local STRIPES = { RED, ORANGE, YELLOW, TEAL }
+local HOLOGRAM = hex("8feaff")
+local PIT = -0.9 -- z of the middle of the round couch
+
+local function walls()
+	Kit.shell({ hex("e6dccb"), M.SmoothPlastic }, { WHITE, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
+	Kit.windows(WHITE)
+	for i, c in STRIPES do
+		local y = 0.05 + i * 0.16
+		for _, side in { -1, 1 } do
+			light(box(at(side * 10.97, y, 0), Vector3.new(0.08, 0.16, 16), c))
+		end
+		light(box(at(0, y, 7.97), Vector3.new(22, 0.16, 0.08), c))
+		light(box(at(0, 4.4 - i * 0.16, 7.97), Vector3.new(22, 0.16, 0.08), c))
+	end
+end
+
+-- A couch in a ring, open towards the scores and towards where players arrive.
+local function pit()
+	light(cylinder(0, 0, PIT, 9.6, 0.03, TEAL, M.Carpet))
+	light(cylinder(0, 0.012, PIT, 8.2, 0.03, RED, M.Carpet))
+	light(cylinder(0, 0.024, PIT, 4.2, 0.03, YELLOW, M.Carpet))
+	for i = 0, 15 do
+		if i % 8 == 0 or i % 8 == 7 then
+			continue
+		end
+		-- one cushion each, facing the middle
+		local where = CFrame.new(0, 0, PIT) * CFrame.Angles(0, math.rad(i * 22.5 + 11.25), 0) * CFrame.new(0, 0, 3.4) * CFrame.Angles(0, math.pi, 0)
+		couch(where, 1.3, if i % 2 == 0 then RED else hex("f2722e"), ORANGE, true)
+	end
+	cylinder(0, 0, PIT, 1.1, 0.12, WHITE)
+	cylinder(0, 0.12, PIT, 0.45, 0.45, WHITE)
+	solid(cylinder(0, 0.57, PIT, 1.7, 0.1, WHITE))
+	light(cylinder(0, 0.67, PIT, 1.45, 0.02, hex("6fe3ff"), M.Neon))
+	for _, b in { { -0.3, -0.1, 0.35, 0.18 }, { 0.32, 0.15, 0.3, 0.28 }, { 0, -0.3, 0.16, 0.4 } } do
+		light(box(at(b[1], 0.69, PIT + b[2]), Vector3.new(b[3], b[4], 0.25), HOLOGRAM)).Transparency = 0.45
+	end
+	move(light(ball(0, 1.22, PIT, 0.18, ORANGE, M.Neon)), "Lava")
+end
+
+local function eggChair(x: number, z: number, turn: number, color: Color3)
+	light(cylinder(x, 0, z, 0.8, 0.06, WHITE))
+	light(cylinder(x, 0.06, z, 0.12, 0.35, STEEL, M.Metal))
+	solid(ball(x, 1, z, 1.35, WHITE))
+	local front = at(x, 1, z, turn) * CFrame.new(0, 0, 0.2)
+	light(ball(front.X, 1, front.Z, 1.12, color, M.Fabric))
+end
+
+local function furniture()
+	eggChair(-8.6, -5.8, 35, RED)
+	eggChair(-6.8, -6.4, 10, YELLOW)
+	eggChair(8.6, -5.8, -35, TEAL)
+	eggChair(6.8, -6.4, -10, RED)
+	for _, spot in { { -7.4, -4.4 }, { 7.4, -4.4 }, { -8, 3.8 } } do
+		light(cylinder(spot[1], 0, spot[2], 0.6, 0.05, WHITE))
+		cylinder(spot[1], 0.05, spot[2], 0.12, 0.55, WHITE)
+		solid(cylinder(spot[1], 0.6, spot[2], 0.8, 0.07, YELLOW))
+	end
+	-- soda bar
+	solid(box(at(7, 0, 6.6), Vector3.new(5, 1.05, 0.7), WHITE))
+	box(at(7, 1.05, 6.55), Vector3.new(5.3, 0.1, 0.95), RED)
+	for i, c in STRIPES do
+		light(box(at(7, 0.12 + i * 0.13, 6.23), Vector3.new(5, 0.13, 0.04), c))
+	end
+	for i = 0, 3 do
+		local x = 5.2 + i * 1.2
+		light(cylinder(x, 0, 5.5, 0.5, 0.05, STEEL, M.Metal))
+		light(cylinder(x, 0.05, 5.5, 0.08, 0.65, STEEL, M.Metal))
+		cylinder(x, 0.7, 5.5, 0.5, 0.14, if i % 2 == 0 then TEAL else YELLOW, M.Fabric)
+	end
+	light(box(at(7, 1.66, 7.75), Vector3.new(5, 0.08, 0.4), ORANGE))
+	for i = 0, 6 do
+		light(cylinder(5 + i * 0.65, 1.74, 7.75, 0.16, 0.4, STRIPES[i % 4 + 1]))
+	end
+	couch(at(-6.6, 0, 7, 180), 4, TEAL, hex("47b3ab"))
+	for _, spot in { { -10.2, 6.8 }, { -10.2, -7.1 }, { 10.2, -7.1 }, { 4, 7.2 } } do
+		plant(spot[1], spot[2], WHITE)
+	end
+	for _, side in { -1, 1 } do
+		for _, globe in { { 7.6, 3.9, -2.8 }, { 7.6, 3.7, 3 }, { 5.4, 4.1, 0.4 } } do
+			light(cylinder(side * globe[1], globe[2], globe[3], 0.03, 5 - globe[2], BRASS, M.Metal))
+			light(ball(side * globe[1], globe[2], globe[3], 0.7, hex("fff0c8"), M.Neon))
+		end
+		glow(side * 7, 3, 3, hex("ffe6c0"), 0.8, 12)
+	end
+	glow(0, 3.7, -1, hex("fff4e2"), 1.2, 16.8)
+end
+
+return function(): Part
+	walls()
+	pit()
+	furniture()
+	return Kit.boards(ORANGE)
+end
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="64">
+          <Properties>
+            <string name="Name">RecRoom</string>
+            <string name="Source"><![CDATA[-- Rec Room: a wood-panelled basement on a space station, set up for a LAN party.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
+local Kit = require(script.Parent.Kit)
+local at, box, cylinder, ball = Kit.at, Kit.box, Kit.cylinder, Kit.ball
+local light, solid, move, lamp, glow = Kit.light, Kit.solid, Kit.move, Kit.lamp, Kit.glow
+local couch, television, cabinet, plant, airHockey = Kit.couch, Kit.television, Kit.cabinet, Kit.plant, Kit.airHockey
+
+local hex = Color3.fromHex
+local M = Enum.Material
+local WOOD, DARK_WOOD, BEAM = hex("8a5a34"), hex("4a3324"), hex("6b4327")
+local CREAM, MUSTARD, ORANGE, TEAL = hex("f0dcb4"), hex("e0a23c"), hex("e8622c"), hex("2f8f8a")
+local BRASS, NAVY = hex("c9a04a"), hex("1f3d7a")
+local GLOWS = { hex("6fe3ff"), hex("ffb04a"), hex("a6ff7a"), hex("ff7ab0") }
+
+local function lavaLamp(x: number, z: number, color: Color3)
+	solid(box(at(x, 0, z), Vector3.new(0.6, 0.55, 0.6), BEAM, M.WoodPlanks))
+	light(cylinder(x, 0.55, z, 0.2, 0.12, BRASS, M.Metal))
+	light(cylinder(x, 0.67, z, 0.17, 0.36, color)).Transparency = 0.6
+	light(cylinder(x, 1.03, z, 0.12, 0.07, BRASS, M.Metal))
+	for i, width in { 0.11, 0.07 } do
+		local blob = light(ball(x, 0.62 + i * 0.13, z, width, color, M.Neon))
+		move(blob, "Lava")
+	end
+end
+
+local function walls()
+	Kit.shell({ hex("9a4a2a"), M.Carpet }, { WOOD, M.WoodPlanks }, { DARK_WOOD, M.WoodPlanks })
+	Kit.windows(WOOD, M.WoodPlanks)
+	-- wallpaper, a rail under it, and beams
+	for _, side in { -1, 1 } do
+		light(box(at(side * 10.96, 3.95, 0), Vector3.new(0.1, 1.05, 16), MUSTARD, M.Fabric))
+		light(box(at(side * 10.93, 3.85, 0), Vector3.new(0.16, 0.1, 16), CREAM))
+	end
+	light(box(at(0, 3.95, 7.96), Vector3.new(22, 1.05, 0.1), MUSTARD, M.Fabric))
+	light(box(at(0, 3.85, 7.93), Vector3.new(22, 0.1, 0.16), CREAM))
+	for i = -2, 2 do
+		light(box(at(0, 4.8, i * 3.4), Vector3.new(22, 0.2, 0.3), BEAM, M.WoodPlanks))
+	end
+end
+
+local function lanParty()
+	local z = -0.8
+	for i, c in { CREAM, MUSTARD, ORANGE, TEAL } do
+		light(cylinder(0, (i - 1) * 0.012, z + 0.2, 11.3 - i * 1.9, 0.03, c, M.Carpet))
+	end
+	solid(box(at(0, 0.42, z), Vector3.new(3, 0.1, 1.7), BEAM, M.WoodPlanks))
+	for _, x in { -1.3, 1.3 } do
+		for _, dz in { -0.65, 0.65 } do
+			box(at(x, 0, z + dz), Vector3.new(0.12, 0.42, 0.12), DARK_WOOD)
+		end
+		light(cylinder(x + 0.1, 0.52, z, 0.09, 0.16, T.Teams[if x < 0 then 1 else 2].color, M.Metal))
+	end
+	television(at(-0.75, 0.52, z + 0.52), hex("3a3530"), GLOWS[1])
+	television(at(0.75, 0.52, z + 0.52), hex("c9bfa8"), GLOWS[2])
+	television(at(-0.75, 0.52, z - 0.52, 180), hex("c9bfa8"), GLOWS[3])
+	television(at(0.75, 0.52, z - 0.52, 180), hex("3a3530"), GLOWS[4])
+	couch(at(0, 0, z + 3.1, 180), 3.8, hex("c8862a"), hex("dc9c3c"))
+	couch(at(-4.1, 0, z, 90), 3, hex("2b7a76"), hex("3a918c"))
+	couch(at(4.1, 0, z, -90), 3, hex("c4512a"), hex("d9683c"))
+	for i, c in { ORANGE, MUSTARD, TEAL } do
+		ball((i - 2) * 1.5, 0.28, z - 2.9, 1, c, M.Fabric)
+	end
+	for i, x in { -4.1, 4.1 } do
+		lavaLamp(x, z + 2.2, hex(if i == 1 then "ff5a3c" else "5affc8"))
+		lavaLamp(x, z - 2.2, hex(if i == 1 then "c86aff" else "ffb03c"))
+	end
+	light(box(at(2.7, 0.03, z + 2.6), Vector3.new(0.65, 0.05, 0.65), CREAM)) -- pizza
+	light(cylinder(2.7, 0.08, z + 2.6, 0.55, 0.03, hex("ffcf7a")))
+	light(cylinder(2.7, 0.09, z + 2.6, 0.45, 0.03, ORANGE))
+end
+
+local function corners()
+	cabinet(at(-9.6, 0, -6.9, 20), NAVY, hex("ffcf4a"))
+	cabinet(at(-8.5, 0, -7.25, 10), hex("7a1f3d"), GLOWS[1])
+	cabinet(at(-7.4, 0, -7.4), hex("2a5c3a"), GLOWS[4])
+	-- soda machine and fridge
+	solid(box(at(9.8, 0, -7.1), Vector3.new(1.15, 2.1, 0.9), hex("d8402c")))
+	light(box(at(9.65, 0.75, -6.64), Vector3.new(0.7, 1.15, 0.04), hex("fff0d0"), M.Neon))
+	solid(box(at(8.5, 0, -7.2), Vector3.new(0.95, 1.7, 0.75), hex("6fb7a8")))
+	light(box(at(8.17, 0.9, -6.8), Vector3.new(0.05, 0.5, 0.05), CREAM, M.Metal))
+	airHockey(at(7.6, 0, 5.4), NAVY, MUSTARD)
+	couch(at(-7.4, 0, 7, 180), 3, hex("7a4a8a"), hex("9360a4"))
+	plant(-4.6, 7.2, ORANGE)
+	plant(4.6, 7.2, TEAL)
+	plant(-10.1, 5, MUSTARD)
+	plant(10.2, -5, MUSTARD)
+	for _, side in { -1, 1 } do
+		local x = side * 10
+		light(cylinder(x, 0, 7, 0.45, 0.06, DARK_WOOD))
+		cylinder(x, 0.06, 7, 0.06, 1.6, BRASS, M.Metal)
+		local shade = light(cylinder(x, 1.6, 7, 0.7, 0.5, hex("ffe0a0"), M.Neon))
+		lamp(shade, hex("ffb060"), 1.2, 10)
+	end
+	-- string lights, and the room's main light over the table
+	local colors = { hex("ff6a4a"), hex("ffd24a"), hex("6affb0"), hex("5ac8ff"), hex("ff7ac8") }
+	for i = 0, 15 do
+		local t = i / 15
+		local sag = 0.35 * math.sin((t * 3 % 1) * math.pi)
+		for j, z in { -5.1, 3.4 } do
+			light(ball(-10.6 + 21.2 * t, 4.68 - sag, z, 0.13, colors[(i + j) % 5 + 1], M.Neon))
+		end
+	end
+	glow(0, 3.7, 0, hex("ffd2a0"), 1.6, 16.8)
+end
+
+return function(): Part
+	walls()
+	lanParty()
+	corners()
+	return Kit.boards(DARK_WOOD, M.WoodPlanks)
+end
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Script" referent="65">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -9396,7 +10019,7 @@ task.spawn(Combat.watchFalls)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">Match</string>
           <string name="Source"><![CDATA[-- Match flow. A server goes round these phases forever, and nobody has to rejoin:
@@ -9581,7 +10204,7 @@ return Match
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">Modes</string>
           <string name="Source"><![CDATA[-- Which mode is being played (the rules themselves are in Tuning.Modes), and which party rules are on top of it
@@ -9671,7 +10294,7 @@ return Modes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">Newcomers</string>
           <string name="Source"><![CDATA[-- Players in their first minutes. They land near a fight and facing it, bots go easy on them for a while, and if they join
@@ -9727,7 +10350,7 @@ return Newcomers
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">Pickups</string>
           <string name="Source"><![CDATA[-- Things to pick up: health packs, grenades and power weapons on the map's pads, and guns that people drop.
@@ -10032,7 +10655,7 @@ return Pickups
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">Playlist</string>
           <string name="Source"><![CDATA[-- When party modes are in the vote, and which ones. Change it for the published game without a new build, on the
@@ -10121,7 +10744,7 @@ return Playlist
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">Profile</string>
           <string name="Source"><![CDATA[-- Each player's saved data, kept in a Roblox data store.
@@ -10488,7 +11111,7 @@ return Profile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">Progress</string>
           <string name="Source"><![CDATA[-- Levels and challenges on the server: XP and Bolts for playing, three challenges a day and three a week, and cosmetics at some levels.
@@ -10729,7 +11352,7 @@ return Progress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">Projectiles</string>
           <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades on the server: flying them, what they hit, and their blasts. shared/Projectiles.luau
@@ -10932,7 +11555,7 @@ return Projectiles
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">Recap</string>
           <string name="Source"><![CDATA[-- What a match was worth to each player, in one message at its end: the XP and Bolts it gave, whatever else happened (the crown,
@@ -11166,7 +11789,7 @@ return Recap
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[-- The remotes between the server and the clients. Requiring this creates them, in ReplicatedStorage.Shockline.Remotes.
@@ -11219,7 +11842,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">Rewards</string>
           <string name="Source"><![CDATA[-- Hands out the daily reward, Bolts for playtime, and the reward for joining the community. The numbers are in
@@ -11381,7 +12004,7 @@ return Rewards
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">Rewind</string>
           <string name="Source"><![CDATA[-- Where everyone was over the last second. A player shoots at what their own screen shows, which is a little in the past,
@@ -11513,7 +12136,7 @@ return Rewind
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">Rivals</string>
           <string name="Source"><![CDATA[-- Rivals: after a match, each player's rival is whoever has got the better of them. Kill them more often than they kill you in
@@ -11683,7 +12306,7 @@ return Rivals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">Roster</string>
           <string name="Source"><![CDATA[-- Who is in the match: players joining and leaving at any time, bots filling the empty slots, and fair teams.
@@ -11994,7 +12617,7 @@ return Roster
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">Seasons</string>
           <string name="Source"><![CDATA[-- Seasonal hats: says which season it is, counts the matches each player finishes in it, and hands out its hats. The seasons, the
@@ -12090,7 +12713,7 @@ return Seasons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[-- Keeps each player's settings with their saved data. The client gets them once, as JSON in the player attribute Settings,
@@ -12138,7 +12761,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[-- Selling: checks every request, takes Bolts or opens Roblox's own purchase prompt, and delivers. What is for sale is in
@@ -12381,7 +13004,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">Spawns</string>
           <string name="Source"><![CDATA[-- Spawning: where a unit comes in, and setting up its character.
@@ -12591,7 +13214,7 @@ return Spawns
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">Suspicion</string>
           <string name="Source"><![CDATA[-- Keeps count of what looks like cheating, and reports it. Guard (movement) and Weapons (shots) call Suspicion.strike when
@@ -12710,7 +13333,7 @@ return Suspicion
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">Units</string>
           <string name="Source"><![CDATA[-- Everyone who fights, and what the server knows about them.
@@ -13101,7 +13724,7 @@ return Units
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">Vote</string>
           <string name="Source"><![CDATA[-- Voting: in the lobby, players pick the next match from three choices of map and mode.
@@ -13271,7 +13894,7 @@ return Vote
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">Weapons</string>
           <string name="Source"><![CDATA[-- Weapons on the server: ammo, fire rate, reloads, swaps, melee, grenades, and checking the hits that clients report.
@@ -13762,7 +14385,7 @@ return Weapons
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">Wire</string>
           <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
@@ -13971,7 +14594,7 @@ return Wire
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[-- The arena: builds the map and sets how characters move and spawn. Requiring this builds the first map; the vote
@@ -14058,15 +14681,15 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="85">
+  <Item class="StarterPlayer" referent="90">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="86">
+    <Item class="StarterCharacterScripts" referent="91">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="87">
+      <Item class="Script" referent="92">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -14076,15 +14699,15 @@ return World
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="88">
+    <Item class="StarterPlayerScripts" referent="93">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="89">
+      <Item class="Folder" referent="94">
         <Properties>
           <string name="Name">Shockline</string>
         </Properties>
-        <Item class="ModuleScript" referent="90">
+        <Item class="ModuleScript" referent="95">
           <Properties>
             <string name="Name">Aim</string>
             <string name="Source"><![CDATA[-- Help for aiming with a stick or a thumb. Mouse players get none.
@@ -14232,7 +14855,7 @@ return Aim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="91">
+        <Item class="ModuleScript" referent="96">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
@@ -14777,7 +15400,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="97">
           <Properties>
             <string name="Name">Boards</string>
             <string name="Source"><![CDATA[-- The leaderboards on the lobby's side walls: this week on one, all time on the other, each with most wins and most kills, and
@@ -14796,7 +15419,8 @@ local Boards = {}
 local PLACES = 8 -- as many as the server sends
 local TOUCH_PLACES = 5 -- in the menu on a phone, so that the panel needn't shrink
 local MENU_WIDTH, MENU_ROW, MENU_GAP = 460, 22, 14
-local TITLE, HEAD, ROW, FOOT = 62, 38, 33, 40 -- heights in pixels, 25 to a stud; the wall is about 446 high
+local TITLE, HEAD, ROW, FOOT = 62, 38, 33, 40 -- heights in pixels
+local HIGH = 446 -- the whole board, whatever size its wall is
 local EDGE, MIDDLE = 40, 60 -- space at the sides, and between the two lists
 local GOLD = Color3.fromRGB(255, 210, 90)
 
@@ -14851,7 +15475,6 @@ local function build(spec): SurfaceGui
 	gui.ResetOnSpawn = false
 	gui.Face = spec.face
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 25
 	gui.LightInfluence = 0
 	gui.Active = false -- only to look at: clicks and taps go through
 	local back = Instance.new("Frame")
@@ -14972,6 +15595,7 @@ function Boards.start()
 		local room = workspace:WaitForChild("ShocklineLobby")
 		local function hang(part: Instance)
 			if guis[part.Name] then
+				guis[part.Name].PixelsPerStud = HIGH / (part :: BasePart).Size.Y
 				guis[part.Name].Adornee = part :: BasePart
 			end
 		end
@@ -14986,7 +15610,7 @@ return Boards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="93">
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">CoreLook</string>
             <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
@@ -15061,7 +15685,7 @@ return CoreLook
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="94">
+        <Item class="ModuleScript" referent="99">
           <Properties>
             <string name="Name">Crown</string>
             <string name="Source"><![CDATA[-- Draws the crown over whoever wears it (server Crown.luau): a small gold ring with points, floating over the head. Walls hide it
@@ -15136,7 +15760,7 @@ return Crown
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Device</string>
             <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
@@ -15173,7 +15797,7 @@ return Device
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="96">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -15270,7 +15894,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="97">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">EmoteWheel</string>
             <string name="Source"><![CDATA[-- The emote wheel: pick one of your emotes to play, in the lobby or after a match. T, Y on a controller, or the button at the
@@ -15477,7 +16101,7 @@ return EmoteWheel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">Emotes</string>
             <string name="Source"><![CDATA[-- Emotes: short moves to show off with in the lobby and after a win. Posed in code like the gun holds (GunPose.luau), so they
@@ -15696,7 +16320,7 @@ return Emotes
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="99">
+        <Item class="ModuleScript" referent="104">
           <Properties>
             <string name="Name">Frames</string>
             <string name="Source"><![CDATA[-- Measures how smoothly the game ran on this device, once a match, for the server's statistics (server Analytics.luau).
@@ -15746,7 +16370,7 @@ return Frames
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="105">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -15844,7 +16468,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="106">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -16211,7 +16835,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="107">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -16582,7 +17206,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="103">
+        <Item class="ModuleScript" referent="108">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -16819,7 +17443,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="109">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -16946,7 +17570,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
+        <Item class="ModuleScript" referent="110">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -17403,7 +18027,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="111">
           <Properties>
             <string name="Name">Icons</string>
             <string name="Source"><![CDATA[-- The little pictures beside messages, and the colour that goes with each. Recap.luau and Progress.luau draw them.
@@ -17432,7 +18056,7 @@ return Icons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -17689,7 +18313,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="113">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -17854,7 +18478,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">KillFx</string>
             <string name="Source"><![CDATA[-- Kill effects: what the killer has chosen to see where someone falls, on top of the usual death (Ragdolls.luau). Everyone
@@ -18050,7 +18674,54 @@ return KillFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="115">
+          <Properties>
+            <string name="Name">LobbyLife</string>
+            <string name="Source"><![CDATA[-- Small movement in the lobby (server LobbyRooms): the TVs and arcade cabinets change picture and lava lamps bubble.
+-- Only you see it, and it rests while you are in a match.
+local LobbyLife = {}
+
+local PICTURES = { Color3.fromHex("6fe3ff"), Color3.fromHex("ffb04a"), Color3.fromHex("a6ff7a"), Color3.fromHex("ff7ab0"), Color3.fromHex("8a7aff") }
+local PICTURE_TIME = 1.6 -- seconds each
+local RISE = 0.3 -- studs that the lava goes up and down
+
+local rest: { [BasePart]: CFrame } = {} -- where each blob of lava belongs
+local shown = -1
+
+-- Every frame. `on`: you are in the lobby.
+function LobbyLife.step(now: number, on: boolean)
+	local room = on and workspace:FindFirstChild("ShocklineLobby")
+	local alive = room and room:FindFirstChild("Alive")
+	if not alive then
+		if next(rest) then
+			table.clear(rest) -- with streaming on, the parts can be gone when you come back
+		end
+		return
+	end
+	local picture = math.floor(now / PICTURE_TIME)
+	for i, p in alive:GetChildren() do
+		if not p:IsA("BasePart") then
+			continue
+		end
+		if p.Name == "Lava" then
+			local home = rest[p] or p:GetAttribute("Home") or p.CFrame
+			if not rest[p] then
+				rest[p] = home
+				p:SetAttribute("Home", home) -- it may be caught mid-way next time
+			end
+			p.CFrame = home + Vector3.new(0, math.sin(now * 0.9 + i * 2.1) * RISE, 0)
+		elseif picture ~= shown then
+			p.Color = PICTURES[(picture + i * 3) % #PICTURES + 1]
+		end
+	end
+	shown = picture
+end
+
+return LobbyLife
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="116">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
@@ -18321,7 +18992,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="111">
+        <Item class="LocalScript" referent="117">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -18361,6 +19032,7 @@ return Locker
 --   KillFx     what your kills look like, if you have chosen an effect
 --   Shop       the shop menu
 --   Preview    the pictures of them, for it and the shop
+--   LobbyLife  the lobby's TVs and lava lamps
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
@@ -18396,6 +19068,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
 local KillFx = require(script.Parent.KillFx)
+local LobbyLife = require(script.Parent.LobbyLife)
 local Locker = require(script.Parent.Locker)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
@@ -18482,6 +19155,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Recap.step(dt, now)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
+	LobbyLife.step(now, Round.inLobby())
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
 	EmoteWheel.step()
 	Input.step(not Round.isArmed() or Menus.isOpen() or EmoteWheel.isOpen())
@@ -18617,7 +19291,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="118">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -19047,7 +19721,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="113">
+        <Item class="ModuleScript" referent="119">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -19192,7 +19866,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="114">
+        <Item class="ModuleScript" referent="120">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -19519,7 +20193,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="115">
+        <Item class="ModuleScript" referent="121">
           <Properties>
             <string name="Name">Patterns</string>
             <string name="Source"><![CDATA[-- Puts a skin on a gun: its colours, and the raised pattern from ReplicatedStorage.ShocklineSkins (shared/Weapons/Guns.luau).
@@ -19613,7 +20287,7 @@ return Patterns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="116">
+        <Item class="ModuleScript" referent="122">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -19945,7 +20619,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="117">
+        <Item class="ModuleScript" referent="123">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[-- Pictures of what a player can wear, for the locker and the shop: a gun in its skin, a helmet, or yourself in your armor.
@@ -20169,7 +20843,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="118">
+        <Item class="ModuleScript" referent="124">
           <Properties>
             <string name="Name">Progress</string>
             <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
@@ -20484,7 +21158,7 @@ return Progress
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="119">
+        <Item class="ModuleScript" referent="125">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -20678,7 +21352,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="120">
+        <Item class="ModuleScript" referent="126">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -20735,7 +21409,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="121">
+        <Item class="ModuleScript" referent="127">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -21143,7 +21817,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="122">
+        <Item class="ModuleScript" referent="128">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -21274,7 +21948,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="123">
+        <Item class="ModuleScript" referent="129">
           <Properties>
             <string name="Name">Recap</string>
             <string name="Source"><![CDATA[-- What the match was worth, on one small card (server Recap.luau): the XP bar fills, Bolts fly into your total, and under them
@@ -21607,7 +22281,7 @@ return Recap
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="124">
+        <Item class="ModuleScript" referent="130">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -21674,7 +22348,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="125">
+        <Item class="ModuleScript" referent="131">
           <Properties>
             <string name="Name">Rewards</string>
             <string name="Source"><![CDATA[-- The rewards page of the Level menu (J): the daily reward, Bolts for playtime, codes, and joining our community. The server
@@ -21911,7 +22585,7 @@ return Rewards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="126">
+        <Item class="ModuleScript" referent="132">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
@@ -22037,7 +22711,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="127">
+        <Item class="ModuleScript" referent="133">
           <Properties>
             <string name="Name">Rumble</string>
             <string name="Source"><![CDATA[-- Controller vibration: your shots, hits, what hits you, and blasts nearby. Only while you play with a controller, and as
@@ -22121,7 +22795,7 @@ return Rumble
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="128">
+        <Item class="ModuleScript" referent="134">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
@@ -22296,7 +22970,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="129">
+        <Item class="ModuleScript" referent="135">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -22401,7 +23075,7 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="130">
+        <Item class="ModuleScript" referent="136">
           <Properties>
             <string name="Name">SettingsMenu</string>
             <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
@@ -22579,7 +23253,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="131">
+        <Item class="ModuleScript" referent="137">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -22968,7 +23642,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="132">
+        <Item class="ModuleScript" referent="138">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -23149,7 +23823,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="133">
+        <Item class="ModuleScript" referent="139">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -23254,7 +23928,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="134">
+        <Item class="ModuleScript" referent="140">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -23280,7 +23954,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="135">
+        <Item class="ModuleScript" referent="141">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -23411,7 +24085,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="136">
+        <Item class="ModuleScript" referent="142">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -23775,7 +24449,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="137">
+        <Item class="ModuleScript" referent="143">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -23916,7 +24590,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="138">
+        <Item class="ModuleScript" referent="144">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -24022,7 +24696,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="139">
+        <Item class="ModuleScript" referent="145">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -24353,7 +25027,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="140">
+        <Item class="ModuleScript" referent="146">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -24591,7 +25265,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="141">
+        <Item class="ModuleScript" referent="147">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -25091,7 +25765,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="142">
+        <Item class="ModuleScript" referent="148">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -25218,7 +25892,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="143">
+        <Item class="ModuleScript" referent="149">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,
