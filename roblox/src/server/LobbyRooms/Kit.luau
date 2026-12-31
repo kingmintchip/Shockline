@@ -1,7 +1,8 @@
 -- What the lobby's rooms are built from: plain parts, so there is nothing to import, and the furniture they share.
 -- Sizes here and in the rooms are in metres. Every room is 22 by 16 and 5 high, with the scores at z = -8. Players arrive at
 -- z = 4 to 5 and |x| < 4 (server Lobby.luau), so keep that strip clear, and put nothing much taller than a couch between it and the
--- practice targets (client Range.luau).
+-- practice targets (client Range.luau). The camera stands behind them, so the back wall stays bare for |x| < 4.2.
+-- Roblox's Fabric turns bright colors nearly brown, so soft things are SmoothPlastic too.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
@@ -100,15 +101,15 @@ end
 
 -- A couch with its back to -z of `where`. `noArms`: for a row of them.
 local function couch(where: CFrame, length: number, color: Color3, cushion: Color3, noArms: boolean?)
-	solid(box(where * CFrame.new(0, 0.08, 0), Vector3.new(length, 0.34, 0.95), color, M.Fabric))
-	solid(box(where * CFrame.new(0, 0.42, -0.38), Vector3.new(length, 0.55, 0.28), color, M.Fabric))
+	solid(box(where * CFrame.new(0, 0.08, 0), Vector3.new(length, 0.34, 0.95), color))
+	solid(box(where * CFrame.new(0, 0.42, -0.38), Vector3.new(length, 0.55, 0.28), color))
 	for _, side in if noArms then {} else { -1, 1 } do
-		box(where * CFrame.new(side * (length / 2 + 0.12), 0.08, 0), Vector3.new(0.26, 0.62, 1), cushion, M.Fabric)
+		box(where * CFrame.new(side * (length / 2 + 0.12), 0.08, 0), Vector3.new(0.26, 0.62, 1), cushion)
 	end
 	local n = math.max(1, math.floor(length / 0.95))
 	for i = 1, n do
 		local x = length * ((i - 0.5) / n - 0.5)
-		box(where * CFrame.new(x, 0.42, 0.1), Vector3.new(length / n - 0.05, 0.14, 0.7), cushion, M.Fabric)
+		box(where * CFrame.new(x, 0.42, 0.1), Vector3.new(length / n - 0.05, 0.14, 0.7), cushion)
 		seat(where * CFrame.new(x, 0.56, 0.15), length / n)
 	end
 end

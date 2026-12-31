@@ -9297,23 +9297,23 @@ local function booth(x: number, z: number)
 end
 
 local function snackBar()
-	for i = 0, 13 do
+	for i = 0, 10 do
 		for j = 0, 1 do
-			box(at(-1.75 + i * 0.5, 0.05 + j * 0.5, 7), Vector3.new(0.5, 0.5, 0.5), if (i + j) % 2 == 0 then INK else hex("f4f4f4"))
+			box(at(5.1 + i * 0.5, 0.05 + j * 0.5, 7), Vector3.new(0.5, 0.5, 0.5), if (i + j) % 2 == 0 then INK else hex("f4f4f4"))
 		end
 	end
-	solid(box(at(1.5, 1.05, 6.95), Vector3.new(7.3, 0.1, 0.8), CYAN))
-	for i = 0, 4 do
-		local x = -0.5 + i
+	solid(box(at(7.6, 1.05, 6.95), Vector3.new(5.8, 0.1, 0.8), CYAN))
+	for i = 0, 3 do
+		local x = 6 + i * 1.05
 		light(cylinder(x, 0, 6.1, 0.08, 0.7, STEEL, M.Metal))
 		cylinder(x, 0.7, 6.1, 0.48, 0.13, PINK)
 	end
 	-- popcorn
-	box(at(-1, 1.15, 7), Vector3.new(0.7, 0.9, 0.6), RED)
-	light(box(at(-1, 1.35, 6.69), Vector3.new(0.55, 0.5, 0.03), hex("ffe9a0"), M.Neon))
-	local sign = light(box(at(1.5, 3.3, 7.85), Vector3.new(6.4, 0.9, 0.2), INK))
+	box(at(5.6, 1.15, 7), Vector3.new(0.7, 0.9, 0.6), RED)
+	light(box(at(5.6, 1.35, 6.69), Vector3.new(0.55, 0.5, 0.03), hex("ffe9a0"), M.Neon))
+	local sign = light(box(at(7.6, 3.3, 7.85), Vector3.new(5.8, 0.9, 0.2), INK))
 	for _, y in { 3.35, 4.08 } do
-		light(box(at(1.5, y, 7.73), Vector3.new(6.2, 0.06, 0.05), YELLOW, M.Neon))
+		light(box(at(7.6, y, 7.73), Vector3.new(5.6, 0.06, 0.05), YELLOW, M.Neon))
 	end
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
@@ -9339,7 +9339,7 @@ local function machines()
 	end
 	Kit.airHockey(at(0, 0, -1), hex("5a2ab0"), CYAN)
 	-- claw machine
-	local x, z = -5, 6.9
+	local x, z = -9.8, 6.9
 	solid(box(at(x, 0, z), Vector3.new(1.7, 0.9, 1.7), PINK))
 	box(at(x, 0.9, z), Vector3.new(1.6, 1.4, 1.6), hex("bfefff")).Transparency = 0.8
 	solid(box(at(x, 2.3, z), Vector3.new(1.7, 0.45, 1.7), PINK))
@@ -9347,7 +9347,7 @@ local function machines()
 	light(box(at(x, 1.95, z), Vector3.new(0.06, 0.35, 0.06), STEEL, M.Metal))
 	local random = Random.new(3)
 	for i = 1, 12 do
-		light(ball(x + random:NextNumber(-0.6, 0.6), random:NextNumber(1.07, 1.4), z + random:NextNumber(-0.6, 0.6), 0.34, BRIGHT[i % 5 + 1], M.Fabric))
+		light(ball(x + random:NextNumber(-0.6, 0.6), random:NextNumber(1.07, 1.4), z + random:NextNumber(-0.6, 0.6), 0.34, BRIGHT[i % 5 + 1]))
 	end
 end
 
@@ -9377,7 +9377,8 @@ end
             <string name="Source"><![CDATA[-- What the lobby's rooms are built from: plain parts, so there is nothing to import, and the furniture they share.
 -- Sizes here and in the rooms are in metres. Every room is 22 by 16 and 5 high, with the scores at z = -8. Players arrive at
 -- z = 4 to 5 and |x| < 4 (server Lobby.luau), so keep that strip clear, and put nothing much taller than a couch between it and the
--- practice targets (client Range.luau).
+-- practice targets (client Range.luau). The camera stands behind them, so the back wall stays bare for |x| < 4.2.
+-- Roblox's Fabric turns bright colors nearly brown, so soft things are SmoothPlastic too.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
@@ -9476,15 +9477,15 @@ end
 
 -- A couch with its back to -z of `where`. `noArms`: for a row of them.
 local function couch(where: CFrame, length: number, color: Color3, cushion: Color3, noArms: boolean?)
-	solid(box(where * CFrame.new(0, 0.08, 0), Vector3.new(length, 0.34, 0.95), color, M.Fabric))
-	solid(box(where * CFrame.new(0, 0.42, -0.38), Vector3.new(length, 0.55, 0.28), color, M.Fabric))
+	solid(box(where * CFrame.new(0, 0.08, 0), Vector3.new(length, 0.34, 0.95), color))
+	solid(box(where * CFrame.new(0, 0.42, -0.38), Vector3.new(length, 0.55, 0.28), color))
 	for _, side in if noArms then {} else { -1, 1 } do
-		box(where * CFrame.new(side * (length / 2 + 0.12), 0.08, 0), Vector3.new(0.26, 0.62, 1), cushion, M.Fabric)
+		box(where * CFrame.new(side * (length / 2 + 0.12), 0.08, 0), Vector3.new(0.26, 0.62, 1), cushion)
 	end
 	local n = math.max(1, math.floor(length / 0.95))
 	for i = 1, n do
 		local x = length * ((i - 0.5) / n - 0.5)
-		box(where * CFrame.new(x, 0.42, 0.1), Vector3.new(length / n - 0.05, 0.14, 0.7), cushion, M.Fabric)
+		box(where * CFrame.new(x, 0.42, 0.1), Vector3.new(length / n - 0.05, 0.14, 0.7), cushion)
 		seat(where * CFrame.new(x, 0.56, 0.15), length / n)
 	end
 end
@@ -9612,13 +9613,14 @@ local hex = Color3.fromHex
 local M = Enum.Material
 local WHITE, STEEL, BRASS = hex("f6efe2"), hex("dcdcdc"), hex("c9a04a")
 local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
+local WALL = hex("e6d3b3") -- not white, or the white text on screen is hard to read
 local STRIPES = { RED, ORANGE, YELLOW, TEAL }
 local HOLOGRAM = hex("8feaff")
 local PIT = -0.9 -- z of the middle of the round couch
 
 local function walls()
-	Kit.shell({ hex("e6dccb"), M.SmoothPlastic }, { WHITE, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
-	Kit.windows(WHITE)
+	Kit.shell({ hex("d6c6ac"), M.SmoothPlastic }, { WALL, M.SmoothPlastic }, { hex("fbf7ee"), M.SmoothPlastic })
+	Kit.windows(WALL)
 	for i, c in STRIPES do
 		local y = 0.05 + i * 0.16
 		for _, side in { -1, 1 } do
@@ -9657,7 +9659,7 @@ local function eggChair(x: number, z: number, turn: number, color: Color3)
 	light(cylinder(x, 0.06, z, 0.12, 0.35, STEEL, M.Metal))
 	solid(ball(x, 1, z, 1.35, WHITE))
 	local front = at(x, 1, z, turn) * CFrame.new(0, 0, 0.2)
-	light(ball(front.X, 1, front.Z, 1.12, color, M.Fabric))
+	light(ball(front.X, 1, front.Z, 1.12, color))
 end
 
 local function furniture()
@@ -9680,18 +9682,21 @@ local function furniture()
 		local x = 5.2 + i * 1.2
 		light(cylinder(x, 0, 5.5, 0.5, 0.05, STEEL, M.Metal))
 		light(cylinder(x, 0.05, 5.5, 0.08, 0.65, STEEL, M.Metal))
-		cylinder(x, 0.7, 5.5, 0.5, 0.14, if i % 2 == 0 then TEAL else YELLOW, M.Fabric)
+		cylinder(x, 0.7, 5.5, 0.5, 0.14, if i % 2 == 0 then TEAL else YELLOW)
 	end
 	light(box(at(7, 1.66, 7.75), Vector3.new(5, 0.08, 0.4), ORANGE))
 	for i = 0, 6 do
 		light(cylinder(5 + i * 0.65, 1.74, 7.75, 0.16, 0.4, STRIPES[i % 4 + 1]))
 	end
-	couch(at(-6.6, 0, 7, 180), 4, TEAL, hex("47b3ab"))
-	for _, spot in { { -10.2, 6.8 }, { -10.2, -7.1 }, { 10.2, -7.1 }, { 4, 7.2 } } do
+	couch(at(-7.8, 0, 7, 180), 4, TEAL, hex("47b3ab"))
+	for _, spot in { { -10.3, 5 }, { -10.2, -7.1 }, { 10.2, -7.1 } } do
 		plant(spot[1], spot[2], WHITE)
 	end
+	-- hanging globes: over the bar and the couch, and one high over the table, where they cover no board
+	light(cylinder(0, 4.5, PIT, 0.03, 0.5, BRASS, M.Metal))
+	light(ball(0, 4.45, PIT, 0.7, hex("fff0c8"), M.Neon))
 	for _, side in { -1, 1 } do
-		for _, globe in { { 7.6, 3.9, -2.8 }, { 7.6, 3.7, 3 }, { 5.4, 4.1, 0.4 } } do
+		for _, globe in { { 8.6, 3.6, 6.4 }, { 5.6, 3.8, 6.4 } } do
 			light(cylinder(side * globe[1], globe[2], globe[3], 0.03, 5 - globe[2], BRASS, M.Metal))
 			light(ball(side * globe[1], globe[2], globe[3], 0.7, hex("fff0c8"), M.Neon))
 		end
@@ -9740,14 +9745,14 @@ local function lavaLamp(x: number, z: number, color: Color3)
 end
 
 local function walls()
-	Kit.shell({ hex("9a4a2a"), M.Carpet }, { WOOD, M.WoodPlanks }, { DARK_WOOD, M.WoodPlanks })
+	Kit.shell({ hex("b8582f"), M.Carpet }, { WOOD, M.WoodPlanks }, { DARK_WOOD, M.WoodPlanks })
 	Kit.windows(WOOD, M.WoodPlanks)
 	-- wallpaper, a rail under it, and beams
 	for _, side in { -1, 1 } do
-		light(box(at(side * 10.96, 3.95, 0), Vector3.new(0.1, 1.05, 16), MUSTARD, M.Fabric))
+		light(box(at(side * 10.96, 3.95, 0), Vector3.new(0.1, 1.05, 16), MUSTARD))
 		light(box(at(side * 10.93, 3.85, 0), Vector3.new(0.16, 0.1, 16), CREAM))
 	end
-	light(box(at(0, 3.95, 7.96), Vector3.new(22, 1.05, 0.1), MUSTARD, M.Fabric))
+	light(box(at(0, 3.95, 7.96), Vector3.new(22, 1.05, 0.1), MUSTARD))
 	light(box(at(0, 3.85, 7.93), Vector3.new(22, 0.1, 0.16), CREAM))
 	for i = -2, 2 do
 		light(box(at(0, 4.8, i * 3.4), Vector3.new(22, 0.2, 0.3), BEAM, M.WoodPlanks))
@@ -9774,7 +9779,7 @@ local function lanParty()
 	couch(at(-4.1, 0, z, 90), 3, hex("2b7a76"), hex("3a918c"))
 	couch(at(4.1, 0, z, -90), 3, hex("c4512a"), hex("d9683c"))
 	for i, c in { ORANGE, MUSTARD, TEAL } do
-		ball((i - 2) * 1.5, 0.28, z - 2.9, 1, c, M.Fabric)
+		ball((i - 2) * 1.5, 0.28, z - 2.9, 1, c)
 	end
 	for i, x in { -4.1, 4.1 } do
 		lavaLamp(x, z + 2.2, hex(if i == 1 then "ff5a3c" else "5affc8"))
@@ -9796,8 +9801,7 @@ local function corners()
 	light(box(at(8.17, 0.9, -6.8), Vector3.new(0.05, 0.5, 0.05), CREAM, M.Metal))
 	airHockey(at(7.6, 0, 5.4), NAVY, MUSTARD)
 	couch(at(-7.4, 0, 7, 180), 3, hex("7a4a8a"), hex("9360a4"))
-	plant(-4.6, 7.2, ORANGE)
-	plant(4.6, 7.2, TEAL)
+	plant(10.2, 3.6, TEAL)
 	plant(-10.1, 5, MUSTARD)
 	plant(10.2, -5, MUSTARD)
 	for _, side in { -1, 1 } do
