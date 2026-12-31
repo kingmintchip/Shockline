@@ -195,7 +195,7 @@ local CODE_NOTES = {
 }
 
 -- `say` shows a short message during a match (Progress.say).
-function Rewards.start(say: (string) -> ())
+function Rewards.start(say: (string, string?, number?, boolean?) -> ())
 	local function onState()
 		local json = player:GetAttribute("Rewards")
 		if json then
@@ -210,14 +210,18 @@ function Rewards.start(say: (string) -> ())
 		if what == "code" then
 			if a == "ok" then
 				box.Text = ""
+				if type(b) == "number" then
+					say("Code", "bolts", b, true)
+				end
 				tell(if type(b) == "number" then `You got {b} Bolts!` else `In your locker: {itemName(b)}`)
 			else
 				tell(CODE_NOTES[a] or "Try again")
 			end
 		elseif what == "daily" then
 			tell(`Daily reward: +{a} Bolts`)
+			say("Daily reward", "bolts", a, true)
 		elseif what == "playtime" then
-			say(`{b} minutes played today: +{a} Bolts`)
+			say(`{b} minutes played today`, "bolts", a)
 		elseif what == "group" then
 			tell(if a then `In your locker: {itemName(R.GROUP_ITEM)}` else "Not a member yet. Try in a minute.")
 		end

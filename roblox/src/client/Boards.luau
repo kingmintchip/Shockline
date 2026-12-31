@@ -6,7 +6,6 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Menus = require(script.Parent.Menus)
-local Progress = require(script.Parent.Progress)
 
 local player = Players.LocalPlayer
 
@@ -186,14 +185,6 @@ function Boards.start()
 	workspace:GetAttributeChangedSignal("Leaderboards"):Connect(draw)
 	player:GetAttributeChangedSignal("Standing"):Connect(draw)
 	draw()
-	local streak = player:GetAttribute("WinStreak")
-	player:GetAttributeChangedSignal("WinStreak"):Connect(function()
-		local old, new = streak, player:GetAttribute("WinStreak")
-		streak = new
-		if old and new and new > old and new >= 2 then
-			Progress.say(`{new} wins in a row!`)
-		end
-	end)
 	-- The room is far from the map, so with streaming on its walls come and go.
 	task.spawn(function()
 		local room = workspace:WaitForChild("ShocklineLobby")

@@ -54,7 +54,7 @@ local function count(p: Player, other, side: string)
 	t[side] += 1
 	if other == r.rival then
 		(r.now :: any)[side] += 1
-		Units.hud(p, "say", `You {r.now.mine}, {other.DisplayName} {r.now.theirs}`)
+		Units.hud(p, "say", `You {r.now.mine}, {other.DisplayName} {r.now.theirs}`, "rival")
 	end
 end
 
@@ -74,7 +74,7 @@ local function onLanded(u)
 	local r = if Units.isPlayer(u) then recordOf(u) else nil
 	if r and r.rival and not r.told and Units.state[r.rival] and Units.isFoe(u, r.rival) then
 		r.told = true
-		Units.hud(u, "say", `Your rival: {r.rival.DisplayName}. Win the duel for +{boltsFor(r.rival)} Bolts`)
+		Units.hud(u, "say", `Your rival: {r.rival.DisplayName}. Win the duel for +{boltsFor(r.rival)} Bolts`, "rival")
 	end
 end
 
@@ -103,7 +103,7 @@ local function settle(p: Player, r: Record)
 	local bolts = boltsFor(u)
 	Profile.addStat(p, "rivals", 1)
 	Progress.earn(p, if Units.isPlayer(u) then T.Rivals.xp else T.Rivals.botXp, bolts)
-	Units.hud(p, "say", `Settled! You beat {u.DisplayName} {now.mine} to {now.theirs}. +{bolts} Bolts{Progress.towards(p, "rivals", T.Rivals)}`)
+	Events.tell("note", p, { icon = "rival", text = `Settled! You beat {u.DisplayName} {now.mine} to {now.theirs}`, bolts = bolts })
 	reward(p)
 	Events.tell("rival", p, Units.isPlayer(u))
 	r.all[u] = nil
@@ -124,15 +124,15 @@ local function finish(p: Player)
 	if u and now.mine > now.theirs then
 		settle(p, r)
 	elseif u and now.theirs > 0 then
-		Units.hud(p, "say", if now.theirs == now.mine then `You and {u.DisplayName} are level at {now.mine}. Next match decides it`
-			else `{u.DisplayName} beat you {now.theirs} to {now.mine}. Get them next match`)
+		Events.tell("note", p, { icon = "rival", text = if now.theirs == now.mine then `You and {u.DisplayName} are level at {now.mine}. Next match decides it`
+			else `{u.DisplayName} beat you {now.theirs} to {now.mine}. Get them next match` })
 	end
 	if not u then
 		local new = pick(r)
 		if new then
 			local t = r.all[new]
 			setRival(p, r, new)
-			Units.hud(p, "say", `{new.DisplayName} got you {t.theirs} times, you got them {t.mine}. Settle it next match!`)
+			Events.tell("note", p, { icon = "rival", text = `New rival: {new.DisplayName} got you {t.theirs} times, you got them {t.mine}` })
 		end
 	end
 	r.now, r.told = { mine = 0, theirs = 0 }, false

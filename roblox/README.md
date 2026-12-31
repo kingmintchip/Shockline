@@ -29,8 +29,8 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
   `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
-  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Seasons` (seasonal hats), `Analytics` (counts for the Creator Dashboard), `Events` (how
-  modules tell those five what happened), `Combat`
+  (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Seasons` (seasonal hats), `Recap` (what the card after a match says), `Analytics` (counts for the Creator Dashboard), `Events` (how
+  modules tell those what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
   blasts), `Guard`, `Rewind` and `Suspicion` (cheat checks), `Cleaver` (the Ion Cleaver), `Pickups` (guns, grenades and health on pads, dropped guns) and `Bots`.
 - `src/client` - the player's side. `Main.client.luau` starts it: `Input` (keys, mouse, controller), `Touch`
@@ -39,7 +39,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges, and messages), `Recap` (the card after a match), `Icons` (their little pictures), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -247,7 +247,7 @@ The second page of the Level menu (J). The menu's button says "Reward!" while th
 - **Community reward**: the Crew trim, for members of the Roblox community. Hidden until `Rewards.GROUP` has its id.
 - **Badges**: five, listed in `Rewards.BADGES`. Create each in the Creator Hub (five a day are free) with the name and text there,
   and put its id in the list. Players who have earned one already get it on their next visit.
-- Bolts from here are left out of the "this match" line after a match (`Bolts.gift`).
+- Bolts from here are left out of the card after a match (`Bolts.gift`).
 - `lune run tools/roblox/test_rewards.luau` tests all of it.
 
 In Studio, set `Codes` (text, as above) on `ServerScriptService.Shockline.Main`, and check:
@@ -300,6 +300,21 @@ In Studio, check (needs access to API services):
 - Both walls can be read from the middle of the lobby on a computer, the Leaders menu on a phone, and the names fit.
 - After a match your wins and kills are on the walls and the streak on the scoreboard, and they survive Stop and Play.
 
+## The card after a match
+One card shows what a match gave, in about ten seconds, and nothing has to be clicked away.
+- **XP and Bolts** at the top: the XP bar fills, with a level up if there was one, and Bolts fly into the count.
+- **One line below** slides through what happened: "So close!" for a match lost by three kills or fewer, a win streak, the crown,
+  rivals and challenges, then new items with their picture. Last comes the nearest reward and how far this match moved it, in gold.
+- `server/Recap.luau` gathers it: other modules say `Events.tell("note", player, icon, text, bolts)`. It is always the true
+  count: never round up how close someone was. `client/Recap.luau` draws it and has the timings.
+- On a computer it stands under the scores, then at the top of the lobby. On a phone it waits for the lobby, and steps aside for menus.
+- During a match a kill shows a small "+5 XP" by the crosshair, and messages have a picture and count their Bolts (`Progress.say`).
+- `lune run tools/roblox/test_recap.luau` tests the server's side.
+
+In Studio, check:
+- The card covers neither the scores nor the vote, on a phone too, and the next match closes it.
+- The pictures (emoji) and the item previews show, and the XP and Bolts end at what the menus say.
+
 ## The crown and rivals
 Reasons to play one more match. Both are only for show: they change nothing in a fight.
 - **The crown** (`server/Crown.luau`, drawn by `client/Crown.luau`): with nobody wearing it, the next kill takes it. Kill its
@@ -315,7 +330,6 @@ Reasons to play one more match. Both are only for show: they change nothing in a
 In Studio, check:
 - The crown sits clear of the tallest helmets (Mast, Hare) and teammates' names, moves with the head, and is gone from a body that falls.
 - You don't see your own in first person, and do in the lobby.
-- After a match the messages fit on a phone, and don't cover the vote.
 
 ## Seasonal hats
 Hats that come back every year on the same days. Only for show: a hat stands on any helmet and never changes the hitbox.

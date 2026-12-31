@@ -35,14 +35,18 @@ local function newServer(file: string)
 	local modules: any = {
 		Tuning = T, Units = s.Units,
 		Cosmetics = { grant = function(p, id) s.granted[p.DisplayName .. " " .. id] = true return true end, hat = function() end },
-		Events = { on = function(name, f) s.listeners[name] = f end, tell = function(...) table.insert(s.told, { ... }) end },
+		Events = { on = function(name, f) s.listeners[name] = f end, tell = function(name, p, note)
+			table.insert(s.told, { name, p, note })
+			if name == "note" and not p.IsBot then -- goes on their card (Recap.luau)
+				table.insert(s.said, p.DisplayName .. ": " .. note.text)
+			end
+		end },
 		Profile = {
 			get = function(p) return p.data end, onLoaded = function(f) loaded = f end,
 			addStat = function(p, stat, n) if p.data then p.data.stats[stat] += n end end,
 		},
 		Progress = {
 			earn = function(p, xp, bolts) s.earned[p] = (s.earned[p] or 0) + bolts; check(xp > 0, "xp") end,
-			towards = function() return "" end,
 		},
 	}
 	local env = {
@@ -166,7 +170,7 @@ test("rivals: chosen, level, lost, settled", function()
 	local a, b, bot = s.join("A"), s.join("BB"), s.join("Bot", true)
 	s.kill(b, a, 2); s.kill(bot, a, 5); s.kill(a, b, 1)
 	s.finish()
-	check(a.at.Rival == b.UserId and s.heard("A: BB got you 2 times, you got them 1"), "a player before a bot")
+	check(a.at.Rival == b.UserId and s.heard("A: New rival: BB got you 2 times, you got them 1"), "a player before a bot")
 	check(b.at.Rival == nil, "one-sided")
 	table.clear(s.said)
 	s.land(a); s.land(a)

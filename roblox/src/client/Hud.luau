@@ -217,6 +217,10 @@ hurt.BackgroundTransparency = 1
 hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
 hurt.Parent = full
+-- XP for a kill, small and beside the crosshair. Quick kills add up in one number.
+local gainText = label(full, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 40, 0.5, 26), Size = UDim2.fromOffset(100, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 240, 255), TextTransparency = 1, TextStrokeTransparency = 1 })
+local GAIN_LASTS = 1.3 -- seconds, the last third of it fading
+local gained, gainLeft = 0, 0
 local hitFade, hurtFade, centerUntil = 0, 0, 0
 -- The hit marker says what your shot did, and jumps out bigger the more it matters.
 local HIT = {
@@ -331,6 +335,12 @@ function Hud.hit(kind: string)
 	hitMark.TextColor3 = HIT[kind].color
 end
 
+function Hud.gain(xp: number)
+	gained = if gainLeft > 0 then gained + xp else xp
+	gainLeft = GAIN_LASTS
+	gainText.Text = `+{gained} XP`
+end
+
 -- You were hit: cyan while your shield takes it, red when it doesn't.
 function Hud.hurt(kind: string)
 	hurtFade = 1
@@ -372,6 +382,15 @@ function Hud.step(dt: number, now: number, char: Model?)
 	hitFade = math.max(0, hitFade - dt * 3.5)
 	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
 	hitMark.TextTransparency = 1 - hitFade
+	if gainLeft > 0 then
+		gainLeft = math.max(0, gainLeft - dt)
+		local age = GAIN_LASTS - gainLeft
+		local seen = math.min(1, gainLeft / (GAIN_LASTS / 3))
+		gainText.TextTransparency = 1 - seen
+		gainText.TextStrokeTransparency = 1 - seen * 0.5
+		gainText.TextSize = 16 + 6 * math.max(0, 1 - age / 0.15)
+		gainText.Position = UDim2.new(0.5, 40, 0.5, 26 - 8 * age / GAIN_LASTS)
+	end
 	hurtFade = math.max(0, hurtFade - dt * 2)
 	hurt.BackgroundTransparency = 1 - hurtFade * hurtMost
 	if now > centerUntil then

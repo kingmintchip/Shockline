@@ -138,13 +138,7 @@ function Shop.name(id: string): string
 	if offer and offer.name then
 		return offer.name
 	end
-	local item = Cosmetics.items[id]
-	for _, slot in Cosmetics.slots do
-		if item and slot.id == item.slot then
-			return `{item.name} {slot.name}`
-		end
-	end
-	return if item then item.name else id
+	return Cosmetics.title(id)
 end
 
 return Shop

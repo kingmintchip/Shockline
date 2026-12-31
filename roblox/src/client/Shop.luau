@@ -326,7 +326,7 @@ local function onAnswer(what: string, id: string, n: number?)
 		local name = Catalogue.name(id)
 		words = if what == "bought" then `{name} is yours.` else `You already had some of this, so here are {n} Bolts.`
 		if not Menus.isOpen("shop") then -- a purchase from last time, perhaps
-			Progress.say(if what == "bought" then `New in your locker: {name}` else `You already had {name}: +{n} Bolts`)
+			Progress.say(if what == "bought" then `New in your locker: {name}` else `You already had {name}: +{n} Bolts`, if what == "bought" then "new" else "bolts")
 		end
 	end
 	if words then

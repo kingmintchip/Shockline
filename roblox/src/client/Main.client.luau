@@ -23,6 +23,8 @@
 --   SettingsMenu  the menu to change them
 --   TouchEditor  moving and resizing the on-screen buttons
 --   Progress   your level and challenges: a menu, and messages when you complete one
+--   Recap      the card after a match: XP, Bolts, what you unlocked and what is next
+--   Icons      the little pictures on that card and on messages
 --   Rewards    the daily reward, playtime, codes and the community's reward, in that menu
 --   Boards     the leaderboards, on the lobby's walls and in a menu
 --   Social     the friends menu: inviting, joining, and a private server's settings
@@ -48,6 +50,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
+local Levels = require(Shared.Levels)
 local T = require(Shared.Tuning)
 local Remotes = Shared:WaitForChild("Remotes")
 local Aim = require(script.Parent.Aim)
@@ -78,6 +81,7 @@ local Progress = require(script.Parent.Progress)
 local Quality = require(script.Parent.Quality)
 local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
+local Recap = require(script.Parent.Recap)
 local Round = require(script.Parent.Round)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Settings = require(script.Parent.Settings)
@@ -148,6 +152,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Hill.step(now, char)
 	Wire.step(now)
 	Hud.step(dt, now, char)
+	Recap.step(dt, now)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
@@ -198,6 +203,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	elseif kind == "hit" then
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
+			Hud.gain(Levels.XP.kill)
 			Audio.own("kill")
 		end
 	elseif kind == "hurt" then
@@ -205,7 +211,9 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
 	elseif kind == "say" then
-		Progress.say(a)
+		Progress.say(a, b, c)
+	elseif kind == "recap" then
+		Recap.show(a)
 	elseif kind == "center" then
 		Hud.center(a, b)
 	end

@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
-local Catalogue = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
 local Bolts = require(script.Parent.Bolts)
 local Cosmetics = require(script.Parent.Cosmetics)
@@ -119,18 +118,6 @@ end
 -- For what else a match gives (Crown.luau, Rivals.luau).
 function Progress.earn(p: Player, xp: number, bolts: number)
 	add(p, xp, {}, bolts)
-end
-
--- ", 3 of 10 for the Regent helmet", or what they have just unlocked. Nothing once they have it, or while their data isn't in.
-function Progress.towards(p: Player, stat: string, prize: { goal: number, item: string }): string
-	local data = Profile.get(p)
-	local n = if data then data.stats[stat] else math.huge
-	if n > prize.goal then
-		return ""
-	end
-	local item = Catalogue.items[prize.item]
-	local name = `{item.name} {if item.slot == "pistol" then "Mag Pistol" else item.slot}`
-	return if n == prize.goal then `. Unlocked: {name}!` else `. {n} of {prize.goal} for the {name}`
 end
 
 local function onLoaded(p: Player)

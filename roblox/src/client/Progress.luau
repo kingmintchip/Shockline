@@ -9,7 +9,9 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
+local Icons = require(script.Parent.Icons)
 local Menus = require(script.Parent.Menus)
+local Recap = require(script.Parent.Recap)
 local Rewards = require(script.Parent.Rewards)
 
 local player = Players.LocalPlayer
@@ -20,13 +22,11 @@ local WIDTH = 540
 local COLUMN_GAP = 14 -- between today and the week, on top of the menu's own gap
 local GREEN = Color3.fromRGB(120, 255, 160)
 local MESSAGE_TIME = 3 -- seconds each message stays
-local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
 
 type State = { xp: number, bolts: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
 local state: State? = nil -- nil until your data has loaded
 local onRewards = false -- the page on screen
 local opening = true -- the next draw is the first since it was opened
-local start: State? = nil -- what you had as this match began
 
 -- ---------------------------------------------------------------- messages
 local gui = Instance.new("ScreenGui")
@@ -36,65 +36,101 @@ gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 gui.DisplayOrder = 7
 gui.Parent = player:WaitForChild("PlayerGui")
 
-local message = Instance.new("TextLabel")
-message.AutomaticSize = Enum.AutomaticSize.X
-message.BackgroundColor3 = Menus.NAVY
-message.BackgroundTransparency = 0.15
-message.Font = Enum.Font.GothamBold
-message.TextColor3 = Menus.WHITE
-message.Visible = false
-message.Parent = gui
-Menus.round(message)
+-- A pill: an icon, the words, and any Bolts it gave.
+local pill = Instance.new("Frame")
+pill.Name = "Message"
+pill.AutomaticSize = Enum.AutomaticSize.X
+pill.BackgroundColor3 = Menus.NAVY
+pill.BackgroundTransparency = 0.15
+pill.Visible = false
+pill.Parent = gui
+Menus.round(pill)
+local edge = Instance.new("UIStroke")
+edge.Thickness = 1.5
+edge.Transparency = 0.3
+edge.Parent = pill
+local bounce = Instance.new("UIScale")
+bounce.Parent = pill
 local pad = Instance.new("UIPadding")
-pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
-pad.Parent = message
--- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
--- With the final scores up on touch, at the bottom, in the room Scoreboard.luau leaves for it.
-local function place()
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local low = touch and workspace:GetAttribute("Phase") == "Results" and not player:GetAttribute("Practice")
-	message.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
-	message.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if touch then 104 else 72)
-	message.Size = UDim2.fromOffset(0, if touch then 26 else 32)
-	message.TextSize = if touch then 12 else 16
+pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 14)
+pad.Parent = pill
+local along = Instance.new("UIListLayout")
+along.FillDirection = Enum.FillDirection.Horizontal
+along.VerticalAlignment = Enum.VerticalAlignment.Center
+along.SortOrder = Enum.SortOrder.LayoutOrder
+along.Padding = UDim.new(0, 8)
+along.Parent = pill
+local function piece(order: number, color: Color3): TextLabel
+	local l = Instance.new("TextLabel")
+	l.AutomaticSize = Enum.AutomaticSize.X
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(0, 1)
+	l.Font = Enum.Font.GothamBold
+	l.TextColor3 = color
+	l.LayoutOrder = order
+	l.Parent = pill
+	return l
 end
-UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
-workspace:GetAttributeChangedSignal("Phase"):Connect(place)
-player:GetAttributeChangedSignal("Practice"):Connect(place)
+local iconText, message, boltsText = piece(1, Menus.WHITE), piece(2, Menus.WHITE), piece(3, Icons.GOLD)
+-- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
+-- With a menu open it is only there for Bolts you got from it: at the bottom, clear of the menu's rows.
+local function place(low: boolean?)
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	pill.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
+	pill.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if touch then 104 else 72)
+	pill.Size = UDim2.fromOffset(0, if touch then 28 else 36)
+	iconText.TextSize = if touch then 16 else 21
+	message.TextSize = if touch then 12 else 16
+	boltsText.TextSize = if touch then 13 else 17
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+	place()
+end)
 place()
 
-local queue: { string } = {}
+type Line = { text: string, icon: string?, bolts: number?, over: boolean? }
+local queue: { Line } = {}
 local talking = false
 
--- Shows a line for a few seconds, after those that are already waiting.
-function Progress.say(text: string)
-	table.insert(queue, text)
+local function show(line: Line)
+	local icon = Icons.get(line.icon)
+	iconText.Text, message.Text = icon.text, line.text
+	edge.Color = icon.color
+	boltsText.Visible = line.bolts ~= nil
+	place(line.over and Menus.isOpen())
+	-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
+	local on = 0
+	while on < MESSAGE_TIME do
+		pill.Visible = (line.over or not Menus.isOpen()) and not Recap.isBusy()
+		if pill.Visible then
+			bounce.Scale = if on < 0.12 then 0.7 + on * 3.5 elseif on < 0.24 then 1.12 - (on - 0.12) else 1
+			if line.bolts then -- counts up
+				boltsText.Text = `+{math.ceil(line.bolts * math.clamp((on - 0.2) / 0.5, 0, 1))} {Icons.get("bolts").text}`
+			end
+			local from = os.clock()
+			task.wait() -- a frame
+			on += os.clock() - from
+		else
+			task.wait(0.1)
+		end
+	end
+end
+
+-- Shows a line for a few seconds, after those that are already waiting. `icon` is one of Icons.luau's, `bolts` how many you
+-- just got, `over` shows it even with a menu open.
+function Progress.say(text: string, icon: string?, bolts: number?, over: boolean?)
+	table.insert(queue, { text = text, icon = icon, bolts = bolts, over = over })
 	if talking then
 		return
 	end
 	talking = true
 	task.spawn(function()
 		while #queue > 0 do
-			message.Text = table.remove(queue, 1) :: string
-			-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
-			local left = MESSAGE_TIME
-			while left > 0 do
-				message.Visible = not Menus.isOpen()
-				task.wait(0.1)
-				if message.Visible then
-					left -= 0.1
-				end
-			end
+			show(table.remove(queue, 1) :: Line)
 		end
-		message.Visible = false
+		pill.Visible = false
 		talking = false
 	end)
-end
-
--- "Dome helmet", "Gold trim"
-local function rewardName(id: string): string
-	local item = Cosmetics.items[id]
-	return if item then `{item.name} {item.slot}` else "a reward"
 end
 
 -- ---------------------------------------------------------------- the menu
@@ -183,7 +219,7 @@ local function draw(page: Menus.Page)
 		Rewards.draw(page)
 		return
 	end
-	Menus.heading(if at and item then `Level {at} unlocks: {rewardName(item)}` else "You have every level reward")
+	Menus.heading(if at and item then `Level {at} unlocks: {Cosmetics.title(item)}` else "You have every level reward")
 	-- today on the left, the week on the right
 	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
 	local from = page.y
@@ -200,14 +236,14 @@ local function announce(old: State, new: State)
 	} do
 		for _, c in term.list do
 			if (term.now[c.id] or 0) >= c.goal and (term.before[c.id] or 0) < c.goal then
-				Progress.say(`Challenge done: {c.text}   +{term.xp} XP, +{term.bolts} Bolts`)
+				Progress.say(`{c.text}: done!  +{term.xp} XP`, "challenge", term.bolts)
 			end
 		end
 	end
 	local was, is = Levels.of(old.xp), Levels.of(new.xp)
 	for level = was + 1, is do
 		local item = Levels.REWARDS[level]
-		Progress.say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
+		Progress.say(if item then `Level {level}!  New in your locker: {Cosmetics.title(item)}` else `Level {level}!`, "xp")
 	end
 end
 
@@ -218,27 +254,11 @@ local function onProgress()
 	end
 	local old, new = state, HttpService:JSONDecode(json :: string) :: State
 	state = new
-	if old and new.xp >= old.xp then
+	-- not when it has just loaded; and the end of a match has its own card (Recap.luau)
+	if old and new.xp >= old.xp and workspace:GetAttribute("Phase") ~= "Results" then
 		announce(old, new)
-	else -- just loaded, or loaded again from another server's copy
-		start = new
 	end
 	Menus.draw() -- the button shows your level too
-end
-
-local function onPhase()
-	local phase = workspace:GetAttribute("Phase")
-	if phase == "Playing" then
-		start = state
-	elseif phase == "Results" then
-		task.delay(RECAP_AFTER, function()
-			local xp = if state and start then state.xp - start.xp else 0
-			local bolts = if state and start then state.bolts - start.bolts else 0
-			if xp > 0 then
-				Progress.say(if bolts > 0 then `+{xp} XP and +{bolts} Bolts this match` else `+{xp} XP this match`)
-			end
-		end)
-	end
 end
 
 Menus.add("challenges", {
@@ -260,7 +280,6 @@ Menus.add("challenges", {
 
 function Progress.start()
 	player:GetAttributeChangedSignal("Progress"):Connect(onProgress)
-	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	onProgress()
 	Rewards.start(Progress.say)
 end
