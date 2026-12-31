@@ -14865,8 +14865,8 @@ return Aim
             <string name="Source"><![CDATA[-- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
 --   Audio.own    you did it, or it happened to you: no direction
 --   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
--- The files were recorded from the browser game's own mixer (src/audio.js) with its echo and compressor in them, so nothing
--- is added here: your own sounds, and what your camera hears, go through a limiter and
+-- Most sounds are stretches of one long file, the bank (Bank.luau, tools/audio/build_roblox_bank.py). The rest have a file each,
+-- recorded from the browser game's own mixer (src/audio.js). Both have their echo in them, so nothing is added here: your own sounds, and what your camera hears, go through a limiter and
 -- the volume setting to your speakers.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -14875,8 +14875,9 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Bank = require(script.Parent.Bank)
 local Quality = require(script.Parent.Quality)
-local Recordings = require(script.Parent.Recordings)
+local Recordings = table.clone(require(script.Parent.Recordings))
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
 local Settings = require(script.Parent.Settings)
 local Sounds = require(script.Parent.Sounds)
@@ -14888,11 +14889,22 @@ local Audio = {}
 
 local GROUP = "Shockline" -- keeps our microphone to our own sounds, so it never doubles voice chat
 local MOST = 3 -- of one recording at once, near and far each
+local BANK, BANK_MOST, BANK_READY = "bank", 20, 8 -- its players take any sound in it: at most this many each, and this many made at the start
 local RANGE = 12 -- metres to half as loud, as in the browser game
 local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
 local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
 local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
 local PATIENCE = 30 -- seconds after which a file that still hasn't come is reported
+
+-- Once the bank is uploaded, what is in it replaces the browser game's recordings.
+local banked: { [string]: { number } } = if SoundIds[BANK] then Bank.at else {}
+if SoundIds[BANK] then
+	for name, r in Bank.levels do
+		local old = Recordings[name]
+		r.own, r.carry = if old then old.own else 1, if old then old.carry else 1.25
+		Recordings[name] = r
+	end
+end
 
 -- ---------------------------------------------------------------- the mixer
 local folder = Instance.new("Folder")
@@ -14960,7 +14972,8 @@ local function newVoice(file: string, world: boolean): Voice
 end
 
 -- A free voice for this recording, or the one that has played the longest.
-local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
+local function voiceFor(pool: { [string]: { Voice } }, sound: string): Voice
+	local file = if banked[sound] then BANK else sound
 	local list = pool[file]
 	if not list then
 		list = {}
@@ -14975,7 +14988,7 @@ local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
 			oldest = v
 		end
 	end
-	if oldest and #list >= MOST then
+	if oldest and #list >= (if file == BANK then BANK_MOST else MOST) then
 		return oldest
 	end
 	local v = newVoice(file, pool == far)
@@ -14983,16 +14996,24 @@ local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
 	return v
 end
 
-local function play(v: Voice, volume: number, speed: number)
+local function play(v: Voice, file: string, volume: number, speed: number)
 	local p = v.player
+	local part = banked[file]
+	local from = if part then part[1] else 0
 	v.started = os.clock()
 	v.turn += 1
 	p.Volume = math.min(volume, 3)
 	p.PlaybackSpeed = speed
-	if p.IsReady then
+	local function begin()
 		p:Stop()
-		p.TimePosition = 0
+		if part then
+			p.PlaybackRegion = NumberRange.new(from, part[2])
+		end
+		p.TimePosition = from
 		p:Play()
+	end
+	if p.IsReady then
+		begin()
 		return
 	end
 	-- the file is still loading: play it if it comes in time, or it would be out of step with what you see
@@ -15005,7 +15026,7 @@ local function play(v: Voice, volume: number, speed: number)
 			task.wait()
 		end
 		if v.turn == turn then
-			p:Play()
+			begin()
 		end
 	end)
 end
@@ -15043,7 +15064,7 @@ local function pick(name: string, takes: number): string?
 	end
 	lastTake[name] = take
 	local file = `{name}_{take}`
-	return if SoundIds[file] then file else nil
+	return if banked[file] or SoundIds[file] then file else nil
 end
 
 local function speedOf(name: string, speed: number?): number
@@ -15061,15 +15082,19 @@ function Audio.own(name: string, volume: number?, speed: number?)
 	end
 	lastOwn[name] = now
 	local r = Recordings[name]
-	local file = pick(name, r.takes)
+	local file = r and pick(name, r.takes)
 	if file then
-		play(voiceFor(near, file), r.level * (Sounds.louder[name] or 1) * (volume or 1), speedOf(name, speed))
+		local louder = if banked[file] then 1 else Sounds.louder[name] or 1
+		play(voiceFor(near, file), file, r.level * louder * (volume or 1), speedOf(name, speed))
 	end
 end
 
 -- At a place in the world.
 function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
 	local r = Recordings[name]
+	if not r then
+		return
+	end
 	local loud = volume or 1
 	local now = left(name, (at - workspace.CurrentCamera.CFrame.Position).Magnitude) * loud
 	if now < FAINT / Quality.level() then
@@ -15086,7 +15111,7 @@ function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
 	local dull = r.sampled and (not distant or now < 0.2)
 	;(v.filter :: AudioFilter).Frequency = if dull then 1200 + 18800 * math.min(now, 1) ^ 1.6 else 20000
 	;(v.emitter :: AudioEmitter):SetDistanceAttenuation(curveFor(name))
-	play(v, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
+	play(v, file, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
 end
 
 -- From a character: your own if it is you.
@@ -15095,6 +15120,20 @@ function Audio.from(name: string, char: Model?)
 		Audio.own(name)
 	elseif char and char:IsDescendantOf(workspace) then
 		Audio.at(name, char:GetPivot().Position)
+	end
+end
+
+-- ---------------------------------------------------------------- your kills
+local spree, lastKill = 0, 0
+
+-- You killed someone. Another soon after plays higher, and so on up the scale.
+function Audio.kill()
+	local now = os.clock()
+	spree = if now - lastKill < Sounds.SPREE then spree + 1 else 0
+	lastKill = now
+	Audio.own("kill")
+	if spree > 0 then
+		Audio.own("spree", 1, 2 ^ (Sounds.climb[math.min(spree, #Sounds.climb)] / 12))
 	end
 end
 
@@ -15253,6 +15292,9 @@ local function enter(map: Instance)
 		ambience = nil
 	end
 	local loop = `amb_{name}`
+	if SoundIds[loop .. "2"] then
+		loop ..= "2" -- a newer one
+	end
 	local id = SoundIds[loop]
 	if id then
 		local a = Instance.new("AudioPlayer")
@@ -15321,7 +15363,15 @@ function Audio.start()
 				table.insert(list, newVoice(file, pool == far))
 			end
 		end
+		for _, pool in { near, far } do
+			if SoundIds[BANK] then
+				ready(pool, BANK, BANK_READY)
+			end
+		end
 		for name, r in Recordings do
+			if Bank.levels[name] and SoundIds[BANK] then
+				continue
+			end
 			local count = if r.sampled then 2 else 1 -- a gun comes round to the same recording while it still rings
 			for i = 1, r.takes do
 				local file = `{name}_{i}`
@@ -15362,7 +15412,7 @@ local charging, nextBeep = false, 0
 local fall = 0 -- how fast you were last falling
 
 function Audio.reset()
-	shield, charging, fall = T.maxShield, false, 0
+	shield, charging, fall, spree, lastKill = T.maxShield, false, 0, 0, 0
 end
 
 -- Every frame. `char` is your character while you are alive and fighting.
@@ -15405,6 +15455,211 @@ return Audio
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="97">
+          <Properties>
+            <string name="Name">Bank</string>
+            <string name="Source"><![CDATA[-- GENERATED by tools/audio/build_roblox_bank.py. Many sounds in one uploaded file, since Roblox allows few uploads.
+--   at      where each is in it, in seconds: from, to
+--   levels  how to play them, as in Recordings.luau, which these replace
+return {
+	at = {
+		pistol_1 = { 0.10, 1.083 },
+		pistol_2 = { 1.34, 2.354 },
+		pistol_3 = { 2.61, 3.559 },
+		pistol_far_1 = { 3.81, 5.672 },
+		pistol_far_2 = { 5.93, 7.942 },
+		scatter_1 = { 8.20, 9.072 },
+		scatter_2 = { 9.33, 10.216 },
+		scatter_3 = { 10.47, 11.355 },
+		scatter_far_1 = { 11.61, 13.653 },
+		scatter_far_2 = { 13.91, 15.989 },
+		rail_1 = { 16.24, 18.801 },
+		rail_2 = { 19.06, 21.685 },
+		rail_3 = { 21.94, 24.325 },
+		rail_far_1 = { 24.58, 27.399 },
+		rail_far_2 = { 27.65, 30.481 },
+		marksman_1 = { 30.74, 31.680 },
+		marksman_2 = { 31.94, 32.983 },
+		marksman_3 = { 33.24, 34.143 },
+		marksman_far_1 = { 34.40, 36.446 },
+		marksman_far_2 = { 36.70, 38.629 },
+		arc_1 = { 38.88, 39.245 },
+		arc_2 = { 39.50, 39.872 },
+		arc_3 = { 40.13, 40.495 },
+		arc_4 = { 40.75, 41.125 },
+		arc_far_1 = { 41.38, 41.852 },
+		arc_far_2 = { 42.11, 42.564 },
+		arcEnd_1 = { 42.82, 43.631 },
+		arcEnd_2 = { 43.89, 44.806 },
+		arcEnd_3 = { 45.06, 45.789 },
+		orb_1 = { 46.04, 47.154 },
+		orb_2 = { 47.41, 48.480 },
+		orb_3 = { 48.74, 49.739 },
+		orb_far_1 = { 49.99, 51.968 },
+		orb_far_2 = { 52.22, 54.202 },
+		rocket_1 = { 54.46, 56.166 },
+		rocket_2 = { 56.42, 58.260 },
+		rocket_3 = { 58.52, 60.168 },
+		rocket_far_1 = { 60.42, 63.004 },
+		rocket_far_2 = { 63.26, 65.939 },
+		saucer_1 = { 66.19, 66.608 },
+		saucer_2 = { 66.86, 67.278 },
+		saucer_3 = { 67.53, 67.946 },
+		chill_1 = { 68.20, 68.593 },
+		chill_2 = { 68.85, 69.226 },
+		chill_3 = { 69.48, 69.844 },
+		explosion_1 = { 70.10, 72.785 },
+		explosion_2 = { 73.04, 75.834 },
+		explosion_3 = { 76.09, 79.222 },
+		explosion_far_1 = { 79.48, 82.506 },
+		explosion_far_2 = { 82.76, 86.008 },
+		melee_1 = { 86.26, 86.893 },
+		melee_2 = { 87.15, 87.688 },
+		melee_3 = { 87.94, 88.709 },
+		meleeKill_1 = { 88.96, 90.211 },
+		meleeKill_2 = { 90.47, 91.810 },
+		meleeKill_3 = { 92.07, 93.226 },
+		bladeWind_1 = { 93.48, 94.009 },
+		bladeWind_2 = { 94.26, 94.755 },
+		bladeWind_3 = { 95.01, 95.526 },
+		bladeCharge_1 = { 95.78, 96.436 },
+		bladeCharge_2 = { 96.69, 97.355 },
+		bladeCharge_3 = { 97.61, 98.281 },
+		bladeStrike_1 = { 98.54, 99.260 },
+		bladeStrike_2 = { 99.51, 100.285 },
+		bladeStrike_3 = { 100.54, 101.219 },
+		bladeKill_1 = { 101.47, 102.735 },
+		bladeKill_2 = { 102.99, 104.296 },
+		bladeKill_3 = { 104.55, 105.729 },
+		land_1 = { 105.98, 106.158 },
+		land_2 = { 106.41, 106.593 },
+		land_3 = { 106.85, 107.031 },
+		whoosh_1 = { 107.29, 107.560 },
+		whoosh_2 = { 107.81, 108.123 },
+		whoosh_3 = { 108.38, 108.631 },
+		lunge_1 = { 108.89, 109.298 },
+		lunge_2 = { 109.55, 109.958 },
+		lunge_3 = { 110.21, 110.617 },
+		hit_1 = { 110.87, 110.954 },
+		hit_2 = { 111.21, 111.295 },
+		hit_3 = { 111.55, 111.632 },
+		head_1 = { 111.89, 112.045 },
+		head_2 = { 112.30, 112.435 },
+		head_3 = { 112.69, 112.843 },
+		kill_1 = { 113.10, 113.698 },
+		kill_2 = { 113.95, 114.519 },
+		kill_3 = { 114.77, 115.334 },
+		spree_1 = { 115.59, 116.731 },
+		shieldPop_1 = { 116.99, 117.988 },
+		shieldPop_2 = { 118.24, 119.313 },
+		shieldPop_3 = { 119.57, 120.595 },
+		shieldCharge_1 = { 120.85, 122.007 },
+		shieldCharge_2 = { 122.26, 123.434 },
+		shieldCharge_3 = { 123.69, 124.852 },
+		beep_1 = { 125.11, 125.290 },
+		death_1 = { 125.54, 126.727 },
+		death_2 = { 126.98, 128.304 },
+		death_3 = { 128.56, 129.681 },
+		gib_1 = { 129.94, 131.682 },
+		gib_2 = { 131.94, 133.969 },
+		gib_3 = { 134.22, 135.873 },
+		pickup_1 = { 136.13, 136.658 },
+		pickup_2 = { 136.91, 137.438 },
+		pickup_3 = { 137.69, 138.277 },
+		reload_1 = { 138.53, 139.001 },
+		reload_2 = { 139.26, 139.738 },
+		reload_3 = { 139.99, 140.459 },
+		swap_1 = { 140.71, 141.062 },
+		swap_2 = { 141.32, 141.666 },
+		swap_3 = { 141.92, 142.263 },
+		empty_1 = { 142.52, 142.584 },
+		empty_2 = { 142.84, 142.904 },
+		empty_3 = { 143.16, 143.223 },
+		throw_1 = { 143.48, 143.753 },
+		throw_2 = { 144.01, 144.321 },
+		throw_3 = { 144.58, 144.842 },
+		bounce_1 = { 145.10, 145.196 },
+		bounce_2 = { 145.45, 145.550 },
+		bounce_3 = { 145.81, 145.901 },
+		orbBounce_1 = { 146.16, 146.548 },
+		orbBounce_2 = { 146.80, 147.217 },
+		orbBounce_3 = { 147.47, 147.844 },
+		ricochet_1 = { 148.10, 148.433 },
+		ricochet_2 = { 148.69, 149.035 },
+		ricochet_3 = { 149.29, 149.622 },
+		discHit_1 = { 149.88, 150.664 },
+		discHit_2 = { 150.92, 151.771 },
+		discHit_3 = { 152.03, 152.748 },
+		cardIn_1 = { 153.00, 153.519 },
+		xpTick_1 = { 153.77, 153.981 },
+		xpFill_1 = { 154.24, 156.008 },
+		xpFull_1 = { 156.26, 157.304 },
+		coin_1 = { 157.56, 157.807 },
+		coin_2 = { 158.06, 158.306 },
+		coin_3 = { 158.56, 158.806 },
+		coin_4 = { 159.06, 159.309 },
+		coins_1 = { 159.56, 160.398 },
+		levelUp_1 = { 160.65, 162.382 },
+		unlock_1 = { 162.64, 164.070 },
+		win_1 = { 164.32, 166.507 },
+		lose_1 = { 166.76, 168.846 },
+		start_1 = { 169.10, 170.329 },
+	} :: { [string]: { number } },
+	levels = {
+		pistol = { takes = 3, level = 0.82, sampled = true, far = { takes = 2, level = 0.78 } },
+		scatter = { takes = 3, level = 0.96, sampled = true, far = { takes = 2, level = 0.91 } },
+		rail = { takes = 3, level = 0.9, sampled = true, far = { takes = 2, level = 0.85 } },
+		marksman = { takes = 3, level = 0.78, sampled = true, far = { takes = 2, level = 0.74 } },
+		arc = { takes = 4, level = 0.62, sampled = true, far = { takes = 2, level = 0.59 } },
+		arcEnd = { takes = 3, level = 0.34, sampled = true },
+		orb = { takes = 3, level = 0.76, sampled = true, far = { takes = 2, level = 0.72 } },
+		rocket = { takes = 3, level = 0.86, sampled = true, far = { takes = 2, level = 0.82 } },
+		saucer = { takes = 3, level = 0.72, sampled = true },
+		chill = { takes = 3, level = 0.3, sampled = true },
+		explosion = { takes = 3, level = 0.92, sampled = true, far = { takes = 2, level = 0.87 } },
+		melee = { takes = 3, level = 0.8, sampled = true },
+		meleeKill = { takes = 3, level = 0.86, sampled = true },
+		bladeWind = { takes = 3, level = 0.42, sampled = true },
+		bladeCharge = { takes = 3, level = 0.4, sampled = true },
+		bladeStrike = { takes = 3, level = 0.66, sampled = true },
+		bladeKill = { takes = 3, level = 0.74, sampled = true },
+		land = { takes = 3, level = 0.14, sampled = true },
+		whoosh = { takes = 3, level = 0.3, sampled = true },
+		lunge = { takes = 3, level = 0.36, sampled = true },
+		hit = { takes = 3, level = 0.34, sampled = true },
+		head = { takes = 3, level = 0.5, sampled = true },
+		kill = { takes = 3, level = 0.56 },
+		spree = { takes = 1, level = 0.42 },
+		shieldPop = { takes = 3, level = 0.74, sampled = true },
+		shieldCharge = { takes = 3, level = 0.24 },
+		beep = { takes = 1, level = 0.26 },
+		death = { takes = 3, level = 0.5, sampled = true },
+		gib = { takes = 3, level = 0.88, sampled = true },
+		pickup = { takes = 3, level = 0.4 },
+		reload = { takes = 3, level = 0.3, sampled = true },
+		swap = { takes = 3, level = 0.24, sampled = true },
+		empty = { takes = 3, level = 0.22, sampled = true },
+		throw = { takes = 3, level = 0.26, sampled = true },
+		bounce = { takes = 3, level = 0.26, sampled = true },
+		orbBounce = { takes = 3, level = 0.4, sampled = true },
+		ricochet = { takes = 3, level = 0.5, sampled = true },
+		discHit = { takes = 3, level = 0.7, sampled = true },
+		cardIn = { takes = 1, level = 0.45 },
+		xpTick = { takes = 1, level = 0.34 },
+		xpFill = { takes = 1, level = 0.26 },
+		xpFull = { takes = 1, level = 0.46 },
+		coin = { takes = 4, level = 0.4 },
+		coins = { takes = 1, level = 0.5 },
+		levelUp = { takes = 1, level = 0.6 },
+		unlock = { takes = 1, level = 0.5 },
+		win = { takes = 1, level = 0.6 },
+		lose = { takes = 1, level = 0.5 },
+		start = { takes = 1, level = 0.6 },
+	} :: { [string]: any },
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">Boards</string>
             <string name="Source"><![CDATA[-- The leaderboards on the lobby's side walls: this week on one, all time on the other, each with most wins and most kills, and
@@ -15614,7 +15869,7 @@ return Boards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
+        <Item class="ModuleScript" referent="99">
           <Properties>
             <string name="Name">CoreLook</string>
             <string name="Source"><![CDATA[-- What the core in Live Wire looks like: a glowing ball in a shimmering shell. Lying on the map (Wire.luau), in your hand
@@ -15689,7 +15944,7 @@ return CoreLook
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="99">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Crown</string>
             <string name="Source"><![CDATA[-- Draws the crown over whoever wears it (server Crown.luau): a small gold ring with points, floating over the head. Walls hide it
@@ -15764,7 +16019,7 @@ return Crown
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="100">
+        <Item class="ModuleScript" referent="101">
           <Properties>
             <string name="Name">Device</string>
             <string name="Source"><![CDATA[-- Tells the server what you play on, for its statistics (server Analytics.luau).
@@ -15801,7 +16056,7 @@ return Device
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="101">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[-- Blasts and cuts, drawn on this client: a ball of light that swells and fades, a flash, and a jolt to your gun if you
@@ -15898,7 +16153,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="102">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">EmoteWheel</string>
             <string name="Source"><![CDATA[-- The emote wheel: pick one of your emotes to play, in the lobby or after a match. T, Y on a controller, or the button at the
@@ -16105,7 +16360,7 @@ return EmoteWheel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="103">
+        <Item class="ModuleScript" referent="104">
           <Properties>
             <string name="Name">Emotes</string>
             <string name="Source"><![CDATA[-- Emotes: short moves to show off with in the lobby and after a win. Posed in code like the gun holds (GunPose.luau), so they
@@ -16324,7 +16579,7 @@ return Emotes
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="104">
+        <Item class="ModuleScript" referent="105">
           <Properties>
             <string name="Name">Frames</string>
             <string name="Source"><![CDATA[-- Measures how smoothly the game ran on this device, once a match, for the server's statistics (server Analytics.luau).
@@ -16374,7 +16629,7 @@ return Frames
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="105">
+        <Item class="ModuleScript" referent="106">
           <Properties>
             <string name="Name">Frost</string>
             <string name="Source"><![CDATA[-- The Chill Ray's frost: it creeps in from the edges of your own screen, and flakes fall off anyone else who is chilled.
@@ -16472,7 +16727,7 @@ return Frost
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="106">
+        <Item class="ModuleScript" referent="107">
           <Properties>
             <string name="Name">Funhouse</string>
             <string name="Source"><![CDATA[-- The fun part of Funhouse (rules in T.Party), drawn on this client only, from src/funhouse.js: heads that wobble on their
@@ -16839,7 +17094,7 @@ return Funhouse
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="107">
+        <Item class="ModuleScript" referent="108">
           <Properties>
             <string name="Name">GunAnim</string>
             <string name="Source"><![CDATA[-- How the gun in your hands moves when you reload, melee, slash, throw or pump. Only shapes and timing: ViewModel.luau
@@ -17210,7 +17465,7 @@ return GunAnim
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="108">
+        <Item class="ModuleScript" referent="109">
           <Properties>
             <string name="Name">HeldGuns</string>
             <string name="Source"><![CDATA[-- The guns in everyone else's hands: other players and bots hold, aim, reload and strike with the gun they really have,
@@ -17447,7 +17702,7 @@ return HeldGuns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="110">
           <Properties>
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
@@ -17574,7 +17829,7 @@ return Hill
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="110">
+        <Item class="ModuleScript" referent="111">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- The HUD: shield and health bars, ammo, score, crosshair, hit marker, kill feed and messages.
@@ -18031,7 +18286,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="111">
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Icons</string>
             <string name="Source"><![CDATA[-- The little pictures beside messages, and the colour that goes with each. Recap.luau and Progress.luau draw them.
@@ -18060,7 +18315,7 @@ return Icons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="113">
           <Properties>
             <string name="Name">Impacts</string>
             <string name="Source"><![CDATA[-- Hits you can see, on this client: sparks where a shot lands, a flash over the whole body it hit, and a flinch.
@@ -18317,7 +18572,7 @@ return Impacts
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="113">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- Input: turns keys, mouse, controller and on-screen buttons into actions. What the actions do lives in Weapons and
@@ -18482,7 +18737,7 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="114">
+        <Item class="ModuleScript" referent="115">
           <Properties>
             <string name="Name">KillFx</string>
             <string name="Source"><![CDATA[-- Kill effects: what the killer has chosen to see where someone falls, on top of the usual death (Ragdolls.luau). Everyone
@@ -18678,7 +18933,7 @@ return KillFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="115">
+        <Item class="ModuleScript" referent="116">
           <Properties>
             <string name="Name">LobbyLife</string>
             <string name="Source"><![CDATA[-- Small movement in the lobby (server LobbyRooms): the TVs and arcade cabinets change picture and lava lamps bubble.
@@ -18725,7 +18980,7 @@ return LobbyLife
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="116">
+        <Item class="ModuleScript" referent="117">
           <Properties>
             <string name="Name">Locker</string>
             <string name="Source"><![CDATA[-- The locker: choose your gun skins, helmet, trim, emote and kill effect, and see them on the gun or on yourself. In the lobby
@@ -18996,7 +19251,7 @@ return Locker
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="117">
+        <Item class="LocalScript" referent="118">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[-- Shockline Roblox test: starts the player's side. The work is in the modules beside this script:
@@ -19039,7 +19294,7 @@ return Locker
 --   LobbyLife  the lobby's TVs and lava lamps
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
---   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
+--   Audio      everything you hear; Sounds says what plays, Bank and Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Device     tells the server what you play on
 --   Quality    how many effects this device can take
@@ -19210,7 +19465,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 			Hud.hit("kill") -- lesser hits come with HitFx
 			Hud.gain(Levels.XP.kill)
 			Rumble.play("kill")
-			Audio.own("kill")
+			Audio.kill()
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
@@ -19295,7 +19550,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="118">
+        <Item class="ModuleScript" referent="119">
           <Properties>
             <string name="Name">Menus</string>
             <string name="Source"><![CDATA[-- The menus: a button for each at the left edge, and one panel that shows whichever is open. Each menu adds itself here
@@ -19725,7 +19980,7 @@ return Menus
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="119">
+        <Item class="ModuleScript" referent="120">
           <Properties>
             <string name="Name">Movement</string>
             <string name="Source"><![CDATA[-- Movement extras on top of Roblox's own walking and jumping: crouch, jump pads (shared/Pads), being thrown by blasts,
@@ -19870,7 +20125,7 @@ return Movement
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="120">
+        <Item class="ModuleScript" referent="121">
           <Properties>
             <string name="Name">Onboarding</string>
             <string name="Source"><![CDATA[-- The first minutes: short tips that teach by doing. Each waits until it is useful (melee when an enemy is close, health
@@ -20197,7 +20452,7 @@ return Onboarding
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="121">
+        <Item class="ModuleScript" referent="122">
           <Properties>
             <string name="Name">Patterns</string>
             <string name="Source"><![CDATA[-- Puts a skin on a gun: its colours, and the raised pattern from ReplicatedStorage.ShocklineSkins (shared/Weapons/Guns.luau).
@@ -20291,7 +20546,7 @@ return Patterns
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="122">
+        <Item class="ModuleScript" referent="123">
           <Properties>
             <string name="Name">Pickups</string>
             <string name="Source"><![CDATA[-- What lies on the map, drawn on this client from the attributes the server keeps on each pickup (server Pickups.luau):
@@ -20623,7 +20878,7 @@ return Pickups
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="123">
+        <Item class="ModuleScript" referent="124">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[-- Pictures of what a player can wear, for the locker and the shop: a gun in its skin, a helmet, or yourself in your armor.
@@ -20847,7 +21102,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="124">
+        <Item class="ModuleScript" referent="125">
           <Properties>
             <string name="Name">Progress</string>
             <string name="Source"><![CDATA[-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
@@ -21162,7 +21417,7 @@ return Progress
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="125">
+        <Item class="ModuleScript" referent="126">
           <Properties>
             <string name="Name">Projectiles</string>
             <string name="Source"><![CDATA[-- Comets, Bounce Orbs, Saucer discs and grenades as this client sees them. Each flies here on the same path as on the server
@@ -21356,7 +21611,7 @@ return Projectiles
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="126">
+        <Item class="ModuleScript" referent="127">
           <Properties>
             <string name="Name">Quality</string>
             <string name="Source"><![CDATA[-- How much this device can draw. Effects ask before they add extras, so weak phones keep their frame rate.
@@ -21413,7 +21668,7 @@ return Quality
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="127">
+        <Item class="ModuleScript" referent="128">
           <Properties>
             <string name="Name">Ragdolls</string>
             <string name="Source"><![CDATA[-- Deaths, drawn on this client. The body goes limp where it died, keeps its speed and is knocked away from the killer, as
@@ -21821,7 +22076,7 @@ return Ragdolls
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="128">
+        <Item class="ModuleScript" referent="129">
           <Properties>
             <string name="Name">Range</string>
             <string name="Source"><![CDATA[-- The practice range: someone who joins between two matches shoots targets in the lobby room instead of waiting. Only you
@@ -21952,7 +22207,7 @@ return Range
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="129">
+        <Item class="ModuleScript" referent="130">
           <Properties>
             <string name="Name">Recap</string>
             <string name="Source"><![CDATA[-- What the match was worth, on one small card (server Recap.luau): the XP bar fills, Bolts fly into your total, and under them
@@ -21985,6 +22240,8 @@ local FLY_AT, FLY_FOR, FLYERS = 0.9, 0.7, 6
 local SLIDES_AT = 1.1
 local LASTS = { note = 1.6, new = 2.3, goal = 4 }
 local LEAVE = 0.3
+local TICKS = 14 -- notes as the bar fills, up this scale, which the rest of the sounds are in
+local SCALE = { 0, 3, 5, 7, 10 }
 
 type Slide = { kind: string, icon: string, text: string, item: string?, bolts: number?, goal: any }
 type Card = { xp: { number }, bolts: { number }, slides: { Slide }, ends: number }
@@ -21995,6 +22252,7 @@ local t = 0 -- how long it has been on screen
 local slide = 0 -- the one on show
 local level = 0 -- the one on the badge
 local leveled = -10 -- when it last went up
+local ticks, rang, coins = 0, false, 0 -- the bar's ticks so far, whether it has landed, and the Bolts that have
 local landed = false
 
 -- ---------------------------------------------------------------- building it
@@ -22157,7 +22415,7 @@ local function showSlide(s: Slide)
 	extra.Text = if s.bolts then `+{s.bolts} {Icons.get("bolts").text}` elseif s.goal then `{math.floor(s.goal.now / s.goal.of * 100)}%` else ""
 	goalBack.Visible = s.goal ~= nil
 	if s.kind == "new" then
-		Audio.own("pickup", 0.7)
+		Audio.own("unlock")
 	end
 end
 
@@ -22184,6 +22442,27 @@ local function drawSlides()
 	end
 end
 
+-- The bar climbs a scale as it fills, over a tank filling up, and lands on a chord.
+local function ringXp(gained: number)
+	if gained <= 0 or rang then
+		return
+	end
+	local filled = ease(part(FILL_AT, FILL_FOR))
+	local count = math.floor(filled * TICKS)
+	if count > ticks then
+		if ticks == 0 then
+			Audio.own("xpFill")
+		end
+		ticks = count
+		local n = count - 1
+		Audio.own("xpTick", 0.6 + 0.4 * filled, 2 ^ ((SCALE[n % #SCALE + 1] + 12 * (n // #SCALE)) / 12 - 1))
+	end
+	if t >= FILL_AT + FILL_FOR then
+		rang = true
+		Audio.own("xpFull")
+	end
+end
+
 local function drawXp()
 	local from, to = (card :: Card).xp[1], (card :: Card).xp[2]
 	local shown = math.floor(from + (to - from) * ease(part(FILL_AT, FILL_FOR)) + 0.5)
@@ -22191,10 +22470,11 @@ local function drawXp()
 	if now > level then
 		if level > 0 then
 			leveled = t
-			Audio.own("pickup", 0.6, 1.15)
+			Audio.own("levelUp")
 		end
 		level = now
 	end
+	ringXp(to - from)
 	xpFill.Size = UDim2.fromScale(into / needed, 1)
 	xpText.Text = if to > from then `+{shown - from} XP` else ""
 	levelText.Text = tostring(level)
@@ -22215,13 +22495,17 @@ local function drawBolts()
 	for i, l in flyers do
 		local x = part(FLY_AT + (i - 1) * 0.07, 0.4)
 		l.Visible = gain > 0 and x > 0 and x < 1
+		if gain > 0 and x >= 1 and coins < i then -- each lands with a clink, a little higher than the last
+			coins = i
+			Audio.own("coin", 1, 2 ^ ((i - 1) / 12))
+		end
 		if l.Visible then -- up from the middle of the card, in an arc
 			l.Position = UDim2.fromOffset(150 + i * 14 + (WIDTH - 138 - 150 - i * 14) * x * x, 66 - 46 * x - 26 * math.sin(math.pi * x))
 		end
 	end
-	if gain > 0 and not landed and t > FLY_AT + 0.4 then
+	if gain > 0 and not landed and t > FLY_AT + 0.35 + FLY_FOR then
 		landed = true
-		Audio.own("pickup", 0.35, 1.3)
+		Audio.own("coins")
 	end
 	walletScale.Scale = if gain > 0 then pop(t - FLY_AT - 0.4, 0.15) else 1
 end
@@ -22253,6 +22537,7 @@ function Recap.show(what: any)
 	end
 	card = { xp = what.xp, bolts = what.bolts, slides = slides, ends = ends }
 	arrived, t, slide, level, leveled, landed = os.clock(), 0, 0, 0, -10, false
+	ticks, rang, coins = 0, false, 0
 	strip.Visible = #slides > 0
 end
 
@@ -22273,6 +22558,9 @@ function Recap.step(dt: number, now: number)
 	end
 	gui.Enabled = canShow(now)
 	if gui.Enabled then
+		if t == 0 then
+			Audio.own("cardIn")
+		end
 		t += dt
 		place()
 		drawXp()
@@ -22285,7 +22573,7 @@ return Recap
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="130">
+        <Item class="ModuleScript" referent="131">
           <Properties>
             <string name="Name">Recordings</string>
             <string name="Source"><![CDATA[-- GENERATED by tools/audio/record_roblox_sfx.mjs from the browser game's own mixer, so both games are as loud and sound the same.
@@ -22344,6 +22632,7 @@ return {
 	partyHorn = { takes = 1, level = 0.7068, own = 1, carry = 1.50 },
 	boing = { takes = 1, level = 0.3353, own = 1, carry = 1.26 },
 	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
+	amb_confetti2 = { takes = 0, level = 0.24, own = 1, carry = 1 }, -- tools/audio/build_roblox_bank.py
 	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
 	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
 	amb_halcyon = { takes = 0, level = 0.1874, own = 1, carry = 1 },
@@ -22352,7 +22641,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="131">
+        <Item class="ModuleScript" referent="132">
           <Properties>
             <string name="Name">Rewards</string>
             <string name="Source"><![CDATA[-- The rewards page of the Level menu (J): the daily reward, Bolts for playtime, codes, and joining our community. The server
@@ -22589,13 +22878,14 @@ return Rewards
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="132">
+        <Item class="ModuleScript" referent="133">
           <Properties>
             <string name="Name">Round</string>
             <string name="Source"><![CDATA[-- Follows the match (server Match.luau): fighting, final scores, or waiting in the lobby, and what changes on your side.
 local Players = game:GetService("Players")
 
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
+local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Menus = require(script.Parent.Menus)
 local Range = require(script.Parent.Range)
@@ -22673,14 +22963,33 @@ local function announce()
 		return
 	end
 	announced = true
+	Audio.own("start")
 	local team = T.Teams[char:GetAttribute("Team")]
 	local with = player:GetAttribute("With")
 	local side = if team then `You're {team.name}{if with then ` with {with}` else ""}\n` else ""
 	Hud.center(`{side}{workspace:GetAttribute("Mode") or ""}\n{workspace:GetAttribute("Goal") or ""}`, 5, if team then team.color else nil)
 end
 
+-- Did you, or your team, win the match that just ended? Neither, for a draw.
+local function won(): boolean?
+	local char = player.Character
+	local team = char and T.Teams[char:GetAttribute("Team")]
+	local result = workspace:GetAttribute("Result")
+	if result == "Draw" then
+		return nil
+	end
+	return workspace:GetAttribute("WinnerId") == player.UserId or (team ~= nil and result == team.name .. " wins")
+end
+
+local last = "" -- the phase before this one
 local function onPhase()
 	celebrating = false
+	local was = last
+	last = phase()
+	if was == "Playing" and last == "Results" and not inLobby() then
+		local mine = won()
+		Audio.own(if mine then "win" elseif mine == nil then "start" else "lose")
+	end
 	refresh()
 	if phase() == "Playing" then
 		announced = false
@@ -22715,7 +23024,7 @@ return Round
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="133">
+        <Item class="ModuleScript" referent="134">
           <Properties>
             <string name="Name">Rumble</string>
             <string name="Source"><![CDATA[-- Controller vibration: your shots, hits, what hits you, and blasts nearby. Only while you play with a controller, and as
@@ -22799,7 +23108,7 @@ return Rumble
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="134">
+        <Item class="ModuleScript" referent="135">
           <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
@@ -22974,7 +23283,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="135">
+        <Item class="ModuleScript" referent="136">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -23079,7 +23388,7 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="136">
+        <Item class="ModuleScript" referent="137">
           <Properties>
             <string name="Name">SettingsMenu</string>
             <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
@@ -23257,7 +23566,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="137">
+        <Item class="ModuleScript" referent="138">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -23646,7 +23955,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="138">
+        <Item class="ModuleScript" referent="139">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -23827,13 +24136,14 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="139">
+        <Item class="ModuleScript" referent="140">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
 -- stays silent.
 return {
 	amb_confetti = 116264264545546,
+	amb_confetti2 = 118723351580044, -- art/audio/roblox2
 	amb_gunmetal = 119745780602421,
 	amb_halcyon = 95659580342058,
 	amb_kosmograd = 107650287532128,
@@ -23845,6 +24155,7 @@ return {
 	arc_4 = 84908669392970,
 	arc_far_1 = 90356278751770,
 	arc_far_2 = 109453476589104,
+	bank = 111194892665073, -- art/audio/roblox2, goes with Bank.luau
 	beep_1 = 139135814394298,
 	bladeCharge_1 = 97349687103575,
 	bladeKill_1 = 71020199729653,
@@ -23932,17 +24243,18 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="140">
+        <Item class="ModuleScript" referent="141">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
--- the uploaded files. The sounds, and when and how loud they play, are the browser game's (src/audio.js, src/game.js).
+-- the uploaded files. When they play is the browser game's (src/audio.js, src/game.js). The sounds themselves are Bank.luau's own once its
+-- file is uploaded; until then, and for anything not in it, they are the browser game's recordings.
 local Sounds = {}
 
 -- How loud everyone else's are right beside you, where that isn't 1.
 Sounds.others = { explosion = 1.2, carbineTail = 0.6, shieldPop = 0.8, death = 0.6, bounce = 0.7 } :: { [string]: number }
 
--- Your own that play louder than the browser game's, by how many times. There, a swing is far under the guns and hard to hear.
+-- Your own that play louder than the browser game's (its recordings only, not Bank.luau's), by how many times. There, a swing is far under the guns and hard to hear.
 Sounds.louder = { whoosh = 6, lunge = 4 } :: { [string]: number }
 
 -- What a burst sounds like, by kind (T.Projectiles, or "cut" for the Ion Cleaver), and how loud.
@@ -23954,11 +24266,15 @@ Sounds.boom = {
 
 Sounds.bounce = { frag = "bounce", pulse = "bounce", orb = "orbBounce", disc = "ricochet" } :: { [string]: string }
 
+-- Kills in a row, each within this many seconds of the last, climb a scale: how many semitones up the second, third and so on play.
+Sounds.SPREE = 8
+Sounds.climb = { 0, 3, 5, 7, 10, 12 }
+
 return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="141">
+        <Item class="ModuleScript" referent="142">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -24089,7 +24405,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="142">
+        <Item class="ModuleScript" referent="143">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -24453,7 +24769,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="143">
+        <Item class="ModuleScript" referent="144">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -24594,7 +24910,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="144">
+        <Item class="ModuleScript" referent="145">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -24700,7 +25016,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="145">
+        <Item class="ModuleScript" referent="146">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -25031,7 +25347,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="146">
+        <Item class="ModuleScript" referent="147">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -25269,7 +25585,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="147">
+        <Item class="ModuleScript" referent="148">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -25769,7 +26085,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="148">
+        <Item class="ModuleScript" referent="149">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -25896,7 +26212,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="149">
+        <Item class="ModuleScript" referent="150">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,
