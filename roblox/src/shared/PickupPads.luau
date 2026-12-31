@@ -55,6 +55,15 @@ local LAYOUT = {
 		{ -24, -13, "health" }, { 24, 13, "health" }, -- beside each court
 		{ -25, 0, "grenade" }, { 25, 0, "grenade" }, -- base decks
 	},
+	whirligig = {
+		{ 0, 0, { "scatter", "blade" } }, -- vat floor: low, exposed, and flooded with goo every 50 s
+		{ 4, -6.75, { "rail", "swarm" } }, -- north rim, over the vat
+		{ -4, 6.75, { "orb", "rocket" } }, -- south rim
+		{ -12, -18, { "saucer", "marksman" } }, { 12, 18, { "saucer", "marksman" } }, -- pipe galleries
+		{ -9, 9, { "chill", "arc" } }, { 9, -9, { "chill", "arc" } }, -- factory floor between the docks
+		{ -21, 17, "health" }, { 21, -17, "health" },
+		{ -23, 0, "grenade" }, { 23, 0, "grenade" }, -- dock decks
+	},
 	coralline = {
 		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
 		{ 0, -21, { "rail", "swarm" } }, -- Rail Grotto, a dead end

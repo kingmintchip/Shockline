@@ -1,4 +1,5 @@
--- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them.
+-- Speed lanes (Gunmetal): floor strips that switch on and off on a timer and push whoever stands on them. With no time off
+-- (Whirligig Works' conveyor) they never stop, and their arrows ride along (client Factory.luau).
 -- Each lane is a thin anchored part with a velocity, which is how Roblox conveyors work, so players, bots and loose
 -- parts are all carried without any code of their own. Runs on the server; the parts replicate.
 local T = require(script.Parent.Tuning)
@@ -9,9 +10,9 @@ local Lanes = {}
 local THICK = 0.04 * S -- low enough to walk onto without noticing
 local ON, OFF = Color3.fromRGB(255, 194, 26), Color3.fromRGB(58, 52, 34)
 
-local function strip(parent: Instance, size: Vector3, cf: CFrame): BasePart
+local function strip(parent: Instance, size: Vector3, cf: CFrame, name: string?): BasePart
 	local p = Instance.new("Part")
-	p.Name = "LaneMark"
+	p.Name = name or "LaneMark"
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
@@ -32,8 +33,9 @@ function Lanes.build(map, root: Instance)
 	local folder = Instance.new("Folder")
 	folder.Name = "Lanes"
 	folder.Parent = root
+	folder:SetAttribute("Rolls", data.off <= 0 or nil)
 	local belts, marks = {}, {}
-	for _, l in data.list do
+	for k, l in data.list do
 		local dir = Vector3.new(l.dir[1], 0, l.dir[2])
 		local x0, z0, x1, z1 = l.box[1], l.box[2], l.box[3], l.box[4]
 		local size = Vector3.new(x1 - x0, 0, z1 - z0) * S
@@ -52,6 +54,8 @@ function Lanes.build(map, root: Instance)
 		belt.CastShadow = false
 		belt.Size = Vector3.new(width, THICK, length)
 		belt.CFrame = cf * CFrame.new(0, THICK / 2, 0)
+		belt:SetAttribute("Belt", k)
+		belt:SetAttribute("Speed", data.speed * T.walkSpeed)
 		belt.Parent = folder
 		table.insert(belts, { part = belt, push = dir * data.speed * T.walkSpeed })
 
@@ -66,7 +70,9 @@ function Lanes.build(map, root: Instance)
 			local at = cf * CFrame.new(0, y, (i - (n + 1) / 2) * gap)
 			for _, side in { -1, 1 } do
 				local turn = CFrame.Angles(0, side * math.rad(45), 0)
-				table.insert(marks, strip(folder, Vector3.new(0.14 * S, 0.06, arm), at * turn * CFrame.new(0, 0, arm / 2)))
+				local arrow = strip(folder, Vector3.new(0.14 * S, 0.06, arm), at * turn * CFrame.new(0, 0, arm / 2), "LaneArrow")
+				arrow:SetAttribute("Belt", k)
+				table.insert(marks, arrow)
 			end
 		end
 	end
@@ -82,6 +88,9 @@ function Lanes.build(map, root: Instance)
 		end
 	end
 	set(true)
+	if data.off <= 0 then
+		return
+	end
 	task.spawn(function()
 		local on = true
 		while true do
