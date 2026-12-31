@@ -87,6 +87,7 @@ local Badges = require(script.Parent.Badges)
 local Vote = require(script.Parent.Vote)
 local Wire = require(script.Parent.Wire)
 local Goo = require(ReplicatedStorage.Shockline.Goo)
+local Orrery = require(ReplicatedStorage.Shockline.Orrery)
 local Shutters = require(ReplicatedStorage.Shockline.Shutters)
 local Smoke = require(ReplicatedStorage.Shockline.Smoke)
 
@@ -166,8 +167,13 @@ Wire.start()
 Playlist.start()
 Configs.start()
 
+local planetsAt = 0
 RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
+	if now >= planetsAt then
+		planetsAt = now + 1 / 15 -- 5 cm of their way. Every move is sent to all clients, though they don't need it
+		Orrery.step(World.root)
+	end
 	Rewind.step(now)
 	Guard.step(now, dt)
 	Combat.step(now, dt)

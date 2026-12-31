@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Orrery = require(Shared.Orrery)
 local Pads = require(Shared.Pads)
 local Water = require(Shared.Water)
 local Goo = require(Shared.Goo)
@@ -102,6 +103,7 @@ end
 -- Before every physics step while alive (RunService.PreSimulation).
 function Movement.step(hum: Humanoid, hrp: BasePart)
 	pace(hum)
+	Orrery.shove(workspace:FindFirstChild("ShocklineMap"), hum, hrp)
 	Pads.steady(hum, hrp)
 	if prey then
 		stepLunge(hum, hrp)

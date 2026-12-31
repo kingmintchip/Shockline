@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Orrery = require(Shared.Orrery)
 local Flight = require(Shared.Projectiles)
 local Events = require(script.Parent.Events)
 local Guard = require(script.Parent.Guard)
@@ -87,9 +88,9 @@ local function drop(now: number)
 		Units.setCore(carrier, false)
 	end
 	carrier = nil
-	local floor = workspace:Raycast(last + Vector3.new(0, 0.5 * S, 0), Vector3.new(0, -40 * S, 0), mapParams)
+	local floor = Orrery.floor(last + Vector3.new(0, 0.5 * S, 0), 40 * S, mapParams)
 	if floor then
-		lie(floor.Position, now + W.returnAfter)
+		lie(floor, now + W.returnAfter)
 	else
 		lie(home, math.huge)
 	end

@@ -12,6 +12,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/kosmograd_visual.glb` - Kosmograd's look (54 pieces in Studio, about 9,500 triangles).
 - `assets/palmside_visual.glb` - Palmside Galleria's look (42 pieces in Studio, about 9,600 triangles).
 - `assets/coralline_visual.glb` - Coralline's look (49 pieces, about 26,400 triangles, 18 textures).
+- `assets/lumen_visual.glb` - Lumen Academy's look (67 pieces, about 11,100 triangles, 22 textures).
 - `assets/whirligig_visual.glb` - Whirligig Works' look (84 pieces, about 38,400 triangles, 18 textures), with its cogs and cartoon outlines.
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
@@ -27,7 +28,9 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
   `Smoke.luau` times Kosmograd's engine test and says who its smoke hides. `Shutters.luau` swaps Palmside's shop grates, and
   tells bots which shops they can walk through (`client/Grates.luau` draws them).
-  `Water.luau` slows whoever wades in Coralline's pit, and `Goo.luau` floods Whirligig Works' vat (`client/Factory.luau` draws it).
+  `Water.luau` slows whoever wades in Coralline's pit. `Orrery.luau` moves Lumen Academy's planets, which you can ride
+  (`client/Planets.luau` draws them).
+  `Goo.luau` floods Whirligig Works' vat (`client/Factory.luau` draws it).
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -55,7 +58,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb`, `assets/lumen_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -609,6 +612,24 @@ Import `assets/coralline_visual.glb` and set `Map` to `coralline`. In Studio, ch
 - Its background loop plays once `maps` has an id in `src/client/SoundIds.luau`.
 
 `lune run tools/roblox/test_water.luau` checks where the water slows you, and `python3 tools/roblox/make_caustics.py` redraws the ripples.
+
+## Lumen Academy
+Import `assets/lumen_visual.glb` and set `Map` to `lumen`. In Studio, check:
+- The deck with the red SCIENCE front and the dinosaur are on the west side (-X), over the Ember spawns, the LIBRARY and its book tower in the east.
+- Four planets circle the rotunda, one lap in 48 s. Standing on one carries you along, up and down, without sliding or
+  jitter, also with lag (Test > Clients and Servers). Blue and green rise to just above the balcony in the east and west, red and
+  yellow to just above the observatory in the north and south; from there you jump across.
+- Riding a whole lap never sends you back (the cheat checks, `Guard.luau`).
+- Standing where a low planet comes by, it pushes you aside and never presses you into the floor. The same for bots.
+- The jump pad north of the pit lands you on the observatory. Bots use it.
+- Bots still find their way at a normal pace: the moving platforms are left out of pathfinding (`PassThrough`), but they may still
+  make the server rebuild its navigation mesh. Look at the server's script and navigation time.
+- A gun dropped on a planet lies on the floor under it.
+- It reads as late morning: white plaster that isn't blown out, blue sky, navy inside of the dome with gold stars, a glowing
+  sun under it. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+- Its background loop comes from the maps' sound file. There are no glow masks to set.
+
+`lune run tools/roblox/test_orrery.luau` checks where the planets go, that they never run into the map, and who they push.
 
 ## Whirligig Works
 Import `assets/whirligig_visual.glb` and set `Map` to `whirligig`. In Studio, check:
