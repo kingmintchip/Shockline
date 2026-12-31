@@ -5,7 +5,7 @@ Runs the real MapBuilder.luau in lune (https://github.com/lune-org/lune) on the 
   * spawns   every spawn stands on the floor with room for a body
   * traps    nowhere a player can get into from a spawn is a place they can't get out of
   * grates   the same with either set of shop grates down, on a map that has them
-  * pads     every jump pad throws you onto something higher, without hitting your head on the way
+  * pads     every jump pad throws you onto something higher, without hitting your head on the way (a lift in the open may just throw you)
   * look     scenery at body height that you would walk straight through (a warning, not a failure)
   * budget   pieces, triangles and textures, against what a phone can draw
 Bodies are tried at two sizes: 0.28 m (a Roblox character's root part, which fits through gaps the browser game's 0.4 m
@@ -339,6 +339,9 @@ def check_body(level, r):
             continue
         x, y, z = m["pos"]
         end, bumped = ride(space, m, x, z)
+        if m["kind"] == "Lift" and not m.get("push") and end and not bumped and abs(space.where(end)[1] - y) < 0.1:
+            notes.append(f"Lift at {m['pos']} has nothing over it: a high leap, to steer yourself")
+            continue
         if end is None or space.where(end)[1] < y + 1:
             problems.append(f"{m['kind']} at {m['pos']} doesn't lift you onto anything (lands {end and space.where(end)})")
         elif bumped:

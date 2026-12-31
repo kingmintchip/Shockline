@@ -1,4 +1,4 @@
--- Water you wade through (Coralline's flooded pit): it slows you, and on some maps dulls what you hear, as in the browser
+-- Water you wade through (Coralline's flooded pit, Cistern's coolant channel): it slows you, and on some maps dulls what you hear, as in the browser
 -- game (inWater in src/world.js). A map with `water` in its data gets an unseen part, ShocklineMap.Water, that fills it, with
 -- two attributes: Pace (a share of walking speed) and Muffles. Players slow themselves by it, and the server slows the bots.
 local T = require(script.Parent.Tuning)
@@ -29,6 +29,8 @@ function Water.build(map, root: Instance)
 	p.Position = (lo + hi) / 2
 	p:SetAttribute("Pace", data.speed)
 	p:SetAttribute("Muffles", data.muffles)
+	-- a channel that runs from wall to wall can only be left by its sides (Cistern)
+	p:SetAttribute("Walled", hi.Z >= map.size[2] / 2 * S - SLACK)
 	local modifier = Instance.new("PathfindingModifier")
 	modifier.Label = LABEL
 	modifier.Parent = p
@@ -61,7 +63,7 @@ function Water.wayOut(hum: Humanoid): Vector3?
 		return nil
 	end
 	local off = ((hum.Parent :: Instance):FindFirstChild("HumanoidRootPart") :: BasePart).Position - p.Position
-	if p.Size.X / 2 - math.abs(off.X) < p.Size.Z / 2 - math.abs(off.Z) then
+	if p:GetAttribute("Walled") or p.Size.X / 2 - math.abs(off.X) < p.Size.Z / 2 - math.abs(off.Z) then
 		return Vector3.new(if off.X < 0 then -1 else 1, 0, 0)
 	end
 	return Vector3.new(0, 0, if off.Z < 0 then -1 else 1)

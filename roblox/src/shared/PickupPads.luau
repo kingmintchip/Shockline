@@ -64,6 +64,14 @@ local LAYOUT = {
 		{ -21, 17, "health" }, { 21, -17, "health" },
 		{ -23, 0, "grenade" }, { 23, 0, "grenade" }, -- dock decks
 	},
+	cistern = {
+		{ 0, -7, { "rail", "swarm" } }, -- all three power weapons wait down in the slow coolant channel, between the bridges
+		{ 0, 7, { "scatter", "blade" } },
+		{ 0, 20, { "orb", "rocket" } },
+		{ -10, -18, { "saucer", "marksman" } }, { 10, -18, { "saucer", "marksman" } }, -- north lane
+		{ -10, 18, { "chill", "arc" } }, { 10, 18, { "chill", "arc" } }, -- south lane
+		{ -22, 0, "grenade" }, { 22, 0, "grenade" }, -- middle lane, by each intake
+	},
 	coralline = {
 		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
 		{ 0, -21, { "rail", "swarm" } }, -- Rail Grotto, a dead end
