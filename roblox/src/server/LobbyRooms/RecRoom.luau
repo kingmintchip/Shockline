@@ -26,14 +26,14 @@ local function lavaLamp(x: number, z: number, color: Color3)
 end
 
 local function walls()
-	Kit.shell({ hex("9a4a2a"), M.Carpet }, { WOOD, M.WoodPlanks }, { DARK_WOOD, M.WoodPlanks })
+	Kit.shell({ hex("b8582f"), M.Carpet }, { WOOD, M.WoodPlanks }, { DARK_WOOD, M.WoodPlanks })
 	Kit.windows(WOOD, M.WoodPlanks)
 	-- wallpaper, a rail under it, and beams
 	for _, side in { -1, 1 } do
-		light(box(at(side * 10.96, 3.95, 0), Vector3.new(0.1, 1.05, 16), MUSTARD, M.Fabric))
+		light(box(at(side * 10.96, 3.95, 0), Vector3.new(0.1, 1.05, 16), MUSTARD))
 		light(box(at(side * 10.93, 3.85, 0), Vector3.new(0.16, 0.1, 16), CREAM))
 	end
-	light(box(at(0, 3.95, 7.96), Vector3.new(22, 1.05, 0.1), MUSTARD, M.Fabric))
+	light(box(at(0, 3.95, 7.96), Vector3.new(22, 1.05, 0.1), MUSTARD))
 	light(box(at(0, 3.85, 7.93), Vector3.new(22, 0.1, 0.16), CREAM))
 	for i = -2, 2 do
 		light(box(at(0, 4.8, i * 3.4), Vector3.new(22, 0.2, 0.3), BEAM, M.WoodPlanks))
@@ -60,7 +60,7 @@ local function lanParty()
 	couch(at(-4.1, 0, z, 90), 3, hex("2b7a76"), hex("3a918c"))
 	couch(at(4.1, 0, z, -90), 3, hex("c4512a"), hex("d9683c"))
 	for i, c in { ORANGE, MUSTARD, TEAL } do
-		ball((i - 2) * 1.5, 0.28, z - 2.9, 1, c, M.Fabric)
+		ball((i - 2) * 1.5, 0.28, z - 2.9, 1, c)
 	end
 	for i, x in { -4.1, 4.1 } do
 		lavaLamp(x, z + 2.2, hex(if i == 1 then "ff5a3c" else "5affc8"))
@@ -82,8 +82,7 @@ local function corners()
 	light(box(at(8.17, 0.9, -6.8), Vector3.new(0.05, 0.5, 0.05), CREAM, M.Metal))
 	airHockey(at(7.6, 0, 5.4), NAVY, MUSTARD)
 	couch(at(-7.4, 0, 7, 180), 3, hex("7a4a8a"), hex("9360a4"))
-	plant(-4.6, 7.2, ORANGE)
-	plant(4.6, 7.2, TEAL)
+	plant(10.2, 3.6, TEAL)
 	plant(-10.1, 5, MUSTARD)
 	plant(10.2, -5, MUSTARD)
 	for _, side in { -1, 1 } do
