@@ -55,6 +55,14 @@ local LAYOUT = {
 		{ -24, -13, "health" }, { 24, 13, "health" }, -- beside each court
 		{ -25, 0, "grenade" }, { 25, 0, "grenade" }, -- base decks
 	},
+	coralline = {
+		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
+		{ 0, -21, { "rail", "swarm" } }, -- Rail Grotto, a dead end
+		{ 0, 21, { "orb", "rocket" } }, -- Orb Grotto, the other one
+		{ 0, 0, { "saucer", "marksman" } }, -- tower top
+		{ -16, -16, { "chill", "arc" } }, { 16, -16, { "chill", "arc" } }, -- side grottos
+		{ -20, -10, "health" }, { 20, -10, "health" }, -- beside each base
+	},
 }
 
 -- What a pad holds when the layout doesn't mention it, by the plan's name for it.

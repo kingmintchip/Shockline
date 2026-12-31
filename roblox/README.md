@@ -11,6 +11,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/halcyon_visual.glb` - Halcyon Expo's look (41 pieces in Studio, about 23,100 triangles, 512 px textures).
 - `assets/kosmograd_visual.glb` - Kosmograd's look (54 pieces in Studio, about 9,500 triangles).
 - `assets/palmside_visual.glb` - Palmside Galleria's look (42 pieces in Studio, about 9,600 triangles).
+- `assets/coralline_visual.glb` - Coralline's look (49 pieces, about 26,400 triangles, 18 textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -25,6 +26,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Lanes.luau` runs Gunmetal's speed lanes (20 s on, 20 s off) and `Pads.luau` the jump pads, for players and bots.
   `Smoke.luau` times Kosmograd's engine test and says who its smoke hides. `Shutters.luau` swaps Palmside's shop grates, and
   tells bots which shops they can walk through (`client/Grates.luau` draws them).
+  `Water.luau` slows whoever wades in Coralline's pit.
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -52,7 +54,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb` and `assets/kosmograd_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb` and `assets/coralline_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -589,6 +591,23 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
 - Its background loop, the chime and the rattle come from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
 `lune run tools/roblox/test_shutters.luau` checks when the grates swap and what bots plan for.
+
+## Coralline
+Import `assets/coralline_visual.glb` and set `Map` to `coralline`. In Studio, check:
+- The coral shells and orange trim are on the west side (-X), over the Ember spawns, the teal ones in the east.
+- Wading in the pit halves your speed and dulls every sound; both end as you climb out. Bots prefer the dry way round, and
+  leave the pit when they do go in.
+- Both pads in the pit land you on the tower top, and bubbles stream up their tubes.
+- Ripples of light lie flat on floors, water, walls and ceilings, and drift. They are Beams (`src/client/SeaLight.luau`),
+  drawn with `art/textures/roblox/caustics.png`. If they stand on edge, the attachments' axes are wrong.
+- The stained glass glows. The importer leaves the glow mask of `AtriumGlass-col` broken: after every import, set its
+  SurfaceAppearance's `EmissiveMaskContent` to `rbxassetid://93799046631460` in Edit mode.
+- Light falls through the stained glass onto the pool. The plaster is warm by the jellyfish lamps and cool away from them, and
+  you can still see enemies in the ring. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+- Frame rate on a phone from the tower top. Phones get the ripples on floors only (10 beams, not 72).
+- Its background loop plays once `maps` has an id in `src/client/SoundIds.luau`.
+
+`lune run tools/roblox/test_water.luau` checks where the water slows you, and `python3 tools/roblox/make_caustics.py` redraws the ripples.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to

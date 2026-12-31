@@ -13,6 +13,7 @@ local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
 local Shutters = require(script.Parent.Shutters)
 local Smoke = require(script.Parent.Smoke)
+local Water = require(script.Parent.Water)
 local S = T.S
 
 local MapBuilder = {}
@@ -477,6 +478,7 @@ function MapBuilder.build(map): Folder
 	Lanes.build(map, root)
 	Shutters.build(map, root)
 	Smoke.build(map, root)
+	Water.build(map, root)
 	Pads.addLinks(map, root)
 
 	MapBuilder.stowOthers(map)

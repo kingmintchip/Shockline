@@ -18,6 +18,7 @@ local Pads = require(Shared.Pads)
 local Party = require(Shared.Party)
 local Shutters = require(Shared.Shutters)
 local Smoke = require(Shared.Smoke)
+local Water = require(Shared.Water)
 local S = T.S
 
 local Bots = {}
@@ -43,6 +44,7 @@ local DIFFICULTY = {
 		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
 
+local WADE_HOPS = 1.5 -- jumps a second while fighting in water
 local EASY = { react = 1.6, tremor = 2.5 } -- against a newcomer: times the usual reaction delay and tremor
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
@@ -416,8 +418,12 @@ local function computePath(m, from: Vector3, to: Vector3)
 	end
 	m.pathBusy = true
 	m.gates = Shutters.version
+	local costs = table.clone(Water.COSTS) :: { [string]: number }
+	for label, cost in Shutters.costs do
+		costs[label] = cost
+	end
 	task.spawn(function()
-		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S, Costs = Shutters.costs })
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S, Costs = costs })
 		local ok = pcall(function()
 			path:ComputeAsync(from, to)
 		end)
@@ -593,6 +599,14 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 			move = move * 0.4 + flat.Unit
 		end
 	end
+	-- caught wading: keep fighting, but make for the edge and hop out, unless the hill is in there
+	local out = if P.aggression < 0.9 and not ctx.atGoal(u) then Water.wayOut(hum) else nil
+	if out then
+		move = move * 0.3 + out
+		if rng:NextNumber() < WADE_HOPS * dt then
+			hum.Jump = true
+		end
+	end
 	local danger = ctx.threat(u, root.Position)
 	if danger then -- a grenade at your feet: get away from it
 		local away = root.Position - danger
@@ -640,6 +654,11 @@ local function step(u, m, dt: number)
 		hum:Move(Vector3.zero, false) -- the match is over: stand and wait
 		playAnim(m, hum)
 		return
+	end
+	-- slower with frost on them, and wading, as players are on their own machines (client Movement.luau)
+	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum)
+	if math.abs(hum.WalkSpeed - speed) > 0.01 then
+		hum.WalkSpeed = speed
 	end
 	m.think -= dt
 	if m.think <= 0 then

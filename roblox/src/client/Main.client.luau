@@ -16,6 +16,7 @@
 --   Crown      the crown, over whoever wears it
 --   Weather    snow, and the smoke of Kosmograd's engine test
 --   Grates     Palmside's shop grates rolling up and down
+--   SeaLight   Coralline's rippling light, and the bubbles in its tubes
 --   Hill       the zone in Hill Hop
 --   Wire       the core in Live Wire, and the way to it; CoreLook is what it looks like
 --   Funhouse   wobbling heads, popped helmets and confetti
@@ -99,6 +100,7 @@ local ViewModel = require(script.Parent.ViewModel)
 local Vote = require(script.Parent.Vote)
 local Weapons = require(script.Parent.Weapons)
 local Weather = require(script.Parent.Weather)
+local SeaLight = require(script.Parent.SeaLight)
 local Wire = require(script.Parent.Wire)
 
 local player = Players.LocalPlayer
@@ -154,6 +156,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Audio.step(now, if armed then char else nil)
 	Weather.step(now)
 	Grates.step(dt)
+	SeaLight.step()
 	TeamMarks.step()
 	Hill.step(now, char)
 	Wire.step(now)
