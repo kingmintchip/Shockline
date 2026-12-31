@@ -28,6 +28,7 @@ local RANGE = 12 -- metres to half as loud, as in the browser game
 local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
 local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
 local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
+local PATIENCE = 30 -- seconds after which a file that still hasn't come is reported
 
 -- ---------------------------------------------------------------- the mixer
 local folder = Instance.new("Folder")
@@ -198,7 +199,7 @@ function Audio.own(name: string, volume: number?, speed: number?)
 	local r = Recordings[name]
 	local file = pick(name, r.takes)
 	if file then
-		play(voiceFor(near, file), r.level * (volume or 1), speedOf(name, speed))
+		play(voiceFor(near, file), r.level * (Sounds.louder[name] or 1) * (volume or 1), speedOf(name, speed))
 	end
 end
 
@@ -473,6 +474,20 @@ function Audio.start()
 					task.wait()
 				end
 			end
+		end
+		-- a file this game may not use never loads and says nothing, so name it in the log (F9)
+		task.wait(PATIENCE)
+		local silent = {}
+		for _, pool in { near, far } do
+			for file, voices in pool do
+				if not voices[1].player.IsReady and not table.find(silent, file) then
+					table.insert(silent, file)
+				end
+			end
+		end
+		if #silent > 0 then
+			table.sort(silent)
+			warn(`Shockline: {#silent} sounds have not loaded: {table.concat(silent, ", ")}`)
 		end
 	end)
 end
