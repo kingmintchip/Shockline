@@ -5668,21 +5668,20 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 	return rider
 end
 
-local function link(root: Instance, a: Vector3, b: Vector3, label: string, bothWays: boolean)
+-- A way from `a` to `b` for Roblox's pathfinding. It only sees a link whose ends sit on parts that bodies can stand on: with ends
+-- on unsolid parts it silently leaves the link out. So each end is an attachment on the floor there.
+local function link(root: Instance, a: Vector3, b: Vector3, label: string, bothWays: boolean, params: RaycastParams)
 	local ends = {}
 	for i, at in { a, b } do
-		local p = Instance.new("Part")
-		p.Name = label .. i
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Transparency = 1
-		p.Size = Vector3.one * 0.2
-		p.Position = at
-		p.Parent = root
+		local hit = workspace:Raycast(at + Vector3.new(0, 0.5 * S, 0), Vector3.new(0, -1 * S, 0), params)
+		if not hit then
+			warn(`[Shockline] The {label} link at {at} has no floor, so bots won't use it.`)
+			return
+		end
 		local att = Instance.new("Attachment")
-		att.Parent = p
+		att.Name = label .. i
+		att.Position = hit.Instance.CFrame:PointToObjectSpace(hit.Position)
+		att.Parent = hit.Instance
 		ends[i] = att
 	end
 	local l = Instance.new("PathfindingLink")
@@ -5714,14 +5713,14 @@ function Pads.addLinks(map, root: Instance)
 				end
 			end
 			if hit and hit.Position.Y > p.pos.Y + 1 * S then
-				link(folder, p.pos, hit.Position, "Pad", false)
+				link(folder, p.pos, hit.Position, "Pad", false, params)
 			else
 				warn(`[Shockline] The jump pad at {p.pos} lands on nothing.`)
 			end
 		end
 	end
 	for _, h in map.hops or {} do
-		link(folder, Vector3.new(h[1], h[2], h[3]) * S, Vector3.new(h[4], h[5], h[6]) * S, "Hop", true)
+		link(folder, Vector3.new(h[1], h[2], h[3]) * S, Vector3.new(h[4], h[5], h[6]) * S, "Hop", true, params)
 	end
 end
 
