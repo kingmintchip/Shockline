@@ -54,6 +54,7 @@ return {
 	partyHorn = { takes = 1, level = 0.7068, own = 1, carry = 1.50 },
 	boing = { takes = 1, level = 0.3353, own = 1, carry = 1.26 },
 	amb_confetti = { takes = 0, level = 0.1793, own = 1, carry = 1 },
+	amb_confetti2 = { takes = 0, level = 0.24, own = 1, carry = 1 }, -- tools/audio/build_roblox_bank.py
 	amb_gunmetal = { takes = 0, level = 0.1698, own = 1, carry = 1 },
 	amb_starlite = { takes = 0, level = 0.1907, own = 1, carry = 1 },
 	amb_halcyon = { takes = 0, level = 0.1874, own = 1, carry = 1 },
