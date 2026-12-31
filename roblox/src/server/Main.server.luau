@@ -4,7 +4,7 @@
 --   World     the map
 --   Modes     which mode is on: Team Slayer, Hill Hop, free-for-all or Live Wire, and party rules on top
 --   Configs   values from the Configs page, which change without a new build: party modes and codes
---   Playlist  when party modes are in the vote, and which: weekends, or as the experience's configs say
+--   Playlist  when party modes are in the vote, and which: every vote, or as the experience's configs say
 --   Units     everyone who fights (players and bots), and their teams
 --   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Hill      the moving zone in Hill Hop

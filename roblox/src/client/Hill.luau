@@ -1,5 +1,6 @@
 -- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
 -- find it by, and a marker you can see through walls. All of it takes the colour of whoever holds it.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
@@ -67,11 +68,13 @@ text.Parent = marker
 
 local shown: Color3? = nil
 
-local function stateColor(owner: number, now: number): Color3
+local function stateColor(owner: number, holder: number?, now: number): Color3
 	if owner == 3 then
 		return if now * 4 % 2 < 1 then WHITE else RED
 	elseif T.Teams[owner] then
 		return T.Teams[owner].color
+	elseif owner == 4 then
+		return if holder == Players.LocalPlayer.UserId then T.Held.mine else T.Held.theirs
 	end
 	return H.color
 end
@@ -104,7 +107,7 @@ function Hill.step(now: number, char: Model?)
 		model:PivotTo(CFrame.new(zone.Position))
 	end
 	local owner = zone:GetAttribute("Owner") or 0
-	local color = stateColor(owner, now)
+	local color = stateColor(owner, zone:GetAttribute("Holder"), now)
 	if color ~= shown then
 		shown = color
 		for _, p in parts do
