@@ -79,6 +79,19 @@ function Modes.slots(): number
 	return Config.slots or Modes.now.slots
 end
 
-Modes.set(Config.mode)
+-- The modes that aren't party modes, in no particular order.
+function Modes.regular(): { string }
+	local list = {}
+	for id, mode in T.Modes do
+		if not mode.party then
+			table.insert(list, id)
+		end
+	end
+	return list
+end
+
+-- The first match: whatever the settings say, or any regular mode, so that a new server isn't always the same.
+local regular = Modes.regular()
+Modes.set(Config.mode or regular[math.random(#regular)])
 
 return Modes
