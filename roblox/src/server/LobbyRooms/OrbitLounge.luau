@@ -9,7 +9,7 @@ local WHITE, STEEL, BRASS = hex("ddd3c1"), hex("dcdcdc"), hex("c9a04a")
 local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
 -- Not white: the map's own light nearly fills a pale room, and with the lamps on top (high graphics quality only) it burns
 -- out and hides the white text on screen.
-local WALL, FLOOR, CEILING = hex("c4a981"), hex("ae9877"), hex("b09c7e")
+local WALL, FLOOR, CEILING = hex("cfb994"), hex("bdab8d"), hex("c6b9a2")
 local STRIPES = { RED, ORANGE, YELLOW, TEAL }
 local HOLOGRAM = hex("8feaff")
 local PIT = -0.9 -- z of the middle of the round couch
