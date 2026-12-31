@@ -14,6 +14,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `assets/coralline_visual.glb` - Coralline's look (49 pieces, about 26,400 triangles, 18 textures).
 - `assets/lumen_visual.glb` - Lumen Academy's look (67 pieces, about 11,100 triangles, 22 textures).
 - `assets/whirligig_visual.glb` - Whirligig Works' look (84 pieces, about 38,400 triangles, 18 textures), with its cogs and cartoon outlines.
+- `assets/spindle_visual.glb` - Spindle's look (27 pieces, 12,000 triangles, 16 textures).
 - `assets/spaceman_robot.glb` - the Mk2 split into the 15 R15 body parts (plus the Slot helmet).
 - `assets/shockline_armor.glb` - the armor players wear over their own avatar, in one import (28 meshes, about 10,800
   triangles on a player).
@@ -31,6 +32,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   `Water.luau` slows whoever wades in Coralline's pit. `Orrery.luau` moves Lumen Academy's planets, which you can ride
   (`client/Planets.luau` draws them).
   `Goo.luau` floods Whirligig Works' vat (`client/Factory.luau` draws it).
+  `Float.luau` makes everything fall slower in Spindle's atrium.
   `PickupPads.luau` says what waits on each map's pads, `Projectiles.luau` how things fly and bounce, and
   `BladeLock.luau` who the Ion Cleaver goes for.
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
@@ -58,7 +60,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 2. File > Import 3D, one file at a time, keeping the default options and inserting each into Workspace:
    `assets/confetti_visual.glb`, `assets/spaceman_robot.glb`, `assets/shockline_guns.glb`, `assets/shockline_armor.glb`,
    `assets/shockline_helmets.glb`, `assets/shockline_skins.glb`.
-   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb`, `assets/lumen_visual.glb` and `assets/whirligig_visual.glb`. The scripts find them by name,
+   For the other maps, also `assets/gunmetal_visual.glb`, `assets/starlite_visual.glb`, `assets/halcyon_visual.glb`, `assets/kosmograd_visual.glb`, `assets/coralline_visual.glb`, `assets/lumen_visual.glb`, `assets/whirligig_visual.glb` and `assets/spindle_visual.glb`. The scripts find them by name,
    scale them and line them up; nothing needs placing.
 3. Press Play. For a multiplayer check, use Test > Clients and Servers with 2 or more players.
 
@@ -647,6 +649,26 @@ Import `assets/whirligig_visual.glb` and set `Map` to `whirligig`. In Studio, ch
 
 `lune run tools/roblox/test_goo.luau` checks when the vat floods, who it burns and how bots get out. The cogs, the wheel and the
 outlines are made by `tools/roblox/factory_parts.py` as the map is exported.
+
+## Spindle
+Import `assets/spindle_visual.glb` and set `Map` to `spindle`. In Studio, check:
+- The dock with orange trim is on the west side (-X), under the Ember spawns. The map looks the same after a half turn.
+- In the sunken atrium, balconies included, gravity is 0.38 of normal: a jump goes about 5 m up, enough to reach the balconies, and
+  you fall slowly. It ends at the atrium's edge. Bodies, burst armor, popped helmets and confetti float too; grenades and Orbs don't, as in
+  the browser. In Low Orbit the atrium stays at 0.38.
+- The four pads on the atrium floor land you on the balconies, and those by the spine corridors on the spine. In the browser game
+  the atrium's throw you against the glass roof and often past the balcony, so here they throw slower.
+- Bots climb out of the atrium, by a jump at its east and west edges or by the pads.
+- Jumping about in the atrium never sends you back (the cheat checks, `Guard.luau`).
+- The Arc and health pads in the corners lie on top of the glass-block planters. The plan has them inside.
+- The importer leaves the glow pictures of the floors, pit, ramps, walls, docks and ceiling pointing at files that don't exist, and
+  scripts may not set them. After every import, upload the glb's six and set `EmissiveMaskContent` on their SurfaceAppearances by
+  hand. Without them the neon grids are dull.
+- Black gloss with magenta and cyan grids, a violet dark beyond the glass roof, and enemies that still stand out. `LIGHTING` in
+  `tools/roblox/export_map.py` holds first values.
+- Its background loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
+
+`lune run tools/roblox/test_float.luau` checks where things are light, how high jumps go there and where the pads take you.
 
 ## Gunmetal
 Import `assets/gunmetal_visual.glb` the same way and set the `Map` attribute on `ServerScriptService.Shockline.Main` to

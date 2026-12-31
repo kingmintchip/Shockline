@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Flight = require(Shared.Projectiles)
+local Float = require(Shared.Float)
 local GunPose = require(Shared.Characters.GunPose)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Party = require(Shared.Party)
@@ -245,6 +246,7 @@ local function throwPlates(body: Model, colors: { Color3 }, middle: Vector3, vel
 		p.CastShadow = false
 		p.CollisionGroup = "Ragdolls"
 		p.Parent = body
+		Float.hold(p)
 		p.AssemblyLinearVelocity = vel + push * 0.6 + out * (3 + 3 * math.random()) * S + Vector3.new(0, (1.5 + 1.7 * math.random()) * S, 0)
 		p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
 	end
@@ -334,6 +336,9 @@ function Ragdolls.fall(char: Model?, from: Vector3?, kick: number, special: stri
 		end
 		local colliders = loosen(body)
 		body.Parent = workspace
+		for _, p in colliders do
+			Float.hold(p)
+		end
 		throw(colliders, vel, push, feet)
 	end
 	table.insert(bodies, b)

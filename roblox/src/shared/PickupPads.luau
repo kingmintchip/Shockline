@@ -64,6 +64,13 @@ local LAYOUT = {
 		{ -21, 17, "health" }, { 21, -17, "health" },
 		{ -23, 0, "grenade" }, { 23, 0, "grenade" }, -- dock decks
 	},
+	spindle = {
+		{ 0, 0, { "orb", "rocket", "swarm" } }, -- atrium floor, in low gravity: the lowest, most exposed spot
+		{ -17, -15, { "chill", "arc" } }, { 17, -15, { "chill", "arc" } }, -- on top of the glass-block planters
+		{ 0, -15, { "saucer", "marksman" } }, -- north ring corridor: banked discs
+		{ 0, 15, { "blade" } }, -- south ring corridor: short sightlines and corners, made for the Cleaver
+		{ -24, 0, "grenade" }, { 24, 0, "grenade" }, -- docks
+	},
 	coralline = {
 		{ 0, 5.5, { "scatter", "blade" } }, -- flooded pit: half speed and muffled, so diving in is a real risk
 		{ 0, -21, { "rail", "swarm" } }, -- Rail Grotto, a dead end

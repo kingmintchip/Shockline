@@ -183,7 +183,7 @@ RunService.PreSimulation:Connect(function(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hum and hrp and hum.Health > 0 then
-		Movement.step(hum, hrp)
+		Movement.step(hum, hrp, dt)
 	end
 	HeldGuns.step(dt, os.clock())
 	Emotes.step(os.clock())

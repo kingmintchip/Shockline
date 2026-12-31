@@ -6,12 +6,14 @@
 -- Someone who fails goes back to where they last stood, and can't hit anyone or pick anything up for a moment.
 -- The game tells it about honest fast moves: Guard.push (blasts and melee shoves) and Guard.lunge. Jump pads and speed
 -- lanes it finds on the map. Anything new that moves players fast must tell it too. Low Orbit's lighter gravity and Big
--- Hands' longer lunge come from shared/Party.luau, as they do on the players' own machines.
+-- Hands' longer lunge come from shared/Party.luau, and Spindle's light atrium from shared/Float.luau, as they do on the
+-- players' own machines.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Float = require(Shared.Float)
 local Party = require(Shared.Party)
 local Pads = require(Shared.Pads)
 local Flight = require(Shared.Projectiles)
@@ -133,7 +135,7 @@ local function place(t: Track, pos: Vector3, now: number, sentBack: boolean)
 	t.settle, t.sentBack = now + F.settle, sentBack
 	t.over, t.spare, t.spareUntil, t.still = 0, 0, 0, 0
 	t.push, t.pushAt, t.laneUntil, t.frost = Vector3.zero, -math.huge, 0, 0
-	t.top, t.rise = pos.Y, T.padUp * Party.padScale()
+	t.top, t.rise = pos.Y, T.padUp * Float.padScale(pos)
 end
 
 local function fail(p: Player, t: Track, root: BasePart, now: number, kind: string, detail: string)
@@ -151,7 +153,9 @@ end
 local function check(p: Player, t: Track, root: BasePart, now: number, dt: number)
 	local pos = root.CFrame.Position
 	local walk = T.walkSpeed * F.speedSlack
-	local airtime = 1 / Party.weight() -- how much longer everyone stays in the air
+	local height = Hitbox.rootHeight(t.char)
+	local weight = Float.weight(pos - Vector3.new(0, height, 0), F.floatRoom)
+	local airtime = 1 / weight -- how much longer everyone stays in the air
 	if now < t.settle then
 		t.pos = pos -- their machine may not have heard yet that they were moved
 		return
@@ -208,10 +212,9 @@ local function check(p: Player, t: Track, root: BasePart, now: number, dt: numbe
 	end
 
 	-- height
-	local height = Hitbox.rootHeight(t.char)
 	local feet = pos - Vector3.new(0, height, 0)
 	local stands = grounded(p, pos, height)
-	local gravity = Party.gravity()
+	local gravity = T.gravity * weight
 	if t.push ~= Vector3.zero and (now - t.pushAt > F.pushMax * airtime or (stands and now - t.pushAt > F.pushMin)) then
 		t.push = Vector3.zero
 	end
