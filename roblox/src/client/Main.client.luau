@@ -35,6 +35,7 @@
 --   KillFx     what your kills look like, if you have chosen an effect
 --   Shop       the shop menu
 --   Preview    the pictures of them, for it and the shop
+--   LobbyLife  the lobby's TVs and lava lamps
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
 --   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
@@ -70,6 +71,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Input = require(script.Parent.Input)
 local KillFx = require(script.Parent.KillFx)
+local LobbyLife = require(script.Parent.LobbyLife)
 local Locker = require(script.Parent.Locker)
 local Menus = require(script.Parent.Menus)
 local Movement = require(script.Parent.Movement)
@@ -155,6 +157,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Recap.step(dt, now)
 	Hud.onTarget(armed and Aim.onTarget())
 	Range.step(now)
+	LobbyLife.step(now, Round.inLobby())
 	Onboarding.step(now, if armed then char else nil, Range.isOpen())
 	EmoteWheel.step()
 	Input.step(not Round.isArmed() or Menus.isOpen() or EmoteWheel.isOpen())

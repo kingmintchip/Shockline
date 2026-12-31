@@ -28,7 +28,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
 - `src/server` - the match. `Main.server.luau` only starts things; the work is in the modules beside it: `Config`,
   `Remotes`, `World` (map), `Modes` (which mode is on), `Units` (players, bots, teams), `Match` (score, clock, phases),
   `Host` (a private server's owner picks them), `Friends`, `Newcomers`, `Hill` (Hill Hop's zone), `Vote` (the next map and mode), `Spawns`,
-  `Lobby` (the room between matches), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
+  `Lobby` (the room between matches; `LobbyRooms` has the three it can be), `Roster` (joining, leaving, bots in empty slots, even teams), `Profile` (saved data), `Cosmetics` (skins, helmets and trims), `Bolts` (the currency players earn), `Shop` (selling and delivering), `Career`
   (what a match adds to it), `Progress` (levels and challenges), `Boards` (leaderboards and win streaks), `Crown` and `Rivals` (reasons to play one more), `Seasons` (seasonal hats), `Recap` (what the card after a match says), `Analytics` (counts for the Creator Dashboard), `Events` (how
   modules tell those what happened), `Combat`
   (shields, health, deaths), `Weapons` (ammo, rate, hit checks, melee, throwing), `Projectiles` (what flies, and
@@ -39,7 +39,7 @@ Everyone starts with the VK-3 Carbine, the Mag Pistol and two Frags, and fights 
   (its reload, melee, throw and slash moves), `HeldGuns` (guns in everyone else's hands), `Projectiles` (what is in the
   air), `Pickups` (what lies on the pads, and swapping), `Effects` (blasts), `Impacts` (hits: sparks, flashes and flinches), `Ragdolls`
   (deaths), `Quality` (fewer effects on slow devices), `Frames` (measures the frame rate), `Tracers`, `TeamMarks` (team outlines and
-  teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges, and messages), `Recap` (the card after a match), `Icons` (their little pictures), `Boards` (the lobby's leaderboards), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
+  teammates' names), `Crown`, `Hill` (drawing the zone), `Vote` (the lobby's cards), `Menus` (the menu buttons and the panel they open), `Social` (friends menu), `Progress` (your level and challenges, and messages), `Recap` (the card after a match), `Icons` (their little pictures), `Boards` (the lobby's leaderboards), `LobbyLife` (its TVs and lava lamps), `Locker` (skins, helmets, trims, emotes, kill effects), `Patterns` (skins on guns), `Emotes`, `KillFx` (kill effects), `Shop`, `Preview` (pictures of items for those two), `Device` (tells the server what you play on), `Settings`, `SettingsMenu` and `TouchEditor` (moving the on-screen buttons),
   `Onboarding` (tips), `Range` (practice targets), `Audio` (everything you hear; `Sounds` and `Recordings` are its
   data and `SoundIds` the uploaded files), `Hud`, `Scoreboard` and
   `Round` (match, final scores or lobby).
@@ -206,8 +206,22 @@ next match.
 - The scoreboard lists bots too, so it replaces Roblox's player list: hold Tab (View on a controller) or tap the score.
 - Settings are attributes on `ServerScriptService.Shockline.Main`: `Mode` and `Map` (what the first match plays), `Party`, `Vote`
   (false to keep playing that), `Slots`, `Bots` (the most bots; 0 for none), `BotDifficulty`, `ResultsTime` and
-  `LobbyTime`. `Config.luau` explains them.
+  `LobbyTime`, `Lobby` (which room). `Config.luau` explains them.
 - Set the place's maximum players to 8 (Game Settings > Places), so nobody joins a full 4v4.
+
+## The lobby's rooms
+Three rooms take turns, a different one every hour, the same on every server: Rec Room, Orbit Lounge and Cosmic Arcade.
+- `server/LobbyRooms` has one file each and `Kit.luau`, the parts and furniture they share. Everything is a plain part: nothing to import.
+- `server/Lobby.luau` picks the room. It changes as a match ends, never while someone is in it.
+- To look at one in Studio, set the attribute `Lobby` on `ServerScriptService.Shockline.Main` to `rec`, `orbit` or `arcade`.
+- Walk into a couch to sit down, jump to get up.
+- `lune run tools/roblox/test_lobby.luau` checks that players don't arrive inside furniture, that nothing hides the practice targets, and the turns.
+
+In Studio, check in each room:
+- The light: bright enough to see your armor on every map (the room gets the map's sky and light), and no lamp too hot on the ceiling.
+- The scores and both leaderboards can be read from where you arrive.
+- Sitting and getting up, with armor on, and that the next match starts normally for someone who is sitting.
+- The camera behind you when you arrive, and the frame rate on a phone.
 
 ## Saved data
 Each player has one record in the data store `Players`, under `player_<user id>`: matches, wins, kills and deaths, levels
