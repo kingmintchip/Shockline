@@ -32,6 +32,8 @@ LOOKS = {
               "skyGrad": [0x2f5db8, 0x7fb0ea, 0xe6f0fa]},
     "whirligig": {"sky": 0xfff0c8, "ground": 0x6a6050, "sun": 0xffe8b0, "fog": [0xe8dcc0, 60, 170],
                   "skyGrad": [0x5a8ad8, 0xb8d0f0, 0xffe08a]},
+    "cistern": {"sky": 0xeef4f8, "ground": 0x5a5650, "sun": 0xf4f2ea, "fog": [0x9aa6ac, 45, 160],
+                "skyGrad": [0x6a8098, 0xa8b8c4, 0xe4e6e0]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -151,6 +153,16 @@ LIGHTING = {
         "lights": [{"pos": [-22, 6.4, 0], "range": 13, "color": [255, 122, 42], "brightness": 0.8},
                    {"pos": [22, 6.4, 0], "range": 13, "color": [58, 122, 255], "brightness": 0.8},
                    {"pos": [0, 6.4, 0], "range": 14, "color": [158, 255, 74], "brightness": 0.6}]},
+    # Cassette futurism: a pumping works under a flat slate-blue overcast, with no sun to see and no lamps. Pale beige housings that
+    # go mauve in the shade, over near-black rubber floors. First values, not yet seen in Studio.
+    "cistern": {
+        "lighting": {"ClockTime": 14.4, "Brightness": 2, "ExposureCompensation": -0.4, "Ambient": [84, 78, 88],
+                     "OutdoorAmbient": [148, 138, 148], "ColorShift_Top": [16, 14, 6], "EnvironmentDiffuseScale": 0.3,
+                     "EnvironmentSpecularScale": 0.3},
+        "atmosphere": {"Density": 0.16, "Haze": 0, "Glare": 0, "Color": [154, 166, 172], "Decay": [154, 166, 172]},
+        "grade": {"Saturation": 0.1, "TintColor": [255, 248, 250]},
+        "sky": {"top": [84, 104, 128], "middle": [106, 128, 152], "low": [168, 184, 196], "away": [168, 184, 196],
+                "ground": [120, 130, 138]}},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -166,11 +178,16 @@ PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False
 # How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
 GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5}}
 
+# Maps whose glow pictures are only small lights on pale walls. They are painted on (bake_glow) and left out of the export, since
+# the importer breaks them and each would have to be mended by hand after every import.
+PAINTED_GLOW = {"cistern"}
+
 # Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
 # (dressVisual in src/world.js leaves out the same).
 SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "PickupPads"],
              "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"],
              "lumen": ["Rails", "PickupPads", "Dome", "DomePosts", "DomePosts-col"],
+             "cistern": ["Rails", "PickupPads"],
              "whirligig": ["Ink", "Rails", "PickupPads", "VatLip", "DockTrim", "Conveyor"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
@@ -405,6 +422,10 @@ def main(name):
     j["scene"] = 0
     binchunk = turn_inward(j, binchunk, INWARD.get(name, []))
     binchunk = bake_glow(j, binchunk)
+    if name in PAINTED_GLOW:
+        for mat in j["materials"]:
+            if mat.pop("emissiveTexture", None):
+                mat.pop("emissiveFactor", None)
     spins = []
     if name in FACTORY:
         import factory_parts
@@ -494,7 +515,7 @@ def main(name):
     water = next((z for z in level.get("zones") or [] if z["name"] == "Water"), None)
     if water:
         L.append("\t-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear")
-        L.append(f"\twater = {lua({'speed': level.get('waterSpeed', 0.65), 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
+        L.append(f"\twater = {lua({'speed': level.get('waterSpeed') or 0.65, 'muffles': bool(level.get('underwater')), 'min': water['min'], 'max': water['max']})},")
     if name in SEA:
         sea = dict(SEA[name])
         floors, others = sea_sheets(level, sea.pop("pit"))
