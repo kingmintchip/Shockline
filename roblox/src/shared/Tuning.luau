@@ -283,7 +283,9 @@ T.Modes = {
 	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
 	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
 	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+	hillffa = { name = "Free-for-all Hill Hop", team = false, slots = 6, points = "hill", limit = 60, goal = "Hold the hill alone for 60 seconds" },
 	wire = { name = "Live Wire", team = true, slots = 8, points = "wire", limit = 100, goal = "Hold the Live Wire for 100 seconds", party = true },
+	wireffa = { name = "Free-for-all Live Wire", team = false, slots = 6, points = "wire", limit = 60, goal = "Hold the Live Wire for 60 seconds", party = true },
 }
 
 -- Party rules, laid over any mode by adding their ids to its own with a +: "slayer+grabbag+orbit" (shared/Party.luau).
@@ -322,23 +324,26 @@ T.Party = {
 -- When party modes are in the vote, and which. These are only the defaults: the published game reads PartyWhen, PartyCards
 -- and PartyPlaylist from its Configs page on Creator Hub, which needs no new build (server Playlist.luau).
 T.Playlist = {
-	when = "weekend", -- or "always", or "off"
+	when = "always", -- or "weekend", or "off"
 	from = { 6, 17 }, -- a weekend, in UTC: Friday 17:00 (days count from Sunday, 1)
 	to = { 2, 8 }, -- to Monday 08:00
-	cards = 1, -- how many of the three choices are party modes
+	cards = 2, -- how many of the three choices are party modes; the rest are regular ones
 	modes = {
-		"slayer+grabbag", "slayer+orbit", "wire", "slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
-		"slayer+grabbag+orbit",
+		"slayer+grabbag", "ffa+grabbag", "slayer+orbit", "hill+orbit", "slayer+grabbag+orbit", "wire", "wireffa",
+		"slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
 	},
 }
 
 -- Live Wire (config.js MODES.wire): a core lies on the map. Pick it up and your team scores a point a second, but you can't
--- shoot while you hold it, only swing it.
+-- shoot while you hold it, only swing it. In free-for-all it scores for you alone.
 T.Wire = {
 	reach = 1.4 * S,
 	returnAfter = 15, -- seconds a dropped one lies there before it goes back
 	color = Color3.fromRGB(255, 240, 74), -- while nobody has it
 }
+
+-- In a free-for-all, the hill or the core is green while it is yours and red while it is someone else's (stateColor in modes.js).
+T.Held = { mine = Color3.fromRGB(109, 255, 138), theirs = Color3.fromRGB(255, 79, 106) }
 
 -- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
 T.Hill = {

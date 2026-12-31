@@ -1,13 +1,11 @@
 -- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
 -- The pick holds until they change it or leave; with none, everyone votes as on any other server.
 -- Clients draw the owner's settings (client Social.luau) from the Private attribute on workspace, as JSON:
---   { owner, name, map, mode, maps = { { id, name } }, modes = { { id, name } } }
+--   { owner, name, map, mode, maps = { { id, name } }, modes = { { id, name, party } } }
 -- In Studio, set the Private attribute on the Main script to try it: the first player in is then the owner.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
@@ -46,12 +44,7 @@ end
 
 -- The ids of every mode the owner can pick: the usual ones, then the party modes, on any day.
 local function modeIds(): { string }
-	local list = {}
-	for id, mode in T.Modes do
-		if not mode.party then
-			table.insert(list, id)
-		end
-	end
+	local list = Modes.regular()
 	table.sort(list, function(a, b)
 		return Modes.title(a) < Modes.title(b)
 	end)
@@ -68,8 +61,9 @@ local function show()
 	for i, map in World.playable() do
 		maps[i] = { id = map.name, name = map.title }
 	end
+	local regular = Modes.regular()
 	for i, id in modeIds() do
-		modes[i] = { id = id, name = Modes.title(id) }
+		modes[i] = { id = id, name = Modes.title(id), party = if table.find(regular, id) then nil else true }
 	end
 	local pick = Host.pick
 	workspace:SetAttribute("Private", HttpService:JSONEncode({

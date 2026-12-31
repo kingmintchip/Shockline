@@ -110,6 +110,8 @@ return {
 		["Jellyfish2"] = { color = {255, 225, 196}, neon = true, metal = false },
 		["DomeFrame"] = { color = {201, 162, 58}, neon = false, metal = false },
 	},
+	-- how strongly these pieces' textures glow
+	glows = { ["AtriumGlass-col"] = 1.5 },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, ["AtriumGlass-col"] = true, PickupPads = true, TowerLip = true, RampRails = true, RampRails2 = true, Portholes = true, Portholes2 = true, Jellyfish = true, Jellyfish2 = true, Jellyfish3 = true, DomeFrame = true },
 	markers = {

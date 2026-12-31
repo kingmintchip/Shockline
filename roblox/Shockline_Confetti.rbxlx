@@ -2600,6 +2600,8 @@ return {
 		["Jellyfish2"] = { color = {255, 225, 196}, neon = true, metal = false },
 		["DomeFrame"] = { color = {201, 162, 58}, neon = false, metal = false },
 	},
+	-- how strongly these pieces' textures glow
+	glows = { ["AtriumGlass-col"] = 1.5 },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, ["AtriumGlass-col"] = true, PickupPads = true, TowerLip = true, RampRails = true, RampRails2 = true, Portholes = true, Portholes2 = true, Jellyfish = true, Jellyfish2 = true, Jellyfish3 = true, DomeFrame = true },
 	markers = {
@@ -5582,7 +5584,9 @@ T.Modes = {
 	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
 	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
 	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+	hillffa = { name = "Free-for-all Hill Hop", team = false, slots = 6, points = "hill", limit = 60, goal = "Hold the hill alone for 60 seconds" },
 	wire = { name = "Live Wire", team = true, slots = 8, points = "wire", limit = 100, goal = "Hold the Live Wire for 100 seconds", party = true },
+	wireffa = { name = "Free-for-all Live Wire", team = false, slots = 6, points = "wire", limit = 60, goal = "Hold the Live Wire for 60 seconds", party = true },
 }
 
 -- Party rules, laid over any mode by adding their ids to its own with a +: "slayer+grabbag+orbit" (shared/Party.luau).
@@ -5621,23 +5625,26 @@ T.Party = {
 -- When party modes are in the vote, and which. These are only the defaults: the published game reads PartyWhen, PartyCards
 -- and PartyPlaylist from its Configs page on Creator Hub, which needs no new build (server Playlist.luau).
 T.Playlist = {
-	when = "weekend", -- or "always", or "off"
+	when = "always", -- or "weekend", or "off"
 	from = { 6, 17 }, -- a weekend, in UTC: Friday 17:00 (days count from Sunday, 1)
 	to = { 2, 8 }, -- to Monday 08:00
-	cards = 1, -- how many of the three choices are party modes
+	cards = 2, -- how many of the three choices are party modes; the rest are regular ones
 	modes = {
-		"slayer+grabbag", "slayer+orbit", "wire", "slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
-		"slayer+grabbag+orbit",
+		"slayer+grabbag", "ffa+grabbag", "slayer+orbit", "hill+orbit", "slayer+grabbag+orbit", "wire", "wireffa",
+		"slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
 	},
 }
 
 -- Live Wire (config.js MODES.wire): a core lies on the map. Pick it up and your team scores a point a second, but you can't
--- shoot while you hold it, only swing it.
+-- shoot while you hold it, only swing it. In free-for-all it scores for you alone.
 T.Wire = {
 	reach = 1.4 * S,
 	returnAfter = 15, -- seconds a dropped one lies there before it goes back
 	color = Color3.fromRGB(255, 240, 74), -- while nobody has it
 }
+
+-- In a free-for-all, the hill or the core is green while it is yours and red while it is someone else's (stateColor in modes.js).
+T.Held = { mine = Color3.fromRGB(109, 255, 138), theirs = Color3.fromRGB(255, 79, 106) }
 
 -- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
 T.Hill = {
@@ -5715,6 +5722,19 @@ end
 function Water.pace(hum: Humanoid): number
 	local p = under(hum)
 	return if p then p:GetAttribute("Pace") or 1 else 1
+end
+
+-- The way to the nearest edge of the water they are in (flat, one long), or nil on dry ground.
+function Water.wayOut(hum: Humanoid): Vector3?
+	local p = under(hum)
+	if not p then
+		return nil
+	end
+	local off = ((hum.Parent :: Instance):FindFirstChild("HumanoidRootPart") :: BasePart).Position - p.Position
+	if p.Size.X / 2 - math.abs(off.X) < p.Size.Z / 2 - math.abs(off.Z) then
+		return Vector3.new(if off.X < 0 then -1 else 1, 0, 0)
+	end
+	return Vector3.new(0, 0, if off.Z < 0 then -1 else 1)
 end
 
 -- Whether they are in water that dulls what they hear.
@@ -7438,6 +7458,7 @@ local DIFFICULTY = {
 		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
 
+local WADE_HOPS = 1.5 -- jumps a second while fighting in water
 local EASY = { react = 1.6, tremor = 2.5 } -- against a newcomer: times the usual reaction delay and tremor
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
@@ -7990,6 +8011,14 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 		local flat = Vector3.new(way.X, 0, way.Z)
 		if flat.Magnitude < 22 * S and flat.Magnitude > 0.1 and math.abs(way.Y + Hitbox.rootHeight(u.Character)) < 1.5 * S then
 			move = move * 0.4 + flat.Unit
+		end
+	end
+	-- caught wading: keep fighting, but make for the edge and hop out, unless the hill is in there
+	local out = if P.aggression < 0.9 and not ctx.atGoal(u) then Water.wayOut(hum) else nil
+	if out then
+		move = move * 0.3 + out
+		if rng:NextNumber() < WADE_HOPS * dt then
+			hum.Jump = true
 		end
 	end
 	local danger = ctx.threat(u, root.Position)
@@ -8627,8 +8656,8 @@ return Combat
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[-- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
---   Mode: the first match's mode (default: any but the party modes, at random): slayer (Team Slayer), hill (Hill Hop), ffa (free-for-all) or wire (Live
---     Wire). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
+--   Mode: the first match's mode (default: any but the party modes, at random): slayer (Team Slayer), hill (Hill Hop), ffa (free-for-all), wire (Live
+--     Wire), or hillffa or wireffa (those two in free-for-all). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
 --   Party: always, weekend or off: when party modes are in the vote (default: what Playlist.luau says)
 --   Map: the first match's map, by its name in shared/Maps (default: at random)
 --   Vote: false to play the first map and mode every time, instead of letting players vote between matches
@@ -9531,9 +9560,11 @@ return Guard
       <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">Hill</string>
-          <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
+          <string name="Source"><![CDATA[-- Hill Hop: a zone that scores for the team, or in free-for-all the one player, standing in it with no enemies inside. It hops
+-- to a new spot every minute.
 -- Clients draw it (client Hill.luau) from an unseen part, workspace.ShocklineHill, and its attributes:
---   Owner    0 nobody, 1 Ember, 2 Tide, 3 contested
+--   Owner    0 nobody, 1 Ember, 2 Tide, 3 contested, 4 one player in free-for-all
+--   Holder   that player's id
 --   MovesIn  seconds until it hops
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9682,17 +9713,19 @@ function Hill.step(now: number, dt: number)
 	if now >= moveAt then
 		hop()
 	end
-	local inside, sides = {}, { false, false }
+	local inside, contested = {}, false
 	for u, st in Units.state do
 		if st.alive and Hill.contains(u) then
+			contested = contested or (inside[1] ~= nil and Units.isFoe(u, inside[1]))
 			table.insert(inside, u)
-			sides[Units.teamIndex(u) or 1] = true
 		end
 	end
-	local owner = if sides[1] and sides[2] then 3 elseif sides[1] then 1 elseif sides[2] then 2 else 0
+	local holder = if contested then nil else inside[1]
+	local owner = if contested then 3 elseif holder then Units.teamIndex(holder) or 4 else 0
 	zone:SetAttribute("Owner", owner)
+	zone:SetAttribute("Holder", if owner == 4 then holder.UserId else nil)
 	zone:SetAttribute("MovesIn", math.max(0, math.ceil(moveAt - now)))
-	if owner == 1 or owner == 2 then
+	if holder then
 		for _, u in inside do
 			Units.state[u].hill += dt
 			Events.tell("hill", u, dt)
@@ -9701,7 +9734,7 @@ function Hill.step(now: number, dt: number)
 			syncAt = now + 1
 			Units.syncBoard()
 		end
-		Match.addHillTime(owner, dt)
+		Match.addHillTime(holder, dt)
 	end
 end
 
@@ -9715,13 +9748,11 @@ return Hill
           <string name="Source"><![CDATA[-- Private servers: whoever owns the server picks its map and mode, and can start the next match at once.
 -- The pick holds until they change it or leave; with none, everyone votes as on any other server.
 -- Clients draw the owner's settings (client Social.luau) from the Private attribute on workspace, as JSON:
---   { owner, name, map, mode, maps = { { id, name } }, modes = { { id, name } } }
+--   { owner, name, map, mode, maps = { { id, name } }, modes = { { id, name, party } } }
 -- In Studio, set the Private attribute on the Main script to try it: the first player in is then the owner.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
 local Config = require(script.Parent.Config)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
@@ -9760,12 +9791,7 @@ end
 
 -- The ids of every mode the owner can pick: the usual ones, then the party modes, on any day.
 local function modeIds(): { string }
-	local list = {}
-	for id, mode in T.Modes do
-		if not mode.party then
-			table.insert(list, id)
-		end
-	end
+	local list = Modes.regular()
 	table.sort(list, function(a, b)
 		return Modes.title(a) < Modes.title(b)
 	end)
@@ -9782,8 +9808,9 @@ local function show()
 	for i, map in World.playable() do
 		maps[i] = { id = map.name, name = map.title }
 	end
+	local regular = Modes.regular()
 	for i, id in modeIds() do
-		modes[i] = { id = id, name = Modes.title(id) }
+		modes[i] = { id = id, name = Modes.title(id), party = if table.find(regular, id) then nil else true }
 	end
 	local pick = Host.pick
 	workspace:SetAttribute("Private", HttpService:JSONEncode({
@@ -10397,7 +10424,7 @@ local WHITE, STEEL, BRASS = hex("ddd3c1"), hex("dcdcdc"), hex("c9a04a")
 local RED, ORANGE, YELLOW, TEAL = hex("e8542c"), hex("f2912e"), hex("f7c948"), hex("2f9c95")
 -- Not white: the map's own light nearly fills a pale room, and with the lamps on top (high graphics quality only) it burns
 -- out and hides the white text on screen.
-local WALL, FLOOR, CEILING = hex("c4a981"), hex("ae9877"), hex("b09c7e")
+local WALL, FLOOR, CEILING = hex("cfb994"), hex("bdab8d"), hex("c6b9a2")
 local STRIPES = { RED, ORANGE, YELLOW, TEAL }
 local HOLOGRAM = hex("8feaff")
 local PIT = -0.9 -- z of the middle of the round couch
@@ -10593,7 +10620,7 @@ local function corners()
 		light(cylinder(x, 0, 7, 0.45, 0.06, DARK_WOOD))
 		cylinder(x, 0.06, 7, 0.06, 1.6, BRASS, M.Metal)
 		local shade = light(cylinder(x, 1.6, 7, 0.7, 0.5, hex("ffe0a0"), M.Neon))
-		lamp(shade, hex("ffb060"), 1.2, 10)
+		lamp(shade, hex("ffb060"), 0.8, 10)
 	end
 	-- string lights, and the room's main light over the table
 	local colors = { hex("ff6a4a"), hex("ffd24a"), hex("6affb0"), hex("5ac8ff"), hex("ff7ac8") }
@@ -10604,7 +10631,7 @@ local function corners()
 			light(ball(-10.6 + 21.2 * t, 4.68 - sag, z, 0.13, colors[(i + j) % 5 + 1], M.Neon))
 		end
 	end
-	glow(0, 3.7, 0, hex("ffd2a0"), 1.6, 16.8)
+	glow(0, 3.4, 0, hex("ffdcb8"), 0.7, 16.8)
 end
 
 return function(): Part
@@ -10627,7 +10654,7 @@ end
 --   World     the map
 --   Modes     which mode is on: Team Slayer, Hill Hop, free-for-all or Live Wire, and party rules on top
 --   Configs   values from the Configs page, which change without a new build: party modes and codes
---   Playlist  when party modes are in the vote, and which: weekends, or as the experience's configs say
+--   Playlist  when party modes are in the vote, and which: every vote, or as the experience's configs say
 --   Units     everyone who fights (players and bots), and their teams
 --   Match     score, clock, winning, and the phases: playing, results, lobby
 --   Hill      the moving zone in Hill Hop
@@ -10899,7 +10926,7 @@ local function timeUp()
 	end
 	local top = Units.standings()
 	local first, second = top[1], top[2]
-	if not first or (second and first.kills == second.kills and first.deaths == second.deaths) then
+	if not first or (second and first.hill == second.hill and first.kills == second.kills and first.deaths == second.deaths) then
 		finish("Draw")
 	else
 		finish(first.unit.DisplayName .. " wins", first.unit)
@@ -10917,9 +10944,17 @@ function Match.addKill(killer)
 	end
 end
 
--- Gives a team `seconds` for holding the hill or the core, and ends the match if that wins it.
-function Match.addHillTime(team: number, seconds: number)
+-- Gives the team of `holder` `seconds` for holding the hill or the core, and ends the match if that wins it. In free-for-all
+-- what counts is the holder's own time, which is added up already.
+function Match.addHillTime(holder, seconds: number)
 	if Match.over then
+		return
+	end
+	local team = Units.teamIndex(holder)
+	if not team then
+		if Units.state[holder].hill >= Modes.now.limit then
+			finish(holder.DisplayName .. " wins", holder)
+		end
 		return
 	end
 	teamScore[team] += seconds
@@ -10929,15 +10964,16 @@ function Match.addHillTime(team: number, seconds: number)
 	end
 end
 
--- Is this unit losing: their team is behind, or in free-for-all someone has more kills?
+-- Is this unit losing: their team is behind, or in free-for-all someone has more kills, or more time on the hill?
 function Match.trails(u): boolean
 	local ti = Units.teamIndex(u)
 	if ti then
 		return teamScore[ti] < teamScore[3 - ti]
 	end
 	local st = Units.state[u]
-	for _, other in Units.state do
-		if st and other.kills > st.kills then
+	local what = if Modes.isTimed() then "hill" else "kills"
+	for _, other: any in Units.state do
+		if st and other[what] > (st :: any)[what] then
 			return true
 		end
 	end
@@ -14501,6 +14537,9 @@ function Units.syncBoard()
 			hill = if Modes.isTimed() then s.hill else nil,
 			crown = if u == Units.crown then true else nil,
 		}
+		if human then
+			u:SetAttribute("HillTime", board[i].hill) -- for the score in the corner, in free-for-all (client Hud.luau)
+		end
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
 end
@@ -14561,7 +14600,8 @@ local function shuffle(list)
 	return list
 end
 
--- The three modes on offer. While party modes are on, they take the first of the places (server Playlist.luau).
+-- The three modes on offer. Party modes take the first of the places, two unless the configs say otherwise
+-- (server Playlist.luau), and regular ones the rest.
 local function dealModes(): { string }
 	local modes, party = Modes.regular(), Playlist.modes()
 	table.sort(modes)
@@ -15180,11 +15220,11 @@ return Weapons
       <Item class="ModuleScript" referent="92">
         <Properties>
           <string name="Name">Wire</string>
-          <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
+          <string name="Source"><![CDATA[-- Live Wire: one glowing core on the map. Whoever carries it scores every second, for their team if they have one, but has to swing it instead
 -- of shooting, so everyone comes for them. It falls where they die, and goes back to its place if nobody picks it up.
 -- Clients draw it (client Wire.luau) from an unseen part, workspace.ShocklineWire, which lies where the core does, and its
 -- attributes:
---   Owner      0 nobody, 1 Ember, 2 Tide. The one who has it is the character whose Gun attribute is "core".
+--   Owner      0 nobody, 1 Ember, 2 Tide, 4 one player in free-for-all. The one who has it is the character whose Gun attribute is "core".
 --   ReturnsIn  seconds until a dropped one goes back; nil otherwise
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15368,17 +15408,16 @@ function Wire.step(now: number, dt: number)
 			take(best)
 		end
 	end
-	local team = if carrier then Units.teamIndex(carrier) else nil
-	core:SetAttribute("Owner", team or 0)
+	core:SetAttribute("Owner", if carrier then Units.teamIndex(carrier) or 4 else 0)
 	core:SetAttribute("ReturnsIn", if returnAt < math.huge then math.max(0, math.ceil(returnAt - now)) else nil)
-	if carrier and team then
+	if carrier then
 		Units.state[carrier].hill += dt
 		Events.tell("hill", carrier, dt)
 		if now >= syncAt then
 			syncAt = now + 1
 			Units.syncBoard()
 		end
-		Match.addHillTime(team, dt)
+		Match.addHillTime(carrier, dt)
 	end
 end
 
@@ -18653,6 +18692,7 @@ return HeldGuns
             <string name="Name">Hill</string>
             <string name="Source"><![CDATA[-- Draws the hill in Hill Hop where the server says it is (server Hill.luau): a ring on the floor, a faint wall, a beam to
 -- find it by, and a marker you can see through walls. All of it takes the colour of whoever holds it.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local T = require(ReplicatedStorage:WaitForChild("Shockline").Tuning)
@@ -18720,11 +18760,13 @@ text.Parent = marker
 
 local shown: Color3? = nil
 
-local function stateColor(owner: number, now: number): Color3
+local function stateColor(owner: number, holder: number?, now: number): Color3
 	if owner == 3 then
 		return if now * 4 % 2 < 1 then WHITE else RED
 	elseif T.Teams[owner] then
 		return T.Teams[owner].color
+	elseif owner == 4 then
+		return if holder == Players.LocalPlayer.UserId then T.Held.mine else T.Held.theirs
 	end
 	return H.color
 end
@@ -18757,7 +18799,7 @@ function Hill.step(now: number, char: Model?)
 		model:PivotTo(CFrame.new(zone.Position))
 	end
 	local owner = zone:GetAttribute("Owner") or 0
-	local color = stateColor(owner, now)
+	local color = stateColor(owner, zone:GetAttribute("Holder"), now)
 	if color ~= shown then
 		shown = color
 		for _, p in parts do
@@ -19171,6 +19213,13 @@ function Hud.hurt(kind: string)
 	hurtMost = if kind == "shield" then 0.2 else 0.35
 end
 
+-- Your own score, in free-for-all.
+local function ownScore(kills: number): string
+	local limit = workspace:GetAttribute("ScoreLimit") or 15
+	local held = player:GetAttribute("HillTime") -- only in Hill Hop and Live Wire
+	return if held then `Held {held} / {limit} s` else `Kills {kills} / {limit}`
+end
+
 -- "Ember 12 - 9 Tide", each side in its colour.
 local function teamScores(scores: string): string
 	local points = string.split(scores, " - ")
@@ -19200,7 +19249,7 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local ts = workspace:GetAttribute("TeamScore")
 	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
-		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
+		.. (if ts then teamScores(ts) elseif ls then ownScore(ls.Kills.Value) else "")
 
 	hitMark.Visible = hitAge < hitNow.stay + HIT_FADE
 	if hitMark.Visible then
@@ -24291,7 +24340,7 @@ local S = T.S
 
 local SeaLight = {}
 
-local RIPPLES = 0 -- the id of art/textures/roblox/caustics.png once it is uploaded. Without it there are bubbles only.
+local RIPPLES = 117061684570569 -- art/textures/roblox/caustics.png, uploaded. 0 leaves only the bubbles
 local TINT = Color3.fromRGB(178, 255, 242)
 local DRIFT = 0.045 -- pictures a second
 local BUBBLES = 34 -- a second, in each tube
@@ -25154,20 +25203,29 @@ local function draw(page: Menus.Page)
 	-- the owner's settings take two columns, so they fit a phone
 	page.width = if isOwner() then Menus.WIDE else Menus.NARROW
 	if isOwner() then
-		-- maps on the left, modes on the right
+		-- maps and the regular modes on the left, party modes on the right, so the two are about as long
 		local top = page.y
-		local bottom = top
-		for column, list in { private.maps, private.modes } do
-			local what = if column == 1 then "map" else "mode"
-			page.y = top
-			Menus.heading(if column == 1 then "Map" else "Mode", column)
-			for _, choice in list do
+		local function list(title: string, what: string, choices, column: number)
+			if #choices == 0 then
+				return
+			end
+			Menus.heading(title, column)
+			for _, choice in choices do
 				Menus.button(`{what}_{choice.id}`, choice.name, private[what] == choice.id, function()
 					Remotes.Host:FireServer(what, choice.id)
 				end, column)
 			end
-			bottom = math.max(bottom, page.y)
 		end
+		local regular, party = {}, {}
+		for _, mode in private.modes do
+			table.insert(if mode.party then party else regular, mode)
+		end
+		list("Map", "map", private.maps, 1)
+		list("Mode", "mode", regular, 1)
+		local bottom = page.y
+		page.y = top
+		list("Party modes", "mode", party, 2)
+		bottom = math.max(bottom, page.y)
 		page.y = bottom
 		local playing = workspace:GetAttribute("Phase") == "Playing"
 		Menus.button("vote", "Let everyone vote", private.map == nil, function()
@@ -27471,15 +27529,16 @@ function Wire.step(now: number)
 	if not folder.Parent then
 		folder.Parent = workspace
 	end
-	local team = T.Teams[part:GetAttribute("Owner") or 0]
-	local carrier = if team then findCarrier() else nil
+	local owner = part:GetAttribute("Owner") or 0
+	local loose = owner == 0
+	local carrier = if loose then nil else findCarrier()
 	local mine = Players.LocalPlayer.Character
-	local color = if team then team.color else T.Wire.color
+	local yours = carrier ~= nil and carrier == mine
+	local color = if loose then T.Wire.color elseif T.Teams[owner] then T.Teams[owner].color elseif yours then T.Held.mine else T.Held.theirs
 	local feet = part.Position
 	if carrier then
 		feet = (carrier:FindFirstChild("HumanoidRootPart") :: BasePart).Position - Vector3.new(0, Hitbox.rootHeight(carrier), 0)
 	end
-	local loose = team == nil
 	local at = feet + Vector3.new(0, FLOAT + math.sin(now * 2) * 0.1 * S, 0)
 	core:PivotTo(if loose then CFrame.new(at) * CFrame.Angles(0, now * 2, 0) else AWAY)
 	if loose and now >= nextSpark then
@@ -27488,7 +27547,6 @@ function Wire.step(now: number)
 	end
 
 	-- nothing to point you to while you have it yourself
-	local yours = carrier ~= nil and carrier == mine
 	local shown = not yours and (loose or carrier ~= nil)
 	marker.Enabled = shown
 	beam.CFrame = if shown then CFrame.new(feet + Vector3.new(0, BEAM / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2) else AWAY

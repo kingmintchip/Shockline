@@ -54,6 +54,19 @@ function Water.pace(hum: Humanoid): number
 	return if p then p:GetAttribute("Pace") or 1 else 1
 end
 
+-- The way to the nearest edge of the water they are in (flat, one long), or nil on dry ground.
+function Water.wayOut(hum: Humanoid): Vector3?
+	local p = under(hum)
+	if not p then
+		return nil
+	end
+	local off = ((hum.Parent :: Instance):FindFirstChild("HumanoidRootPart") :: BasePart).Position - p.Position
+	if p.Size.X / 2 - math.abs(off.X) < p.Size.Z / 2 - math.abs(off.Z) then
+		return Vector3.new(if off.X < 0 then -1 else 1, 0, 0)
+	end
+	return Vector3.new(0, 0, if off.Z < 0 then -1 else 1)
+end
+
 -- Whether they are in water that dulls what they hear.
 function Water.muffles(hum: Humanoid): boolean
 	local p = under(hum)

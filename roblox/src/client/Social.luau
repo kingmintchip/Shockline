@@ -33,20 +33,29 @@ local function draw(page: Menus.Page)
 	-- the owner's settings take two columns, so they fit a phone
 	page.width = if isOwner() then Menus.WIDE else Menus.NARROW
 	if isOwner() then
-		-- maps on the left, modes on the right
+		-- maps and the regular modes on the left, party modes on the right, so the two are about as long
 		local top = page.y
-		local bottom = top
-		for column, list in { private.maps, private.modes } do
-			local what = if column == 1 then "map" else "mode"
-			page.y = top
-			Menus.heading(if column == 1 then "Map" else "Mode", column)
-			for _, choice in list do
+		local function list(title: string, what: string, choices, column: number)
+			if #choices == 0 then
+				return
+			end
+			Menus.heading(title, column)
+			for _, choice in choices do
 				Menus.button(`{what}_{choice.id}`, choice.name, private[what] == choice.id, function()
 					Remotes.Host:FireServer(what, choice.id)
 				end, column)
 			end
-			bottom = math.max(bottom, page.y)
 		end
+		local regular, party = {}, {}
+		for _, mode in private.modes do
+			table.insert(if mode.party then party else regular, mode)
+		end
+		list("Map", "map", private.maps, 1)
+		list("Mode", "mode", regular, 1)
+		local bottom = page.y
+		page.y = top
+		list("Party modes", "mode", party, 2)
+		bottom = math.max(bottom, page.y)
 		page.y = bottom
 		local playing = workspace:GetAttribute("Phase") == "Playing"
 		Menus.button("vote", "Let everyone vote", private.map == nil, function()

@@ -84,7 +84,7 @@ local function timeUp()
 	end
 	local top = Units.standings()
 	local first, second = top[1], top[2]
-	if not first or (second and first.kills == second.kills and first.deaths == second.deaths) then
+	if not first or (second and first.hill == second.hill and first.kills == second.kills and first.deaths == second.deaths) then
 		finish("Draw")
 	else
 		finish(first.unit.DisplayName .. " wins", first.unit)
@@ -102,9 +102,17 @@ function Match.addKill(killer)
 	end
 end
 
--- Gives a team `seconds` for holding the hill or the core, and ends the match if that wins it.
-function Match.addHillTime(team: number, seconds: number)
+-- Gives the team of `holder` `seconds` for holding the hill or the core, and ends the match if that wins it. In free-for-all
+-- what counts is the holder's own time, which is added up already.
+function Match.addHillTime(holder, seconds: number)
 	if Match.over then
+		return
+	end
+	local team = Units.teamIndex(holder)
+	if not team then
+		if Units.state[holder].hill >= Modes.now.limit then
+			finish(holder.DisplayName .. " wins", holder)
+		end
 		return
 	end
 	teamScore[team] += seconds
@@ -114,15 +122,16 @@ function Match.addHillTime(team: number, seconds: number)
 	end
 end
 
--- Is this unit losing: their team is behind, or in free-for-all someone has more kills?
+-- Is this unit losing: their team is behind, or in free-for-all someone has more kills, or more time on the hill?
 function Match.trails(u): boolean
 	local ti = Units.teamIndex(u)
 	if ti then
 		return teamScore[ti] < teamScore[3 - ti]
 	end
 	local st = Units.state[u]
-	for _, other in Units.state do
-		if st and other.kills > st.kills then
+	local what = if Modes.isTimed() then "hill" else "kills"
+	for _, other: any in Units.state do
+		if st and other[what] > (st :: any)[what] then
 			return true
 		end
 	end

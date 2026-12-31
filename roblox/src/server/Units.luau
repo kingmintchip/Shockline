@@ -359,6 +359,9 @@ function Units.syncBoard()
 			hill = if Modes.isTimed() then s.hill else nil,
 			crown = if u == Units.crown then true else nil,
 		}
+		if human then
+			u:SetAttribute("HillTime", board[i].hill) -- for the score in the corner, in free-for-all (client Hud.luau)
+		end
 	end
 	workspace:SetAttribute("Board", HttpService:JSONEncode(board))
 end

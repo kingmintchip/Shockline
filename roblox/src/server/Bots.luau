@@ -44,6 +44,7 @@ local DIFFICULTY = {
 		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
 
+local WADE_HOPS = 1.5 -- jumps a second while fighting in water
 local EASY = { react = 1.6, tremor = 2.5 } -- against a newcomer: times the usual reaction delay and tremor
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
@@ -596,6 +597,14 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 		local flat = Vector3.new(way.X, 0, way.Z)
 		if flat.Magnitude < 22 * S and flat.Magnitude > 0.1 and math.abs(way.Y + Hitbox.rootHeight(u.Character)) < 1.5 * S then
 			move = move * 0.4 + flat.Unit
+		end
+	end
+	-- caught wading: keep fighting, but make for the edge and hop out, unless the hill is in there
+	local out = if P.aggression < 0.9 and not ctx.atGoal(u) then Water.wayOut(hum) else nil
+	if out then
+		move = move * 0.3 + out
+		if rng:NextNumber() < WADE_HOPS * dt then
+			hum.Jump = true
 		end
 	end
 	local danger = ctx.threat(u, root.Position)

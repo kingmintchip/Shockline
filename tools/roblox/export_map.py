@@ -134,7 +134,7 @@ PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False
           "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False}}}
 
 # How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
-GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}}
+GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5}}
 
 # Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
 # (dressVisual in src/world.js leaves out the same).

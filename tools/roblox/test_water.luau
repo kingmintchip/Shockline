@@ -27,4 +27,10 @@ for _, c in { { "on the pit's floor", 0, -1, 5, 0.5 }, { "a little under it", 0,
 	assert(Water.pace(hum) == c[5], `{c[1]}: pace {Water.pace(hum)}`)
 	assert(Water.muffles(hum) == (c[5] < 1), `{c[1]}: muffled`)
 end
+stand(6, -1, 0)
+assert(Water.wayOut(hum) == Vector3.new(1, 0, 0), "way out east")
+stand(1, -1, -5)
+assert(Water.wayOut(hum) == Vector3.new(0, 0, -1), "way out north")
+stand(0, 0, 9)
+assert(Water.wayOut(hum) == nil, "nowhere to leave")
 print("ok")

@@ -1,6 +1,6 @@
 -- Match settings, read once from the attributes on the Main script (set them in Studio's Properties window).
---   Mode: the first match's mode (default: any but the party modes, at random): slayer (Team Slayer), hill (Hill Hop), ffa (free-for-all) or wire (Live
---     Wire). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
+--   Mode: the first match's mode (default: any but the party modes, at random): slayer (Team Slayer), hill (Hill Hop), ffa (free-for-all), wire (Live
+--     Wire), or hillffa or wireffa (those two in free-for-all). Add party rules with a +: slayer+grabbag+orbit+bighead+bighands+bobble+confetti
 --   Party: always, weekend or off: when party modes are in the vote (default: what Playlist.luau says)
 --   Map: the first match's map, by its name in shared/Maps (default: at random)
 --   Vote: false to play the first map and mode every time, instead of letting players vote between matches

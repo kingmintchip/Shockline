@@ -12,7 +12,7 @@ local S = T.S
 
 local SeaLight = {}
 
-local RIPPLES = 0 -- the id of art/textures/roblox/caustics.png once it is uploaded. Without it there are bubbles only.
+local RIPPLES = 117061684570569 -- art/textures/roblox/caustics.png, uploaded. 0 leaves only the bubbles
 local TINT = Color3.fromRGB(178, 255, 242)
 local DRIFT = 0.045 -- pictures a second
 local BUBBLES = 34 -- a second, in each tube
