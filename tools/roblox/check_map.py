@@ -175,7 +175,7 @@ for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChi
 			min = { at.X - half.X, at.Y - half.Y, at.Z - half.Z }, max = { at.X + half.X, at.Y + half.Y, at.Z + half.Z } })
 	end
 end
-out.markers, out.size, out.hops = MAP.markers, MAP.size, MAP.hops or {}
+out.markers, out.size, out.hops, out.float = MAP.markers, MAP.size, MAP.hops or {}, MAP.float
 out.shutters = MAP.shutters and MAP.shutters.list or {}
 print("RESULT" .. serde.encode("json", out))
 '''
@@ -212,7 +212,8 @@ def load_look(name):
 class Space:
     """Where a body of radius r can stand: for each grid point, the free gaps (floor, ceiling) tall enough for it."""
 
-    def __init__(self, cols, size, r):
+    def __init__(self, cols, size, r, light=None):
+        self.light = light  # the room with light gravity, if any
         self.nx, self.nz = int(round(size[0] / CELL)) + 1, int(round(size[1] / CELL)) + 1
         self.x0, self.z0 = -size[0] / 2, -size[1] / 2
         solid = [[[] for _ in range(self.nz)] for _ in range(self.nx)]
@@ -258,12 +259,19 @@ class Space:
                 return (*c, n)
         return None
 
+    def weight(self, x, y, z):
+        """The share of normal gravity for feet at (x, y, z)."""
+        f = self.light
+        inside = f and f["min"][0] < x < f["max"][0] and f["min"][1] - 0.2 < y < f["max"][1] and f["min"][2] < z < f["max"][2]
+        return f["weight"] if inside else 1.0
+
     def moves(self, node):
         i, k, n = node
         floor, ceil = self.gaps[i, k][n]
+        jump = JUMP / self.weight(self.x0 + i * CELL, floor, self.z0 + k * CELL)
         for c in ((i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1)):
             for m, (f2, c2) in enumerate(self.gaps.get(c, [])):
-                if f2 - floor <= JUMP and min(ceil, c2) - max(floor, f2) >= BODY:
+                if f2 - floor <= jump and min(ceil, c2) - max(floor, f2) >= BODY:
                     yield (*c, m)
 
     def where(self, node):
@@ -279,15 +287,17 @@ def ride(space, pad, x, z):
         vy = math.sqrt(2 * GRAVITY * (rise + 1.2))
     elif pad["kind"] == "Lift":
         vy = 12.2
+    slower = math.sqrt(space.weight(*pad["pos"]))  # as in Pads.luau, where gravity is light
+    vy, drift = vy * slower, PAD_DRIFT * slower
     for _ in range(1200):
-        vy -= GRAVITY * dt
+        vy -= GRAVITY * space.weight(x, y, z) * dt
         if not pushed and pad.get("push") and pad.get("rise") and vy > 0:
             # a pad with a rise holds you over its middle on the way up (Pads.rider)
             cx, cz = x + (pad["pos"][0] - x) * 8 * dt, z + (pad["pos"][2] - z) * 8 * dt
             if space.at(cx, y, cz):
                 x, z = cx, cz
         if not pushed and pad.get("push") and y > pad["pos"][1] + rise:
-            vx, vz, pushed = pad["push"][0] * PAD_DRIFT, pad["push"][1] * PAD_DRIFT, True
+            vx, vz, pushed = pad["push"][0] * drift, pad["push"][1] * drift, True
         if space.at(x + vx * dt, y, z + vz * dt):
             x, z = x + vx * dt, z + vz * dt
         elif vx or vz:
@@ -329,7 +339,7 @@ def clusters(nodes, space):
 
 def check_body(level, r):
     problems, notes = [], []
-    space = Space(level["cols"], level["size"], r)
+    space = Space(level["cols"], level["size"], r, level.get("float"))
     starts = []
     for m in level["markers"]:
         if m["kind"] == "Spawn":

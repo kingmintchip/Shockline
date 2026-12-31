@@ -10,6 +10,7 @@ local T = require(Shared.Tuning)
 local GunPose = require(Shared.Characters.GunPose)
 local Party = require(Shared.Party)
 local Flight = require(Shared.Projectiles)
+local Float = require(Shared.Float)
 local Audio = require(script.Parent.Audio)
 local Quality = require(script.Parent.Quality)
 local S = T.S
@@ -187,6 +188,7 @@ function Funhouse.popHelmet(body: Model, vel: Vector3, away: Vector3)
 		end
 	end
 	model.Parent = workspace
+	Float.hold(ball)
 	ball.AssemblyLinearVelocity = vel * 0.4 + away * 2.5 * S
 		+ Vector3.new(between(-1.2, 1.2) * S, B.pop * between(0.85, 1.15), between(-1.2, 1.2) * S)
 	ball.AssemblyAngularVelocity = Vector3.new(between(-1, 1), between(-0.3, 0.3), between(-1, 1)) * 12
@@ -296,7 +298,7 @@ local function stepScraps(dt: number)
 	local parts, places = {}, {}
 	for p, s in flying do
 		s.age += h
-		local v = s.vel - Vector3.new(0, Party.gravity() * 0.55 * h, 0)
+		local v = s.vel - Vector3.new(0, T.gravity * Float.weight(s.pos) * 0.55 * h, 0)
 		v *= math.exp(-(if s.age < 0.25 then 1.2 else 3.2) * h)
 		s.vel = Vector3.new(v.X, math.max(v.Y, -1.6 * S), v.Z)
 		local move = s.vel * h + Vector3.new(math.sin(s.age * 6 + s.phase), 0, math.cos(s.age * 5 + s.phase)) * 0.35 * S * h

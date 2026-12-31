@@ -8,6 +8,7 @@ local Lighting = game:GetService("Lighting")
 local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
+local Float = require(script.Parent.Float)
 local Goo = require(script.Parent.Goo)
 local Lanes = require(script.Parent.Lanes)
 local Orrery = require(script.Parent.Orrery)
@@ -522,6 +523,7 @@ function MapBuilder.build(map): Folder
 	Smoke.build(map, root)
 	Water.build(map, root)
 	Goo.build(map, root)
+	Float.build(map, root)
 	addSpins(root, map.spins)
 	Pads.addLinks(map, root)
 	Orrery.build(map, root) -- after the pads, which look for the floor they land on

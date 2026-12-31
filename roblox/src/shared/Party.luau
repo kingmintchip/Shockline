@@ -47,11 +47,6 @@ function Party.jumpVel(): number
 	return T.jumpVel * (if Party.has("orbit") then P.orbit.jump else 1)
 end
 
--- Jump pads throw slower by this much, so they land you in the same places.
-function Party.padScale(): number
-	return math.sqrt(Party.weight())
-end
-
 -- ---------------------------------------------------------------- Funhouse
 -- A strike's reach and lunge: T.meleeLunge, or Big Hands' longer one.
 function Party.melee()
