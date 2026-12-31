@@ -32,7 +32,8 @@ local function shuffle(list)
 	return list
 end
 
--- The three modes on offer. While party modes are on, they take the first of the places (server Playlist.luau).
+-- The three modes on offer. Party modes take the first of the places, two unless the configs say otherwise
+-- (server Playlist.luau), and regular ones the rest.
 local function dealModes(): { string }
 	local modes, party = Modes.regular(), Playlist.modes()
 	table.sort(modes)

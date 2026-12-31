@@ -1,8 +1,8 @@
--- Live Wire: one glowing core on the map. Whoever carries it scores for their team every second, but has to swing it instead
+-- Live Wire: one glowing core on the map. Whoever carries it scores every second, for their team if they have one, but has to swing it instead
 -- of shooting, so everyone comes for them. It falls where they die, and goes back to its place if nobody picks it up.
 -- Clients draw it (client Wire.luau) from an unseen part, workspace.ShocklineWire, which lies where the core does, and its
 -- attributes:
---   Owner      0 nobody, 1 Ember, 2 Tide. The one who has it is the character whose Gun attribute is "core".
+--   Owner      0 nobody, 1 Ember, 2 Tide, 4 one player in free-for-all. The one who has it is the character whose Gun attribute is "core".
 --   ReturnsIn  seconds until a dropped one goes back; nil otherwise
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -186,17 +186,16 @@ function Wire.step(now: number, dt: number)
 			take(best)
 		end
 	end
-	local team = if carrier then Units.teamIndex(carrier) else nil
-	core:SetAttribute("Owner", team or 0)
+	core:SetAttribute("Owner", if carrier then Units.teamIndex(carrier) or 4 else 0)
 	core:SetAttribute("ReturnsIn", if returnAt < math.huge then math.max(0, math.ceil(returnAt - now)) else nil)
-	if carrier and team then
+	if carrier then
 		Units.state[carrier].hill += dt
 		Events.tell("hill", carrier, dt)
 		if now >= syncAt then
 			syncAt = now + 1
 			Units.syncBoard()
 		end
-		Match.addHillTime(team, dt)
+		Match.addHillTime(carrier, dt)
 	end
 end
 

@@ -93,15 +93,16 @@ function Wire.step(now: number)
 	if not folder.Parent then
 		folder.Parent = workspace
 	end
-	local team = T.Teams[part:GetAttribute("Owner") or 0]
-	local carrier = if team then findCarrier() else nil
+	local owner = part:GetAttribute("Owner") or 0
+	local loose = owner == 0
+	local carrier = if loose then nil else findCarrier()
 	local mine = Players.LocalPlayer.Character
-	local color = if team then team.color else T.Wire.color
+	local yours = carrier ~= nil and carrier == mine
+	local color = if loose then T.Wire.color elseif T.Teams[owner] then T.Teams[owner].color elseif yours then T.Held.mine else T.Held.theirs
 	local feet = part.Position
 	if carrier then
 		feet = (carrier:FindFirstChild("HumanoidRootPart") :: BasePart).Position - Vector3.new(0, Hitbox.rootHeight(carrier), 0)
 	end
-	local loose = team == nil
 	local at = feet + Vector3.new(0, FLOAT + math.sin(now * 2) * 0.1 * S, 0)
 	core:PivotTo(if loose then CFrame.new(at) * CFrame.Angles(0, now * 2, 0) else AWAY)
 	if loose and now >= nextSpark then
@@ -110,7 +111,6 @@ function Wire.step(now: number)
 	end
 
 	-- nothing to point you to while you have it yourself
-	local yours = carrier ~= nil and carrier == mine
 	local shown = not yours and (loose or carrier ~= nil)
 	marker.Enabled = shown
 	beam.CFrame = if shown then CFrame.new(feet + Vector3.new(0, BEAM / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2) else AWAY

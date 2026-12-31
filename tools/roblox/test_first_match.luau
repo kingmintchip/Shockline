@@ -5,7 +5,7 @@ local function run(path, env) return luau.load(fs.readFile(ROOT .. path .. ".lua
 
 local MAPS = { "confetti", "gunmetal", "halcyon", "starlite", "kosmograd" }
 local T = {
-	Modes = { ffa = { name = "Free-for-all" }, slayer = { name = "Team Slayer" }, hill = { name = "Hill Hop" }, wire = { name = "Live Wire", party = true } },
+	Modes = { ffa = { name = "Free-for-all" }, slayer = { name = "Team Slayer" }, hill = { name = "Hill Hop" }, hillffa = { name = "Free-for-all Hill Hop" }, wire = { name = "Live Wire", party = true } },
 	Party = { order = { "orbit" }, orbit = { name = "Low Orbit", front = true } },
 }
 -- `config`: the settings on the Main script. `looks`: the maps whose look has been imported.
@@ -41,7 +41,7 @@ local function draw(config, looks)
 end
 local function is(got, want) assert(got == want, `got {got}, not {want}`) end
 
-is(draw({}, { confetti = true, gunmetal = true, kosmograd = true }), "ffa hill slayer | confetti gunmetal kosmograd") -- never a party mode, or a map without its look
-is(draw({}, {}), "ffa hill slayer | confetti gunmetal halcyon kosmograd starlite") -- nothing imported: all of them, as plain boxes
+is(draw({}, { confetti = true, gunmetal = true, kosmograd = true }), "ffa hill hillffa slayer | confetti gunmetal kosmograd") -- never a party mode, or a map without its look
+is(draw({}, {}), "ffa hill hillffa slayer | confetti gunmetal halcyon kosmograd starlite") -- nothing imported: all of them, as plain boxes
 is(draw({ mode = "hill+orbit", map = "starlite" }, { confetti = true }), "hill+orbit | starlite") -- the settings win
 print("ok")

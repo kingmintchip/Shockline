@@ -391,6 +391,13 @@ function Hud.hurt(kind: string)
 	hurtMost = if kind == "shield" then 0.2 else 0.35
 end
 
+-- Your own score, in free-for-all.
+local function ownScore(kills: number): string
+	local limit = workspace:GetAttribute("ScoreLimit") or 15
+	local held = player:GetAttribute("HillTime") -- only in Hill Hop and Live Wire
+	return if held then `Held {held} / {limit} s` else `Kills {kills} / {limit}`
+end
+
 -- "Ember 12 - 9 Tide", each side in its colour.
 local function teamScores(scores: string): string
 	local points = string.split(scores, " - ")
@@ -420,7 +427,7 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local ts = workspace:GetAttribute("TeamScore")
 	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
-		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
+		.. (if ts then teamScores(ts) elseif ls then ownScore(ls.Kills.Value) else "")
 
 	hitMark.Visible = hitAge < hitNow.stay + HIT_FADE
 	if hitMark.Visible then

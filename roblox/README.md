@@ -461,6 +461,8 @@ Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is any imp
   100. The zone hops every 60 seconds to another pickup spot at least 14 m away. The first is always the one nearest the
   middle. Spots with floor under less than half the zone are skipped, so new maps need no setup.
 - **Free-for-all** (`ffa`): first to 15 kills.
+- **Free-for-all Hill Hop** (`hillffa`): six players, each for themselves. Hold the hill with nobody else in it, first to 60
+  seconds. The zone is green while it is yours, red while it is someone else's.
 - **Voting**: three cards in the lobby, each a different map and mode, never the match just played. Click, tap, press 1 to
   3 or use the D-pad. A tie is drawn at random. It closes 5 seconds before the match, to load the map. Only maps whose
   look has been imported are offered (or all of them, if none has).
@@ -482,13 +484,14 @@ As in the browser game: party rules go on top of any mode, by adding their ids t
   always do. The cheat checks use the same numbers.
 - **Live Wire** (`wire`, a mode of its own): carry the core and your team scores a point a second, first to 100. You can't
   shoot while you have it: fire or melee swings it. It falls where you die and goes back to its pad after 15 seconds.
+- **Free-for-all Live Wire** (`wireffa`): the same, each for themselves, first to 60.
 - **Funhouse**: Big Head (`bighead`), Big Hands (`bighands`: longer melee reach, harder shove), Bobblehead (`bobble`) and
   Confetti Kills (`confetti`). With Big Head or
   Bobblehead a death knocks the helmet off and leaves the head on. Those helmets and the confetti stay until the next match. There are fewer scraps than in the
   browser, because each one is a Part: 70 a death and 2,100 in all, less on slow devices (`Tuning.Party.confetti`).
 
-**Turning them on without a new build** (`server/Playlist.luau`). By default one of the three cards in a vote is a party
-mode at weekends, Friday 17:00 to Monday 08:00 UTC. To change that in the published game, open the experience's Configs
+**Turning them on without a new build** (`server/Playlist.luau`). By default two of the three cards in every vote are party
+modes and the third is a regular one. `weekend` limits them to Friday 17:00 to Monday 08:00 UTC. To change that in the published game, open the experience's Configs
 page on Creator Hub (or File > Open Configs in Studio), add any of these keys and publish them. Servers use the new
 values from their next vote; a key that is missing or makes no sense falls back to `Tuning.Playlist`.
 
@@ -499,11 +502,13 @@ values from their next vote; a key that is missing or makes no sense falls back 
 | `PartyPlaylist` | string | the modes, with commas between: `slayer+grabbag, wire, hill+orbit+confetti` |
 
 The owner of a private server can pick any mode on the playlist on any day, unless `PartyWhen` is `off`.
-To try one in Studio, set `Mode` on the Main script to its id, or `Party` to `always` to get the cards in the vote.
+To try one in Studio, set `Mode` on the Main script to its id, or `Party` to `weekend` or `off` to change the cards in the vote.
 
 In Studio, check:
 - Low Orbit: jumps and pads feel right, and nobody is sent back, also with simulated lag.
 - Live Wire: the core in your hand and in others', the GRAB, KILL and ESCORT markers, and bots going for it on all maps.
+- In both free-for-all versions: the corner shows your seconds, the zone, beam and marker turn green for you and red for others,
+  and the match ends with the winner's name at 60.
 - Big heads and hands sit right on the armor and on the robots, in Grab Bag's guns too, and a shot at the edge of a big
   head hits it.
 - Heads wobble without shaking, popped helmets bounce and come to rest with the avatar's own head left on the body, and confetti lands flat. Watch the frame rate on a
