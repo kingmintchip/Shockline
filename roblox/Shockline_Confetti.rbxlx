@@ -1765,6 +1765,8 @@ local S = T.S
 
 local MapBuilder = {}
 
+local TRIM_PROUD = 0.12 -- studs, half of it on each side
+
 local function v3(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
 end
@@ -1940,6 +1942,12 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Color = Color3.fromRGB(paint.color[1], paint.color[2], paint.color[3])
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
+			end
+			-- The glowing trim lies exactly on the faces of the deck it edges, so the two flickered through each other as you
+			-- moved. A touch bigger, it always wins. (The browser game nudges it forward in depth instead.)
+			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
+				d:SetAttribute("Proud", true) -- once: the look is put away and brought back between matches
+				d.Size += Vector3.one * TRIM_PROUD
 			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
@@ -3948,6 +3956,7 @@ Settings.numbers = {
 	zoomed = { normal = 1, min = 0.2, max = 3, step = 0.05 }, -- on top of those, while zoomed
 	fov = { normal = 78, min = 60, max = 105, step = 1 }, -- up and down, in degrees; `normal` is Tuning.fov
 	volume = { normal = 1, min = 0, max = 1, step = 0.05 }, -- 1 is as loud as the browser game
+	rumble = { normal = 1, min = 0, max = 1, step = 0.05 }, -- how hard a controller vibrates; 0 is off
 } :: { [string]: Range }
 
 -- The on-screen buttons, and how far they can go: from the jump button's middle, and wide, both in jump button widths.
@@ -4528,18 +4537,19 @@ T.Assist = {
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
 --   chill: how much of the way to frozen each hit takes someone (see T.Chill)
+--   rumble: how the controller shakes with each shot: how strong (0 to 1) and for how many milliseconds
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
 		cooldown = 0.46, damage = 7, headMult = 3.3, spread = 0.004, mag = 36, reserve = 108,
 		reload = 1.9, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 210, 122),
-		kick = 0.9, priority = 3, botRange = { 6 * S, 45 * S },
+		kick = 0.9, rumble = { 0.4, 50 }, priority = 3, botRange = { 6 * S, 45 * S },
 	},
 	pistol = {
 		id = "pistol", name = "Mag Pistol", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.2, damage = 15, headMult = 3.3, spread = 0.008, mag = 12, reserve = 48,
 		reload = 1.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 233, 176),
-		kick = 2.5, priority = 2, botRange = { 3 * S, 32 * S },
+		kick = 2.5, rumble = { 0.6, 80 }, priority = 2, botRange = { 3 * S, 32 * S },
 	},
 	scatter = {
 		id = "scatter", name = "Scatter Cannon", mode = "auto", burst = 1, burstGap = 0, kind = "pellets", pellets = 9,
@@ -4547,25 +4557,25 @@ T.Weapons = {
 		-- up to 2.5 m about 6 of the 9 pellets kill; half as strong by 9 m, chip damage past 13 m
 		falloff = { { 2.5 * S, 1.6 }, { 5 * S, 1 }, { 13 * S, 0.2 } },
 		reload = 2.2, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 179, 107),
-		kick = 6, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
+		kick = 6, rumble = { 1, 220 }, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
 	},
 	rail = {
 		id = "rail", name = "Longshot Rail", mode = "semi", burst = 1, burstGap = 0, headInstakill = true, scope = true,
 		cooldown = 0.9, damage = 85, spread = 0, hipSpread = 0.03, mag = 4, reserve = 8, -- hipSpread: when not zoomed in
 		reload = 2.6, zoom = 5, range = 200 * S, tracer = Color3.fromRGB(255, 79, 216),
-		kick = 4.5, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
+		kick = 4.5, rumble = { 0.9, 300 }, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
 	},
 	orb = {
 		id = "orb", name = "Bounce Orb", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "orb",
 		cooldown = 1.1, damage = 0, spread = 0, mag = 1, reserve = 2,
 		reload = 1.6, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(63, 246, 255),
-		kick = 3.5, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
+		kick = 3.5, rumble = { 0.7, 160 }, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
 	},
 	rocket = {
 		id = "rocket", name = "Comet Launcher", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "comet",
 		cooldown = 0.85, damage = 0, spread = 0, mag = 2, reserve = 4,
 		reload = 2.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 176, 96),
-		kick = 5, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
+		kick = 5, rumble = { 1, 240 }, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
 	},
 	-- Fire or melee slashes. A foe in reach turns the crosshair red, and the slash then launches you at them.
 	-- Every hit kills. mag is the battery: each slash uses a charge, and there is no reload.
@@ -4575,7 +4585,7 @@ T.Weapons = {
 		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, nearRange = 2.4 * S, nearCone = 0.75, cock = 0.075,
 		stopAt = 2.4 * 0.75 * S, rise = 1.5 * S,
 		tracer = Color3.fromRGB(255, 122, 42),
-		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
+		kick = 0, rumble = { 0.5, 90 }, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
 
 	-- The field weapons: on side pads, back sooner than the big ones.
@@ -4585,28 +4595,28 @@ T.Weapons = {
 		cooldown = 0.085, spinCooldown = 0.06, spinUp = 1.5, spinDown = 2,
 		damage = 4.2, shieldMult = 1.6, healthMult = 0.9, spread = 0.035, mag = 50, reserve = 150,
 		reload = 1.8, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(127, 246, 255),
-		kick = 0.25, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
+		kick = 0.25, rumble = { 0.4, 60 }, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
 	},
 	-- Long range. One careful shot at a time, for people who hit heads.
 	marksman = {
 		id = "marksman", name = "Coil Marksman", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.42, damage = 16, headMult = 3.3, spread = 0.002, mag = 10, reserve = 30,
 		reload = 2.0, zoom = 3, range = 200 * S, tracer = Color3.fromRGB(255, 168, 96),
-		kick = 3.2, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
+		kick = 3.2, rumble = { 0.6, 110 }, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
 	},
 	-- Round corners. Discs fly flat, bounce off two walls and can come back at you; two hits kill.
 	saucer = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
+		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
 		id = "chill", name = "Chill Ray", mode = "auto", burst = 1, burstGap = 0, chill = 0.14,
 		cooldown = 0.1, damage = 4, spread = 0.012, mag = 60, reserve = 120,
 		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
-		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
+		kick = 0.1, rumble = { 0.25, 50 }, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
 	},
 
 	-- Not a gun: the core in the Live Wire mode, held in place of both guns. Fire or melee swings it, with a melee strike's
@@ -17002,7 +17012,37 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+-- The hit marker: four ticks round the crosshair's ring, with a dark edge so they show on any wall.
+local hitMark = Instance.new("Frame")
+hitMark.Name = "HitMark"
+hitMark.AnchorPoint = Vector2.new(0.5, 0.5)
+hitMark.Position = UDim2.fromScale(0.5, 0.5)
+hitMark.Size = UDim2.fromOffset(72, 72)
+hitMark.BackgroundTransparency = 1
+hitMark.Visible = false
+hitMark.ZIndex = 5
+hitMark.Parent = full
+local hitScale = Instance.new("UIScale")
+hitScale.Parent = hitMark
+local ticks: { Frame } = {}
+local tickEdges: { UIStroke } = {}
+for i = 1, 4 do
+	local angle = math.rad(i * 90 - 45)
+	local tick = Instance.new("Frame")
+	tick.AnchorPoint = Vector2.new(0.5, 0.5)
+	tick.Position = UDim2.new(0.5, math.cos(angle) * 25, 0.5, math.sin(angle) * 25)
+	tick.Size = UDim2.fromOffset(15, 4)
+	tick.Rotation = i * 90 - 45
+	tick.BorderSizePixel = 0
+	tick.ZIndex = 5
+	tick.Parent = hitMark
+	local edge = Instance.new("UIStroke")
+	edge.Color = Color3.fromRGB(10, 12, 24)
+	edge.Thickness = 1.5
+	edge.Parent = tick
+	table.insert(ticks, tick)
+	table.insert(tickEdges, edge)
+end
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
@@ -17014,15 +17054,16 @@ hurt.Parent = full
 local gainText = label(full, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 40, 0.5, 26), Size = UDim2.fromOffset(100, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 240, 255), TextTransparency = 1, TextStrokeTransparency = 1 })
 local GAIN_LASTS = 1.3 -- seconds, the last third of it fading
 local gained, gainLeft = 0, 0
-local hitFade, hurtFade, centerUntil = 0, 0, 0
+local hitAge, hurtFade, centerUntil = math.huge, 0, 0
 -- The hit marker says what your shot did, and jumps out bigger the more it matters.
 local HIT = {
-	shield = { color = Color3.fromRGB(143, 248, 255), size = 40 },
-	pop = { color = Color3.fromRGB(143, 248, 255), size = 64 },
-	body = { color = Color3.fromRGB(255, 214, 90), size = 46 },
-	kill = { color = Color3.fromRGB(255, 80, 80), size = 72 },
+	shield = { color = Color3.new(1, 1, 1), size = 0.9, stay = 0.12 },
+	pop = { color = Color3.fromRGB(90, 235, 255), size = 1.25, stay = 0.22 },
+	body = { color = Color3.fromRGB(255, 214, 60), size = 1, stay = 0.14 },
+	kill = { color = Color3.fromRGB(255, 60, 60), size = 1.45, stay = 0.35 },
 }
-local hitSize = 40
+local HIT_FADE = 0.22 -- seconds, after it has stayed
+local hitNow = HIT.shield
 local hurtMost = 0.35
 local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
@@ -17128,11 +17169,16 @@ function Hud.swapPrompt(weaponName: string?, key: string, held: number)
 	end
 end
 
--- You hit someone: cyan on a shield (big when it breaks), yellow on a body, red if it killed them.
+-- You hit someone: white on a shield, big and cyan when it breaks, yellow on a body, big and red if it killed them.
 function Hud.hit(kind: string)
-	hitFade = 1
-	hitSize = HIT[kind].size
-	hitMark.TextColor3 = HIT[kind].color
+	local new = HIT[kind]
+	if hitAge < hitNow.stay and new.size < hitNow.size then
+		return -- the rest of a burst doesn't hide the shot that broke the shield or killed
+	end
+	hitNow, hitAge = new, 0
+	for _, tick in ticks do
+		tick.BackgroundColor3 = new.color
+	end
 end
 
 function Hud.gain(xp: number)
@@ -17179,9 +17225,16 @@ function Hud.step(dt: number, now: number, char: Model?)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
 		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
 
-	hitFade = math.max(0, hitFade - dt * 3.5)
-	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
-	hitMark.TextTransparency = 1 - hitFade
+	hitMark.Visible = hitAge < hitNow.stay + HIT_FADE
+	if hitMark.Visible then
+		local gone = math.clamp((hitAge - hitNow.stay) / HIT_FADE, 0, 1)
+		hitScale.Scale = hitNow.size * (1 + 0.35 * math.max(0, 1 - hitAge / 0.08)) -- jumps in
+		for i, tick in ticks do
+			tick.BackgroundTransparency = gone
+			tickEdges[i].Transparency = gone
+		end
+		hitAge += dt
+	end
 	if gainLeft > 0 then
 		gainLeft = math.max(0, gainLeft - dt)
 		local age = GAIN_LASTS - gainLeft
@@ -17254,6 +17307,7 @@ local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
 local Quality = require(script.Parent.Quality)
+local Rumble = require(script.Parent.Rumble)
 local ViewModel = require(script.Parent.ViewModel)
 local S = T.S
 
@@ -17425,6 +17479,7 @@ function Impacts.strike(char: Model)
 	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
 	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
+	Rumble.play("strike")
 end
 
 local walls: RaycastParams? = nil -- only the map; made once, because eight fighters can fire over a hundred shots a second
@@ -17461,6 +17516,9 @@ function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3
 	show(victim, kind, at, heavy ~= nil)
 	if byMe then
 		Hud.hit(kind)
+		if kind == "pop" then
+			Rumble.play("pop")
+		end
 	end
 	if heavy and victim == me then
 		weigh(0)
@@ -17490,9 +17548,9 @@ return Impacts
 -- Movement. Walking, jumping and looking are Roblox's own controls, so they work the way players expect.
 -- Built on Roblox's Input Action System: one action, several bindings. (Server Authority needs that too, if we ever use it.)
 --
--- The controller layout is the browser game's: RT fire, LT throw a grenade, LB change its kind, X reload (hold it to swap
--- for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the right stick to zoom (each press
--- flips it), View for the scoreboard, down on the D-pad for the menus.
+-- The controller layout is what most shooters use: RT fire, LT zoom while held, LB throw a grenade, left on the D-pad change
+-- its kind, X reload (hold it to swap for a gun at your feet), Y swap, B melee, A jump, click the left stick to crouch and the
+-- right stick to zoom (each press flips it), View for the scoreboard, down on the D-pad for the menus.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -17535,8 +17593,8 @@ local ACTIONS: { [string]: Action } = {
 		end,
 		release = function() Pickups.setHeld(false) end,
 	},
-	Throw = { keys = { K.G, K.ButtonL2 }, button = "Throw", press = Weapons.throw },
-	NextGrenade = { keys = { K.H, K.ButtonL1 }, button = "Kind", press = Weapons.nextGrenade },
+	Throw = { keys = { K.G, K.ButtonL1 }, button = "Throw", press = Weapons.throw },
+	NextGrenade = { keys = { K.H, K.DPadLeft }, button = "Kind", press = Weapons.nextGrenade },
 	Swap = { keys = { K.Q, K.ButtonY }, button = "Swap", press = function() Weapons.swap() end },
 	Slot1 = { keys = { K.One }, press = function() Weapons.swap(1) end },
 	Slot2 = { keys = { K.Two }, press = function() Weapons.swap(2) end },
@@ -17544,7 +17602,7 @@ local ACTIONS: { [string]: Action } = {
 	Menu = { keys = { K.DPadDown }, press = function() Menus.toggle() end }, -- and a key for each menu, added below
 	Emote = { keys = { K.T, K.ButtonY }, press = EmoteWheel.toggle }, -- only in the lobby and after a match, when Y does nothing else
 	Zoom = {
-		keys = { K.MouseRightButton },
+		keys = { K.MouseRightButton, K.ButtonL2 },
 		press = function() Weapons.setZoom(true) end,
 		release = function() Weapons.setZoom(false) end,
 	},
@@ -18203,6 +18261,7 @@ local Ragdolls = require(script.Parent.Ragdolls)
 local Range = require(script.Parent.Range)
 local Recap = require(script.Parent.Recap)
 local Round = require(script.Parent.Round)
+local Rumble = require(script.Parent.Rumble)
 local Scoreboard = require(script.Parent.Scoreboard)
 local Settings = require(script.Parent.Settings)
 local SettingsMenu = require(script.Parent.SettingsMenu)
@@ -18324,10 +18383,12 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 		if a then
 			Hud.hit("kill") -- lesser hits come with HitFx
 			Hud.gain(Levels.XP.kill)
+			Rumble.play("kill")
 			Audio.own("kill")
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
+		Rumble.hurt(a)
 	elseif kind == "feed" then
 		Hud.feed(a, b, c, d, e)
 	elseif kind == "say" then
@@ -18355,7 +18416,12 @@ Remotes.Projectile.OnClientEvent:Connect(function(id: number, kind: string, shoo
 	local from = if T.Grenades.max[kind] then HeldGuns.hand(shooter) else HeldGuns.muzzle(shooter)
 	Projectiles.started(id, kind, shooter, token, pos, vel, from)
 end)
-Remotes.Boom.OnClientEvent:Connect(Projectiles.burst)
+Remotes.Boom.OnClientEvent:Connect(function(id: number, kind: string?, at: Vector3)
+	Projectiles.burst(id, kind, at)
+	if kind then
+		Rumble.blast(kind, at)
+	end
+end)
 Remotes.Push.OnClientEvent:Connect(Movement.push)
 
 Remotes.Act.OnClientEvent:Connect(function(char: Model?, what: string, seconds: number?)
@@ -18374,6 +18440,9 @@ Impacts.onMine = function(char: Model)
 end
 Remotes.Death.OnClientEvent:Connect(function(char: Model?, from: Vector3?, kick: number, special: string?, effect: string?)
 	Audio.died(char, special)
+	if char and char == player.Character then
+		Rumble.play("died")
+	end
 	KillFx.play(effect, if char and char:FindFirstChild("HumanoidRootPart") then char:GetPivot().Position else nil)
 	Ragdolls.fall(char, from, kick, special)
 end)
@@ -19009,7 +19078,7 @@ local PRAISE = 0.9 -- seconds a ticked-off tip stays up
 local KEYS = {
 	fire = { "Left mouse", "RT", "The glowing button" },
 	melee = { "F", "B", "the glowing button" },
-	throw = { "G", "LT", "The glowing button" },
+	throw = { "G", "LB", "The glowing button" },
 	take = { "E", "X", "the prompt" },
 }
 local function key(name: string): string
@@ -21822,6 +21891,90 @@ return Round
         </Item>
         <Item class="ModuleScript" referent="127">
           <Properties>
+            <string name="Name">Rumble</string>
+            <string name="Source"><![CDATA[-- Controller vibration: your shots, hits, what hits you, and blasts nearby. Only while you play with a controller, and as
+-- strong as the Vibration setting says. How strong each gun is comes from the browser game (`rumble` in Tuning.luau).
+local UserInputService = game:GetService("UserInputService")
+
+local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
+local Settings = require(script.Parent.Settings)
+
+local Rumble = {}
+
+-- { how strong (0 to 1), milliseconds }
+local FEELS: { [string]: { number } } = {
+	pop = { 0.6, 110 }, -- you broke a shield
+	kill = { 0.9, 200 },
+	strike = { 1, 140 }, -- your melee or slash landed
+	hurtShield = { 0.4, 90 },
+	hurtPop = { 0.85, 200 }, -- your shield broke
+	hurtBody = { 0.65, 130 },
+	died = { 1, 350 },
+	throw = { 0.25, 50 },
+	try = { 0.7, 150 }, -- moving the slider
+}
+local BLAST = { 1, 300 } -- right beside you
+local BLAST_REACH = 2.5 -- times the blast's radius
+
+local effect = Instance.new("HapticEffect")
+effect.Name = "ShocklineRumble"
+effect.Type = Enum.HapticEffectType.Custom
+effect.Parent = workspace
+local strong, startedAt, endsAt = 0, 0, 0
+
+local function play(feel: { number }, share: number?)
+	if UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+		return
+	end
+	local amount = feel[1] * (share or 1) * Settings.get("rumble")
+	if amount < 0.03 then
+		return
+	end
+	local now = os.clock()
+	if now < endsAt and amount < strong * (endsAt - now) / (endsAt - startedAt) then
+		return -- a small one never cuts a big one short
+	end
+	strong, startedAt, endsAt = amount, now, now + feel[2] / 1000
+	effect:Stop()
+	effect:SetWaveformKeys({
+		FloatCurveKey.new(0, amount, Enum.KeyInterpolationMode.Linear),
+		FloatCurveKey.new(feel[2] * 0.4, amount, Enum.KeyInterpolationMode.Linear),
+		FloatCurveKey.new(feel[2], 0, Enum.KeyInterpolationMode.Linear),
+	})
+	effect:Play()
+end
+
+function Rumble.play(name: string)
+	play(FEELS[name])
+end
+
+-- Your own gun, as it fires.
+function Rumble.shot(weapon: { rumble: { number }? })
+	if weapon.rumble then
+		play(weapon.rumble)
+	end
+end
+
+-- Something hit you: "shield", "pop" or "body".
+function Rumble.hurt(kind: string)
+	play(FEELS[if kind == "shield" then "hurtShield" elseif kind == "pop" then "hurtPop" else "hurtBody"])
+end
+
+-- A grenade, rocket or orb went off.
+function Rumble.blast(kind: string, at: Vector3)
+	local d = T.Projectiles[kind]
+	local camera = workspace.CurrentCamera
+	if d and not d.direct and d.radius and camera then
+		play(BLAST, 1 - (at - camera.CFrame.Position).Magnitude / (d.radius * BLAST_REACH))
+	end
+end
+
+return Rumble
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="128">
+          <Properties>
             <string name="Name">Scoreboard</string>
             <string name="Source"><![CDATA[-- The scoreboard: everyone in the match, bots included, with each player's win streak and wins of all time. It stands in for Roblox's player list, which can't show bots.
 -- Hold Tab (or View on a controller), or tap the score in the corner. It opens by itself when a match ends.
@@ -21995,7 +22148,7 @@ return Scoreboard
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="128">
+        <Item class="ModuleScript" referent="129">
           <Properties>
             <string name="Name">Settings</string>
             <string name="Source"><![CDATA[-- Your settings: what they are now, and saving them. SettingsMenu.luau and TouchEditor.luau change them; Weapons, Aim and
@@ -22100,16 +22253,18 @@ return Settings
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="129">
+        <Item class="ModuleScript" referent="130">
           <Properties>
             <string name="Name">SettingsMenu</string>
-            <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, and on touch, moving the buttons.
+            <string name="Source"><![CDATA[-- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
+-- and on touch, moving the buttons.
 -- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Rules = require(ReplicatedStorage:WaitForChild("Shockline").Settings)
 local Menus = require(script.Parent.Menus)
+local Rumble = require(script.Parent.Rumble)
 local Settings = require(script.Parent.Settings)
 local TouchEditor = require(script.Parent.TouchEditor)
 
@@ -22128,6 +22283,7 @@ local SLIDERS = {
 	zoomed = { text = "Speed when zoomed", show = speed },
 	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
 	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
+	rumble = { text = "Vibration", show = function(v: number) return `{math.round(v * 100)}%` end },
 }
 
 local paints: { () -> () } = {} -- one for each slider on screen
@@ -22156,6 +22312,9 @@ local function slider(name: string)
 		local side = if i == 1 then -1 else 1
 		local b = Menus.makeButton(`{name}_{if side < 0 then "less" else "more"}`, sign, false, function()
 			Settings.set(name, Settings.get(name) + side * (if name == "fov" then 5 else 0.1))
+			if name == "rumble" then
+				Rumble.play("try")
+			end
 		end)
 		b.Position = UDim2.new(if side < 0 then 0 else 1, if side < 0 then LABEL else -VALUE - size, 0, 0)
 		b.Size = UDim2.new(0, size, 1, 0)
@@ -22224,6 +22383,10 @@ local function draw(page: Menus.Page)
 	slider("zoomed")
 	slider("fov")
 	slider("volume")
+	local pad = using == Enum.PreferredInput.Gamepad
+	if pad then
+		slider("rumble")
+	end
 	if touch then
 		Menus.button("buttons", "Move buttons", false, function()
 			Menus.setHidden(true)
@@ -22236,6 +22399,9 @@ local function draw(page: Menus.Page)
 	Menus.button("normal", "Back to normal", false, function()
 		for _, name in { mine, "zoomed", "fov", "volume" } do
 			Settings.set(name, nil)
+		end
+		if pad then
+			Settings.set("rumble", nil)
 		end
 	end, if touch then 2 else nil)
 end
@@ -22265,7 +22431,7 @@ return SettingsMenu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="130">
+        <Item class="ModuleScript" referent="131">
           <Properties>
             <string name="Name">Shop</string>
             <string name="Source"><![CDATA[-- The shop (B): what is in it today, with a countdown to the next stock, and what is always there. Pick something to see it
@@ -22654,7 +22820,7 @@ return Shop
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="131">
+        <Item class="ModuleScript" referent="132">
           <Properties>
             <string name="Name">Social</string>
             <string name="Source"><![CDATA[-- The friends panel: invite friends, join one who is playing in another server, and, for the owner of a private server, pick
@@ -22835,7 +23001,7 @@ return Social
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="132">
+        <Item class="ModuleScript" referent="133">
           <Properties>
             <string name="Name">SoundIds</string>
             <string name="Source"><![CDATA[-- The uploaded files (art/audio/roblox, recorded by tools/audio/record_roblox_sfx.mjs), by file name. A sound without a number here
@@ -22940,7 +23106,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="133">
+        <Item class="ModuleScript" referent="134">
           <Properties>
             <string name="Name">Sounds</string>
             <string name="Source"><![CDATA[-- What makes which sound: only data. Audio.luau plays them, Recordings.luau has how loud each one is, and SoundIds.luau has
@@ -22963,7 +23129,7 @@ return Sounds
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="134">
+        <Item class="ModuleScript" referent="135">
           <Properties>
             <string name="Name">TeamMarks</string>
             <string name="Source"><![CDATA[-- Tells the two sides apart on any map: an outline in the team's colour round everyone, and a name over teammates, which
@@ -23094,7 +23260,7 @@ return TeamMarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="135">
+        <Item class="ModuleScript" referent="136">
           <Properties>
             <string name="Name">Touch</string>
             <string name="Source"><![CDATA[-- On-screen buttons for phones and tablets. Roblox's own thumbstick (left), jump button and drag-to-look stay as players
@@ -23458,7 +23624,7 @@ return Touch
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="136">
+        <Item class="ModuleScript" referent="137">
           <Properties>
             <string name="Name">TouchEditor</string>
             <string name="Source"><![CDATA[-- Moving the on-screen buttons: drag one to where your thumb wants it, tap one to make it bigger or smaller.
@@ -23599,7 +23765,7 @@ return TouchEditor
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="137">
+        <Item class="ModuleScript" referent="138">
           <Properties>
             <string name="Name">Tracers</string>
             <string name="Source"><![CDATA[-- Tracers: what a shot looks like on its way from the muzzle to where it landed. A quick bright line for most guns, a
@@ -23705,7 +23871,7 @@ return Tracers
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="138">
+        <Item class="ModuleScript" referent="139">
           <Properties>
             <string name="Name">ViewModel</string>
             <string name="Source"><![CDATA[-- The gun you see in your hands: the real one with gloves (ReplicatedStorage.ShocklineModels.<id>, built by
@@ -24036,7 +24202,7 @@ return ViewModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="139">
+        <Item class="ModuleScript" referent="140">
           <Properties>
             <string name="Name">Vote</string>
             <string name="Source"><![CDATA[-- The vote for the next match (server Vote.luau): three cards along the bottom of the screen in the lobby. On a touch
@@ -24274,7 +24440,7 @@ return Vote
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="140">
+        <Item class="ModuleScript" referent="141">
           <Properties>
             <string name="Name">Weapons</string>
             <string name="Source"><![CDATA[-- Your weapons: ammo, firing, reloading, swapping, melee, grenades and zoom. Input.luau decides when; this decides what
@@ -24299,6 +24465,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
+local Rumble = require(script.Parent.Rumble)
 local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
@@ -24404,6 +24571,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Rumble.shot(d)
 	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
@@ -24475,6 +24643,7 @@ local function slash()
 	end
 	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
+	Rumble.shot(d)
 	refreshAmmo()
 end
 
@@ -24517,13 +24686,14 @@ function Weapons.throw()
 	Weapons.setZoom(false)
 	ViewModel.throw()
 	Audio.own("throw")
+	Rumble.play("throw")
 	refreshGrenades()
 end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
 	if not enabled then
-		return -- LB goes through the menus then
+		return
 	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
@@ -24770,7 +24940,7 @@ return Weapons
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="141">
+        <Item class="ModuleScript" referent="142">
           <Properties>
             <string name="Name">Weather</string>
             <string name="Source"><![CDATA[-- What fills the air on a map: Kosmograd's snow, and the smoke of its engine test (shared Smoke.luau says when), with the
@@ -24897,7 +25067,7 @@ return Weather
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="142">
+        <Item class="ModuleScript" referent="143">
           <Properties>
             <string name="Name">Wire</string>
             <string name="Source"><![CDATA[-- Draws Live Wire (server Wire.luau): the core where it lies, a beam to find it by, and a marker you can see through walls,

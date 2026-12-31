@@ -20,6 +20,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
+local Rumble = require(script.Parent.Rumble)
 local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
@@ -125,6 +126,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Rumble.shot(d)
 	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
@@ -196,6 +198,7 @@ local function slash()
 	end
 	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
+	Rumble.shot(d)
 	refreshAmmo()
 end
 
@@ -238,13 +241,14 @@ function Weapons.throw()
 	Weapons.setZoom(false)
 	ViewModel.throw()
 	Audio.own("throw")
+	Rumble.play("throw")
 	refreshGrenades()
 end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
 	if not enabled then
-		return -- LB goes through the menus then
+		return
 	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
