@@ -7,7 +7,7 @@ Writes two things from art/export/:
 The Roblox scripts build invisible collision parts from the slabs, so the imported meshes are only for looks.
 Usage: python3 tools/roblox/export_map.py confetti
 """
-import io, json, struct, sys, os, re
+import io, json, math, struct, sys, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RAILING = re.compile(r"Rail|Balustrade|Banister|Fence|Guard", re.I)  # same as RAILING in src/config.js
@@ -28,6 +28,8 @@ LOOKS = {
                  "skyGrad": [0x140a2a, 0x2b1b4f, 0x7b3fe4]},
     "coralline": {"sky": 0x5fb8c8, "ground": 0x0b2a3a, "sun": 0x7fd0d8, "fog": [0x155f6e, 26, 110],
                   "skyGrad": [0x071820, 0x0b2a3a, 0x2a8c8c]},
+    "lumen": {"sky": 0xf4f8ff, "ground": 0xb8c2d4, "sun": 0xfff8ec, "fog": [0xdce8f6, 70, 200],
+              "skyGrad": [0x2f5db8, 0x7fb0ea, 0xe6f0fa]},
 }
 
 # Roblox lighting per map, laid over MapBuilder's defaults (which are tuned for Confetti). All parts are optional:
@@ -121,6 +123,18 @@ LIGHTING = {
                    for x in (-10, 10) for z in (-10, 10)]
                   + [{"pos": [-20, 6.4, 0], "range": 13, "color": [255, 122, 92], "brightness": 1},
                      {"pos": [20, 6.4, 0], "range": 13, "color": [53, 180, 180], "brightness": 1}]},
+    # Utopian scholastic: late morning on a perfect school day. Roblox's own midday sky is the browser's deep blue. Mostly white
+    # plaster, so the exposure is near Halcyon's. Lamps are the browser's three: red over Science, blue over the Library, and the
+    # orrery's sun, which hangs under the dome (orb).
+    # First values, not yet seen in Studio.
+    "lumen": {
+        "lighting": {"ClockTime": 14, "Brightness": 2.2, "ExposureCompensation": -0.7, "Ambient": [72, 72, 86],
+                     "OutdoorAmbient": [140, 144, 160], "ColorShift_Top": [20, 14, 0]},
+        "atmosphere": {"Density": 0.16, "Haze": 0.4, "Color": [220, 232, 246], "Decay": [150, 180, 230]},
+        "orb": {"pos": [0, 8.2, 0], "radius": 1.3, "color": [246, 190, 70]},
+        "lights": [{"pos": [-29, 6.4, 0], "range": 14, "color": [255, 106, 80], "brightness": 0.8},
+                   {"pos": [29, 6.4, 0], "range": 14, "color": [79, 159, 255], "brightness": 0.8},
+                   {"pos": [0, 6.4, 0], "range": 16, "color": [255, 231, 160], "brightness": 0.8}]},
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
@@ -139,7 +153,8 @@ GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_
 # Meshes that throw no shadow, besides glowing ones and glass: roofs that must let the light in, and trims too thin to matter
 # (dressVisual in src/world.js leaves out the same).
 SHADELESS = {"palmside": ["Roof", "Skylight", "Signs", "ShopWindows", "Rails", "PickupPads"],
-             "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"]}
+             "coralline": ["AtriumGlass-col", "DomeFrame", "Portholes", "Jellyfish", "Rails", "RampRails", "PickupPads", "TowerLip"],
+             "lumen": ["Rails", "PickupPads", "Dome", "DomePosts", "DomePosts-col"]}
 
 # Floor strips that push whoever stands on them, copied from look.lanes in src/world.js. on and off are seconds, speed is
 # a share of walking pace, box is x0, z0, x1, z1 and y the floor's height (metres), dir is x, z.
@@ -170,13 +185,21 @@ SEA = {"coralline": {"bubbles": 3.2, "tile": 7.5, "strength": 0.2, "pit": [-7, -
 # players would start to drift before they are over its edge.
 RISES = {"coralline": 3.5}
 
+# Planets you can ride, copied from look.orrery in src/world.js: they circle the middle of the map, `period` seconds a lap at
+# `radius` metres. The top of each platform, 2 * half wide and `thick` deep, is at mid + amp * cos(2 * angle).
+ORRERY = {"lumen": {"period": 48, "radius": 6, "half": 1.0, "thick": 0.5, "planets": [
+    {"phase": 0, "mid": 2.15, "amp": 1.25, "color": [47, 127, 216]}, {"phase": math.pi, "mid": 2.15, "amp": 1.25, "color": [46, 155, 79]},
+    {"phase": math.pi / 2, "mid": 4.9, "amp": -1.5, "color": [214, 58, 47]},
+    {"phase": math.pi * 1.5, "mid": 4.9, "amp": -1.5, "color": [246, 197, 49]}]}}
+
 # Gaps worth jumping that Roblox's pathfinding would not try by itself, for bots: x, y, z on each side (metres).
 HOPS = {
     "gunmetal": [[-1.1, 3, -0.6, -4.2, 3, -0.6], [1.1, 3, 0.6, 4.2, 3, 0.6]],  # shaft platform to the side bridges
 }
 
 # Meshes that are a thin shell facing out but only ever seen from inside. Roblox may draw one side only, so turn them in.
-INWARD = {"halcyon": ["Dome"]}
+# "Mesh/Material" turns only the piece in that material.
+INWARD = {"halcyon": ["Dome"], "lumen": ["Dome/M_Schol_Navy"]}
 
 
 def read_glb(path):
@@ -237,9 +260,10 @@ def paint(mat):
 
 
 def turn_inward(j, binchunk, names):
-    """Flip which way the named meshes face: swap two corners of every triangle and negate the normals."""
+    """Flip which way the named meshes or pieces face: swap two corners of every triangle and negate the normals."""
     b = bytearray(binchunk)
-    for prim in (p for m in j["meshes"] if m["name"] in names for p in m["primitives"]):
+    for prim in (p for m in j["meshes"] for p in m["primitives"]
+                 if m["name"] in names or "material" in p and f"{m['name']}/{j['materials'][p['material']]['name']}" in names):
         for a, flip in ((j["accessors"][prim["indices"]], False), (j["accessors"][prim["attributes"]["NORMAL"]], True)):
             v = j["bufferViews"][a["bufferView"]]
             assert v.get("byteStride", 12) == 12, "interleaved vertices"
@@ -412,6 +436,8 @@ def main(name):
         L.append(f"\tsmoke = {lua(SMOKE[name])},")
     if name in SHUTTERS:
         L.append(f"\tshutters = {lua(SHUTTERS[name])},")
+    if name in ORRERY:
+        L.append(f"\torrery = {lua(ORRERY[name])},")
     if name in SNOW:
         L.append("\tsnow = true,")
     water = next((z for z in level.get("zones") or [] if z["name"] == "Water"), None)

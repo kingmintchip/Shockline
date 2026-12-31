@@ -9,6 +9,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
 local Lanes = require(script.Parent.Lanes)
+local Orrery = require(script.Parent.Orrery)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
 local Shutters = require(script.Parent.Shutters)
@@ -399,6 +400,23 @@ local function addSky(parent: Instance, sky)
 	gui.Parent = lid
 end
 
+-- A ball of light that hangs in the air: the sun in Lumen's orrery.
+local function addOrb(parent: Instance, orb)
+	local p = Instance.new("Part")
+	p.Name = "Orb"
+	p.Shape = Enum.PartType.Ball
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(orb.color[1], orb.color[2], orb.color[3])
+	p.Size = Vector3.one * 2 * orb.radius * S
+	p.Position = v3(orb.pos)
+	p.Parent = parent
+end
+
 local function addLights(parent: Instance, lights)
 	for _, l in lights do
 		local p = Instance.new("Part")
@@ -473,6 +491,9 @@ function MapBuilder.build(map): Folder
 	if own.sky then
 		addSky(dressing, own.sky)
 	end
+	if own.orb then
+		addOrb(dressing, own.orb)
+	end
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 	Lanes.build(map, root)
@@ -480,6 +501,7 @@ function MapBuilder.build(map): Folder
 	Smoke.build(map, root)
 	Water.build(map, root)
 	Pads.addLinks(map, root)
+	Orrery.build(map, root) -- after the pads, which look for the floor they land on
 
 	MapBuilder.stowOthers(map)
 	local visual = MapBuilder.findVisual(map)
