@@ -107,9 +107,10 @@ local function resetBrain(u)
 	m.nextSwap, m.nextGrenade = 0, os.clock() + rand(2, 6)
 	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
 	m.lastSeen, m.lastSeenAt = nil, -99
-	m.stuckT, m.lastMovePos = 0, nil
+	m.way, m.wayLeft, m.wayAt, m.farAt = nil, 0, 0, 0
 	m.aimHead = false
 	m.objective, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
+	m.fails, m.freeUntil, m.freeDir = 0, 0, Vector3.zero
 end
 
 function Bots.spawned(u)
@@ -413,6 +414,8 @@ local function pickObjective(u, m): Vector3?
 	return at + Vector3.new(rand(-r, r), 0, rand(-r, r))
 end
 
+local FAR = 9 * S -- further than any step of a path, link or hop
+local GAIN, GAIN_TIME = 0.5 * S, 1.5 -- a bot this slow to get nearer its next waypoint (studs, seconds) is stuck
 local CHASE = 4 * S -- how far the objective may move before a bot thinks again about the way there
 
 local function computePath(m, from: Vector3, to: Vector3)
@@ -434,13 +437,37 @@ local function computePath(m, from: Vector3, to: Vector3)
 			path:ComputeAsync(from, to)
 		end)
 		if ok and path.Status == Enum.PathStatus.Success then
-			m.path, m.wp, m.pathFailed = path:GetWaypoints(), 2, false
+			m.path, m.wp, m.pathFailed, m.fails = path:GetWaypoints(), 2, false, 0
 		else
 			m.path, m.goal, m.pathFailed = nil, nil, true
+			m.fails += 1
 			m.pathWait = os.clock() + 0.3
 		end
 		m.pathBusy = false
 	end)
+end
+
+-- The way with the most room round a bot, up to a few steps.
+local function roomiest(pos: Vector3): Vector3
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Include
+	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
+	local first = rand(0, 2 * math.pi) -- so that a bot with room all round goes any way
+	local best, bestRoom = Vector3.zero, -1
+	for i = 0, 7 do
+		local a = first + i * math.pi / 4
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local hit = workspace:Raycast(pos, dir * 2.5 * S, p)
+		local room = if hit then (hit.Position - pos).Magnitude else 2.5 * S
+		if room > bestRoom + 0.01 then
+			best, bestRoom = dir, room
+		end
+	end
+	return best
+end
+
+local function stepOut(m, pos: Vector3, now: number)
+	m.fails, m.freeDir, m.freeUntil = 0, roomiest(pos), now + 0.6
 end
 
 -- Nowhere in the vat is worth going to while it floods.
@@ -475,6 +502,15 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
 		return
 	end
+	if m.fails >= 2 then
+		-- no way to anywhere, twice running: most likely up against a wall, where a way can't start. Step into the open first
+		stepOut(m, pos, now)
+	end
+	if now < m.freeUntil then
+		moveToward(hum, root, m.freeDir)
+		aimSpring(m, math.atan2(-m.freeDir.X, -m.freeDir.Z), 0, dt)
+		return
+	end
 	if not m.goal and now >= m.pathWait then
 		-- the hill or the core first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
 		-- wander to a hot spot
@@ -486,6 +522,11 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	if m.path and m.gates ~= Shutters.version + Goo.version then
 		m.goal = dry(m.goal) -- Whirligig's vat is about to flood, or has drained
 		m.path = nil -- Palmside's shop grates are about to swap, or have: the way may be shut now, or a shorter one open
+	end
+	local ahead = m.path and m.path[m.wp]
+	if ahead and Vector2.new(ahead.Position.X - pos.X, ahead.Position.Z - pos.Z).Magnitude > FAR and now - m.farAt > 2 then
+		m.farAt = now
+		m.path = nil -- it starts where the bot no longer is (thrown, or put elsewhere): find the way from here
 	end
 	if m.goal and not m.path and not m.pathBusy then
 		computePath(m, pos, m.goal)
@@ -515,17 +556,19 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	if dir.Magnitude > 0.1 then
 		aimSpring(m, math.atan2(-dir.X, -dir.Z) + m.tremYaw * 3, 0, dt)
 	end
-	-- unstick: if we've barely moved for a while, jump and pick a new goal
-	if m.lastMovePos and (pos - m.lastMovePos).Magnitude < 0.5 * S * dt * 2 and dir.Magnitude > 0.1 then
-		m.stuckT += dt
-		if m.stuckT > 1.2 then
+	-- unstick: if the next waypoint isn't getting nearer, jump, step into the open and pick a new goal. Bots that slide along
+	-- what holds them do move, so how far they moved says little.
+	local way = m.path and m.path[m.wp]
+	if way then
+		local left = Vector2.new(way.Position.X - pos.X, way.Position.Z - pos.Z).Magnitude
+		if way ~= m.way or left < m.wayLeft - GAIN then
+			m.way, m.wayLeft, m.wayAt = way, left, now
+		elseif now - m.wayAt > GAIN_TIME then
 			hum.Jump = true
-			m.stuckT, m.goal, m.path = 0, nil, nil
+			m.goal, m.path, m.way = nil, nil, nil
+			stepOut(m, pos, now)
 		end
-	else
-		m.stuckT = 0
 	end
-	m.lastMovePos = pos
 end
 
 local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: number)
