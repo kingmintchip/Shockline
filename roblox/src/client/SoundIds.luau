@@ -2,6 +2,7 @@
 -- stays silent.
 return {
 	amb_confetti = 116264264545546,
+	amb_confetti2 = 118723351580044, -- art/audio/roblox2
 	amb_gunmetal = 119745780602421,
 	amb_halcyon = 95659580342058,
 	amb_kosmograd = 107650287532128,
@@ -13,6 +14,7 @@ return {
 	arc_4 = 84908669392970,
 	arc_far_1 = 90356278751770,
 	arc_far_2 = 109453476589104,
+	bank = 111194892665073, -- art/audio/roblox2, goes with Bank.luau
 	beep_1 = 139135814394298,
 	bladeCharge_1 = 97349687103575,
 	bladeKill_1 = 71020199729653,

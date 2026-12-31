@@ -28,6 +28,8 @@ local FLY_AT, FLY_FOR, FLYERS = 0.9, 0.7, 6
 local SLIDES_AT = 1.1
 local LASTS = { note = 1.6, new = 2.3, goal = 4 }
 local LEAVE = 0.3
+local TICKS = 14 -- notes as the bar fills, up this scale, which the rest of the sounds are in
+local SCALE = { 0, 3, 5, 7, 10 }
 
 type Slide = { kind: string, icon: string, text: string, item: string?, bolts: number?, goal: any }
 type Card = { xp: { number }, bolts: { number }, slides: { Slide }, ends: number }
@@ -38,6 +40,7 @@ local t = 0 -- how long it has been on screen
 local slide = 0 -- the one on show
 local level = 0 -- the one on the badge
 local leveled = -10 -- when it last went up
+local ticks, rang, coins = 0, false, 0 -- the bar's ticks so far, whether it has landed, and the Bolts that have
 local landed = false
 
 -- ---------------------------------------------------------------- building it
@@ -200,7 +203,7 @@ local function showSlide(s: Slide)
 	extra.Text = if s.bolts then `+{s.bolts} {Icons.get("bolts").text}` elseif s.goal then `{math.floor(s.goal.now / s.goal.of * 100)}%` else ""
 	goalBack.Visible = s.goal ~= nil
 	if s.kind == "new" then
-		Audio.own("pickup", 0.7)
+		Audio.own("unlock")
 	end
 end
 
@@ -227,6 +230,27 @@ local function drawSlides()
 	end
 end
 
+-- The bar climbs a scale as it fills, over a tank filling up, and lands on a chord.
+local function ringXp(gained: number)
+	if gained <= 0 or rang then
+		return
+	end
+	local filled = ease(part(FILL_AT, FILL_FOR))
+	local count = math.floor(filled * TICKS)
+	if count > ticks then
+		if ticks == 0 then
+			Audio.own("xpFill")
+		end
+		ticks = count
+		local n = count - 1
+		Audio.own("xpTick", 0.6 + 0.4 * filled, 2 ^ ((SCALE[n % #SCALE + 1] + 12 * (n // #SCALE)) / 12 - 1))
+	end
+	if t >= FILL_AT + FILL_FOR then
+		rang = true
+		Audio.own("xpFull")
+	end
+end
+
 local function drawXp()
 	local from, to = (card :: Card).xp[1], (card :: Card).xp[2]
 	local shown = math.floor(from + (to - from) * ease(part(FILL_AT, FILL_FOR)) + 0.5)
@@ -234,10 +258,11 @@ local function drawXp()
 	if now > level then
 		if level > 0 then
 			leveled = t
-			Audio.own("pickup", 0.6, 1.15)
+			Audio.own("levelUp")
 		end
 		level = now
 	end
+	ringXp(to - from)
 	xpFill.Size = UDim2.fromScale(into / needed, 1)
 	xpText.Text = if to > from then `+{shown - from} XP` else ""
 	levelText.Text = tostring(level)
@@ -258,13 +283,17 @@ local function drawBolts()
 	for i, l in flyers do
 		local x = part(FLY_AT + (i - 1) * 0.07, 0.4)
 		l.Visible = gain > 0 and x > 0 and x < 1
+		if gain > 0 and x >= 1 and coins < i then -- each lands with a clink, a little higher than the last
+			coins = i
+			Audio.own("coin", 1, 2 ^ ((i - 1) / 12))
+		end
 		if l.Visible then -- up from the middle of the card, in an arc
 			l.Position = UDim2.fromOffset(150 + i * 14 + (WIDTH - 138 - 150 - i * 14) * x * x, 66 - 46 * x - 26 * math.sin(math.pi * x))
 		end
 	end
-	if gain > 0 and not landed and t > FLY_AT + 0.4 then
+	if gain > 0 and not landed and t > FLY_AT + 0.35 + FLY_FOR then
 		landed = true
-		Audio.own("pickup", 0.35, 1.3)
+		Audio.own("coins")
 	end
 	walletScale.Scale = if gain > 0 then pop(t - FLY_AT - 0.4, 0.15) else 1
 end
@@ -296,6 +325,7 @@ function Recap.show(what: any)
 	end
 	card = { xp = what.xp, bolts = what.bolts, slides = slides, ends = ends }
 	arrived, t, slide, level, leveled, landed = os.clock(), 0, 0, 0, -10, false
+	ticks, rang, coins = 0, false, 0
 	strip.Visible = #slides > 0
 end
 
@@ -316,6 +346,9 @@ function Recap.step(dt: number, now: number)
 	end
 	gui.Enabled = canShow(now)
 	if gui.Enabled then
+		if t == 0 then
+			Audio.own("cardIn")
+		end
 		t += dt
 		place()
 		drawXp()

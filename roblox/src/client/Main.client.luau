@@ -38,7 +38,7 @@
 --   LobbyLife  the lobby's TVs and lava lamps
 --   Range      targets to shoot if you first join between two matches
 --   Onboarding tips for a new player's first minutes
---   Audio      everything you hear; Sounds says what plays, Recordings how loud, and SoundIds has the uploaded files
+--   Audio      everything you hear; Sounds says what plays, Bank and Recordings how loud, and SoundIds has the uploaded files
 --   Vote       choosing the next map and mode in the lobby
 --   Device     tells the server what you play on
 --   Quality    how many effects this device can take
@@ -209,7 +209,7 @@ Remotes.Hud.OnClientEvent:Connect(function(kind: string, a, b, c, d, e)
 			Hud.hit("kill") -- lesser hits come with HitFx
 			Hud.gain(Levels.XP.kill)
 			Rumble.play("kill")
-			Audio.own("kill")
+			Audio.kill()
 		end
 	elseif kind == "hurt" then
 		Hud.hurt(a)
