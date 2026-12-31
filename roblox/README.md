@@ -129,7 +129,7 @@ In Studio, check:
 - Most sounds come from the bank, one long file played by region: `python3 tools/audio/build_roblox_bank.py [folder]` mixes it
   from the CC0 recordings in `art/audio/roblox2/src` and writes `client/Bank.luau`. After a change, upload `bank.ogg` and
   `amb_confetti2.ogg` and put their ids in `SoundIds.luau` as `bank` and `amb_confetti2`. The two must match: a new bank with an old
-  `Bank.luau` plays the wrong stretches. With no `bank` id, the game falls back to the recordings below.
+  `Bank.luau` plays the wrong stretches. Most sounds have three takes (`TAKES` in the script), picked at random, never the same twice running. With no `bank` id, the game falls back to the recordings below.
 - The rest is the browser game's sound: the same files, at the same moments and volumes. `node tools/audio/record_roblox_sfx.mjs <folder>`
   (needs playwright and ffmpeg) plays every sound through the browser game's own mixer (`src/audio.js`), with Confetti's
   echo and the compressor in it, and records what comes out. It writes `art/audio/roblox/`, `Recordings.luau` (how loud each

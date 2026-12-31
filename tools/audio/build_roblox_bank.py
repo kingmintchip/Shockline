@@ -23,9 +23,20 @@ SRC = os.path.join(HOME, 'src')
 rng = np.random.default_rng(1984)
 
 # ------------------------------------------------------------------ helpers (all signals: (n, 2) float)
+# Every sound comes in three takes, so none wears out: 1 as designed, 2 heavier and longer, 3 sharper and tighter. A take shifts what
+# rec, drop, sub and gun make; notes stay in tune. The Arc has a fourth, close to 1.
+#        recordings' speed, where the laser starts, its length, the sub's pitch, how much bite
+TAKES = ((1, 1, 1, 1, 1.5), (0.92, 0.8, 1.18, 0.94, 1.05), (1.08, 1.27, 0.86, 1.06, 2.1), (0.97, 1.12, 1.05, 0.98, 1.3))
+SOFT = {'arc': 0.6, 'chill': 0.7, 'hit': 0.7}  # heard so many times a second that big steps would sound like a tune
+take = TAKES[0]
+def set_take(name, i):
+    global take
+    k = SOFT.get(name, 1); take = tuple(a + (b - a) * k for a, b in zip(TAKES[0], TAKES[i]))
+def alt(i, *names): return names[i % len(names)]
+
 def rec(name, ratio=1.0, dur=None, at=0.0):
     """A recording from its first loud moment, `ratio` < 1 = lower and longer."""
-    x, sr = sf.read(os.path.join(SRC, name + '.ogg'), always_2d=True)
+    x, sr = sf.read(os.path.join(SRC, name + '.ogg'), always_2d=True); ratio *= take[0]
     x = np.repeat(x[:, :1], 2, 1) if x.shape[1] == 1 else x[:, :2]
     x = signal.resample_poly(x, int(round(1000 * SR / sr / ratio)), 1000, axis=0)
     a = np.abs(x).max(1)
@@ -53,6 +64,7 @@ def hiss(dur): return rng.standard_normal((int(dur * SR), 2)) * 0.3
 
 def drop(f0, f1, dur, bend=5.0, wave='saw', detune=0.012):
     """The laser: a detuned pair falling fast at first and then settling, one to each side."""
+    f0 = f1 + (f0 - f1) * take[1]; dur *= take[2]
     t = T(dur); f = f1 + (f0 - f1) * np.exp(-bend * t / dur); out = []
     for d in (-detune, detune):
         ph = np.cumsum(f * (1 + d)) / SR
@@ -60,6 +72,7 @@ def drop(f0, f1, dur, bend=5.0, wave='saw', detune=0.012):
     return np.stack(out, 1) * env(dur, 0.001, dur / 3)[:, None]
 
 def sub(f0, f1, dur, decay=None):
+    f0, f1 = f0 * take[3], f1 * take[3]
     t = T(dur); ph = np.cumsum(f1 + (f0 - f1) * np.exp(-t / (dur * 0.12))) / SR
     return both(np.sin(2 * np.pi * ph) * env(dur, 0.002, decay or dur / 3))
 
@@ -94,104 +107,120 @@ def finish(y, peak=0.92, cut=28, tail=-46):
 def gun(crack, body, growl, weight, extra=(), drive=2.2, ir=SMALL, wet=0.2, push=1.7):
     y = sat(mix(crack, body, growl, weight) * 0.8, drive)
     y = verb(mix((y, 1, 0), *extra), ir, wet)
-    return loud(y + 1.5 * bp(y, 650, 4500), push)  # the bite that small phone speakers can play, since they lose the sub
+    return loud(y + take[4] * bp(y, 650, 4500), push)  # the bite that small phone speakers can play, since they lose the sub
 
 def loud(y, push=1.7): return finish(sat(y / np.abs(y).max(), push))
 
-# ------------------------------------------------------------------ guns: i is the take, v wanders a little between them
-def v(i, by=0.035): return 1 + by * (0, 1, -1, 0.5)[i % 4]
-
+# ------------------------------------------------------------------ guns: i is the take
 def pistol(i):  # a hand cannon that fires light
-    return gun((rec(('shot_03', 'shot_01', 'shot_02')[i % 3], 0.85 * v(i)), 0.75, 0), (rec('laserLarge_000', 1.05 * v(i)), 0.8, 0),
+    return gun((rec(('shot_03', 'shot_01', 'shot_02')[i % 3], 0.85), 0.75, 0), (rec('laserLarge_000', 1.05), 0.8, 0),
                (lp(drop(1500, 95, 0.24, 6), 2600), 0.75, 0), (sub(170, 48, 0.3), 1.0, 0), [(hp(rec('bfh1_metal_hit_04', 1.3, 0.12), 300), 0.12, 0.07), (rec('bang_03', 0.8), 0.45, 0.005)], 2.6, BIG, 0.26, 2.6)
 def scatter(i):  # a wall of light: five drops at once over a cannon, then the pump
     fan = sum(np.pad(lp(drop(700 * k, 45 * k ** 0.5, 0.42, 7), 2200), ((int(j * 90), 5 * 90 - int(j * 90)), (0, 0))) for j, k in enumerate((1, 1.31, 1.68, 2.2, 2.9)))
     pump = mix((hp(rec('bfh1_metal_hit_03', 1.1, 0.14), 250), 0.24, 0), (hp(rec('bfh1_metal_hit_04', 0.9, 0.16), 250), 0.3, 0.13))
-    return gun((rec('cannon_02', 0.82 * v(i)), 1.0, 0), (rec('explosionCrunch_000', 0.9 * v(i)), 0.9, 0), (fan / 3, 0.9, 0),
+    return gun((rec(alt(i, 'cannon_02', 'cannon_01', 'cannon_05'), 0.82), 1.0, 0), (rec('explosionCrunch_000', 0.9), 0.9, 0), (fan / 3, 0.9, 0),
                (sub(120, 34, 0.7), 1.2, 0), [(pump, 1, 0.36), (rec('explosionCrunch_002', 0.7), 0.5, 0.01)], 3.2, BIG, 0.3, 3.0)
 def rail(i):  # the big one: a bolt of light tears the air, and the thunder follows
     tear = lp(drop(5200, 60, 0.75, 7, 'saw', 0.02), 4200)
-    return gun((rec('bang_05', 0.9 * v(i)), 1.0, 0), (rec('laserLarge_002', 0.62 * v(i)), 1.0, 0), (tear, 0.95, 0), (sub(150, 30, 1.1), 1.3, 0),
-               [(rec('explosionCrunch_003', 0.7 * v(i)), 0.5, 0.03), (bp(hiss(0.9), 500, 3000) * env(0.9, 0.05, 0.25)[:, None], 0.25, 0.05)], 2.6, HUGE, 0.34, 2.4)
+    return gun((rec(alt(i, 'bang_05', 'bang_03', 'bang_06'), 0.9), 1.0, 0), (rec('laserLarge_002', 0.62), 1.0, 0), (tear, 0.95, 0), (sub(150, 30, 1.1), 1.3, 0),
+               [(rec('explosionCrunch_003', 0.7), 0.5, 0.03), (bp(hiss(0.9), 500, 3000) * env(0.9, 0.05, 0.25)[:, None], 0.25, 0.05)], 2.6, HUGE, 0.34, 2.4)
 def marksman(i):  # one hard, tight snap with a thud behind it
-    return gun((rec('shot_02', 0.9 * v(i)), 1.0, 0), (rec('laserRetro_001', 0.62 * v(i)), 0.75, 0), (lp(drop(2600, 110, 0.2, 7, 'square'), 3000), 0.6, 0),
+    return gun((rec(alt(i, 'shot_02', 'bang_06', 'shot_01'), 0.9, 0.6), 1.0, 0), (rec('laserRetro_001', 0.62), 0.75, 0), (lp(drop(2600, 110, 0.2, 7, 'square'), 3000), 0.6, 0),
                (sub(190, 46, 0.34), 1.1, 0), [(rec('bang_06', 0.75, 0.5), 0.35, 0.01)], 2.4, BIG, 0.2)
 def arc(i):  # 12 to 16 a second, so each is short and low: a string of thumps with electricity on top
     zap = hp(hiss(0.1), 1800) * (rng.random((int(0.1 * SR), 1)) > 0.82) * 2.2 * env(0.1, 0.001, 0.035)[:, None]
-    return gun((rec('shot_01', 1.15 * v(i, 0.05), 0.13), 0.85, 0), (rec('laserRetro_000', 0.7 * v(i, 0.05), 0.16), 0.8, 0),
+    return gun((rec('shot_01', 1.15, 0.13), 0.85, 0), (rec('laserRetro_000', 0.7, 0.16), 0.8, 0),
                (lp(drop(1100, 120, 0.13, 5, 'square', 0.02), 2400), 0.8, 0), (sub(200, 72, 0.15, 0.05), 1.1, 0), [(zap, 0.32, 0)], 2.4, SMALL, 0.1)
 def arcEnd(i):  # power running down
-    t = T(0.7); w = drop(420, 45, 0.7, 3, 'saw') * (0.65 + 0.35 * np.sign(np.sin(2 * np.pi * (38 - 26 * t / 0.7) * t)))[:, None]
+    w = drop(420, 45, 0.7, 3, 'saw'); t = np.arange(len(w)) / SR; w = w * (0.65 + 0.35 * np.sign(np.sin(2 * np.pi * (38 - 26 * t / t[-1]) * t)))[:, None]
     c = hp(hiss(0.6), 1500) * (rng.random((int(0.6 * SR), 1)) > 0.97) * 3 * env(0.6, 0.002, 0.18)[:, None]
     return finish(verb(mix((lp(w, 1100), 1, 0), (c, 0.35, 0)), SMALL, 0.3))
 def orb(i):  # a mortar full of plasma
-    wob = rec('forceField_003', 0.75 * v(i), 0.5)
-    return gun((rec('cannon_01', 0.8 * v(i), 0.6), 0.9, 0), (rec('laserLarge_004', 0.7 * v(i)), 0.8, 0), (lp(drop(620, 58, 0.36, 4), 1400), 0.8, 0),
+    wob = rec('forceField_003', 0.75, 0.5)
+    return gun((rec(alt(i, 'cannon_01', 'cannon_04', 'cannon_02'), 0.8, 0.6), 0.9, 0), (rec('laserLarge_004', 0.7), 0.8, 0), (lp(drop(620, 58, 0.36, 4), 1400), 0.8, 0),
                (sub(130, 40, 0.45), 1.2, 0), [(wob, 0.35, 0.05)], 2.2, BIG, 0.22)
 def rocket(i):
     burn = rec('thrusterFire_000', 1.25, 1.5) * np.exp(-T(1.5) / 0.55)[:, None]
-    return gun((rec('cannon_04', 0.8), 1.0, 0), (rec('explosionCrunch_002', 0.85), 0.7, 0), (lp(drop(900, 50, 0.5, 5), 1500), 0.6, 0), (sub(120, 34, 0.6), 1.2, 0),
+    return gun((rec(alt(i, 'cannon_04', 'cannon_02', 'cannon_05'), 0.8), 1.0, 0), (rec('explosionCrunch_002', 0.85), 0.7, 0), (lp(drop(900, 50, 0.5, 5), 1500), 0.6, 0), (sub(120, 34, 0.6), 1.2, 0),
                [(burn, 0.75, 0.04), (bp(hiss(1.3), 300, 1800) * env(1.3, 0.05, 0.4)[:, None], 0.5, 0.05)], 2.4, BIG, 0.25)
 def saucer(i):  # flung off a rail: a slam, then a disc whirring away
     t = T(0.55); f = 95 + 150 * (1 - np.exp(-t / 0.12)); whir = both(2 * ((np.cumsum(f) / SR) % 1) - 1) * (0.55 + 0.45 * np.sin(2 * np.pi * 34 * t))[:, None] * env(0.55, 0.02, 0.2)[:, None]
-    return gun((rec('bfh1_metal_hit_05', 0.9 * v(i)), 0.8, 0), (rec('laserSmall_000', 0.7 * v(i)), 0.8, 0), (lp(drop(800, 90, 0.18, 5), 1800), 0.7, 0), (sub(170, 50, 0.3), 1.1, 0),
+    return gun((rec('bfh1_metal_hit_05', 0.9), 0.8, 0), (rec('laserSmall_000', 0.7), 0.8, 0), (lp(drop(800, 90, 0.18, 5), 1800), 0.7, 0), (sub(170, 50, 0.3), 1.1, 0),
                [(lp(whir, 1300), 0.6, 0.02)], 2.2)
 def chill(i):  # ten a second: a cold gust, no chime
-    g = bp(hiss(0.24), 350, 2600) * env(0.24, 0.012, 0.075)[:, None]
+    g = bp(hiss(0.24), 350 * take[1], 2600 * take[1]) * env(0.24, 0.012, 0.075)[:, None]
     return finish(verb(mix((g, 1.6, 0), (lp(drop(340, 130, 0.2, 3), 700), 0.6, 0), (sub(140, 70, 0.16, 0.05), 0.5, 0)), SMALL, 0.25))
 def explosion(i):
     b = ('explosionCrunch_003', 'explosionCrunch_001', 'chunky')[i]
-    return gun((rec('cannon_02', 0.62 * v(i)), 1.0, 0), (rec(b, (0.85, 0.8, 0.8)[i], 2.2), 1.1, 0), (lp(drop(500, 32, 0.9, 5), 700), 0.6, 0), (sub(95, 26, 1.3), 1.4, 0),
+    return gun((rec(alt(i, 'cannon_02', 'cannon_04', 'cannon_05'), 0.62), 1.0, 0), (rec(b, (0.85, 0.8, 0.8)[i], 2.2), 1.1, 0), (lp(drop(500, 32, 0.9, 5), 700), 0.6, 0), (sub(95, 26, 1.3), 1.4, 0),
                [(hp(rec('bfh1_rock_breaking_01', 0.8), 500), 0.22, 0.12)], 3.0, HUGE, 0.32, 2.3)
 
 # ------------------------------------------------------------------ fists and the Ion Cleaver
 def melee(i):
-    return gun((rec(('punch_05', 'punch_12', 'punch_20')[i], 0.85), 0.9, 0), (rec('bfh1_hit_07', 0.8 * v(i)), 1.0, 0), (rec('impactMetal_002', 0.9 * v(i)), 0.7, 0), (sub(160, 42, 0.3), 1.1, 0), (), 2.4, SMALL, 0.12)
+    return gun((rec(('punch_05', 'punch_12', 'punch_20')[i], 0.85), 0.9, 0), (rec(alt(i, 'bfh1_hit_07', 'bfh1_hit_06', 'bfh1_hit_07'), 0.8), 1.0, 0), (rec('impactMetal_002', 0.9), 0.7, 0), (sub(160, 42, 0.3), 1.1, 0), (), 2.4, SMALL, 0.12)
 def meleeKill(i):
-    return gun((rec(('punch_12', 'punch_05')[i], 0.7), 1.0, 0), (rec('explosionCrunch_000', 0.85 * v(i)), 0.9, 0), (rec('bfh1_hit_06', 0.75), 0.8, 0.01), (sub(130, 32, 0.6), 1.3, 0), [(hp(rec('bfh1_rock_breaking_01', 1.0, 0.4), 400), 0.25, 0.02)], 2.8, BIG, 0.2)
+    return gun((rec(alt(i, 'punch_12', 'punch_05', 'punch_20'), 0.7), 1.0, 0), (rec('explosionCrunch_000', 0.85), 0.9, 0), (rec('bfh1_hit_06', 0.75), 0.8, 0.01), (sub(130, 32, 0.6), 1.3, 0), [(hp(rec('bfh1_rock_breaking_01', 1.0, 0.4), 400), 0.25, 0.02)], 2.8, BIG, 0.2)
 def whoosh(i):
-    n = bp(hiss(0.26), 200, 1500) * np.sin(np.pi * T(0.26) / 0.26)[:, None] ** 2
+    n = bp(hiss(0.26), 200 * take[1], 1500 * take[1]) * np.sin(np.pi * T(0.26) / 0.26)[:, None] ** 2
     return finish(mix((n, 2, 0), (lp(drop(180, 70, 0.24, 2, 'sine'), 400), 0.4, 0.03)))
 def lunge(i):
-    n = bp(hiss(0.42), 150, 1300) * (np.sin(np.pi * T(0.42) / 0.42) ** 2)[:, None]
+    n = bp(hiss(0.42), 150 * take[1], 1300 * take[1]) * (np.sin(np.pi * T(0.42) / 0.42) ** 2)[:, None]
     return finish(mix((n, 2, 0), (rec('thrusterFire_003', 1.4, 0.4), 0.5, 0)))
+
+# The Cleaver hums like a transformer and cuts like a torch.
+def hum(f0, f1, dur, rate):
+    t = T(dur); f = (f0 + (f1 - f0) * t / dur) * take[0]
+    return lp(both(2 * ((np.cumsum(f) / SR) % 1) - 1) + both(2 * ((np.cumsum(f * 1.507) / SR) % 1) - 1) * 0.5, 900) * (0.75 + 0.25 * np.sin(2 * np.pi * rate * t))[:, None]
+def bladeWind(i):  # drawn back: the hum swells
+    h = hum(75, 170, 0.3, 27) * (np.sin(np.pi * T(0.3) / 0.3) ** 0.7)[:, None]
+    return finish(verb(mix((h, 1, 0), (rec('laserSmall_000', 0.6, 0.2), 0.4, 0), (whoosh(i), 0.35, 0.02)), SMALL, 0.2))
+def bladeCharge(i):
+    h = hum(80, 260, 0.45, 36) * (T(0.45) / 0.45)[:, None] ** 0.8
+    return finish(verb(mix((fade(h, 0.01, 0.08), 1, 0), (lunge(i), 0.4, 0)), SMALL, 0.2))
+def bladeStrike(i):  # the cut through air
+    n = bp(hiss(0.32), 250 * take[1], 2400 * take[1]) * np.sin(np.pi * T(0.32) / 0.32)[:, None] ** 2
+    return gun((n, 1.6, 0), (rec('laserLarge_003', 0.8), 0.7, 0.05), (lp(drop(700, 70, 0.34, 4), 1500), 0.8, 0.04), (sub(140, 48, 0.35), 0.9, 0.05), (), 2.0, SMALL, 0.25)
+def bladeKill(i):  # and through them: a sear on top of the heavy melee hit that plays with it
+    sear = bp(hiss(0.7), 600, 4500) * (rng.random((int(0.7 * SR), 1)) > 0.6) * env(0.7, 0.002, 0.16)[:, None]
+    return gun((rec('laserLarge_001', 0.7), 1.0, 0), (rec('explosionCrunch_000', 0.8), 0.7, 0), (lp(drop(1200, 45, 0.6, 5), 1600), 0.8, 0), (sub(130, 34, 0.7), 1.1, 0), [(sear, 0.6, 0.01)], 2.4, BIG, 0.25)
+def land(i): return finish(mix((rec('bfh1_hit_07', 1.1, 0.2), 0.8, 0), (sub(120, 55, 0.14), 0.8, 0), (rec('bfh1_metal_hit_05', 0.9, 0.1), 0.25, 0.01)), cut=45)
 
 # ------------------------------------------------------------------ what you are told: hits, kills, your own shield
 D = 146.83                                      # D3; the scale is D F G A C
 def st(n): return D * 2 ** (n / 12)
 def hit(i):  # a knock, felt more than heard
-    return finish(mix((rec('bfh1_wood_hit_02', 1.5 * v(i), 0.09), 1.0, 0), (bp(rec('shot_01', 1.3, 0.06), 600, 5000), 1.0, 0), (sub(320, 150, 0.07, 0.022), 0.7, 0)), cut=110)
+    return finish(mix((rec('bfh1_wood_hit_02', 1.5, 0.09), 1.0, 0), (bp(rec('shot_01', 1.3, 0.06), 600, 5000), 1.0, 0), (sub(320, 150, 0.07, 0.022), 0.7, 0)), cut=110)
 def head(i):  # the same knock with something cracking in it
-    return finish(mix((hit(0), 0.9, 0), (hp(rec('bfh1_glass_hit_01', 0.6, 0.16), 700), 0.7, 0.004), (bp(rec('shot_02', 1.0, 0.1), 500, 4000), 0.8, 0), (rec('bfh1_metal_hit_04', 1.2 * v(i), 0.14), 0.7, 0), (sub(420, 110, 0.12, 0.04), 0.9, 0)), cut=70)
+    return finish(mix((hit(i), 0.9, 0), (hp(rec('bfh1_glass_hit_01', 0.6, 0.16), 700), 0.7, 0.004), (bp(rec('shot_02', 1.0, 0.1), 500, 4000), 0.8, 0), (rec('bfh1_metal_hit_04', 1.2, 0.14), 0.7, 0), (sub(420, 110, 0.12, 0.04), 0.9, 0)), cut=70)
 def kill(i):  # a door slams on them, and two low notes say it was you
-    stab = mix((note(st(0), 0.5, 0.16, 3.0), 0.8, 0), (note(st(7), 0.5, 0.16, 3.0), 0.7, 0.0), (note(st(12), 0.55, 0.18, 2.4), 0.7, 0.075), (note(st(19), 0.5, 0.15, 1.8), 0.35, 0.075))
-    return finish(verb(mix((sat(mix((rec('impactMetal_003', 0.9), 0.9, 0), (rec('bfh1_hit_07', 0.9), 0.8, 0), (sub(150, 42, 0.35), 1.1, 0)), 2.0), 0.8, 0), (stab, 0.55, 0.01)), SMALL, 0.22))
+    stab = mix((note(st(0), 0.5, 0.16, 3.0), 0.8, 0), (note(st(7), 0.5, 0.16, 3.0), 0.7, 0.0), (note(st(12), 0.55, 0.18, 2.4), 0.7, 0.075), (note(st(alt(i, 19, 15, 24)), 0.5, 0.15, 1.8), 0.35, 0.075))
+    return finish(verb(mix((sat(mix((rec(alt(i, 'impactMetal_003', 'impactMetal_000', 'impactMetal_002'), 0.9), 0.9, 0), (rec('bfh1_hit_07', 0.9), 0.8, 0), (sub(150, 42, 0.35), 1.1, 0)), 2.0), 0.8, 0), (stab, 0.55, 0.01)), SMALL, 0.22))
 def spree(i):  # laid over the kill from the second in a row; code raises its pitch each time
     y = mix(*[(note(st(n), 0.7, 0.24, 2.6), 0.6, k * 0.055) for k, n in enumerate((0, 7, 12, 15, 19))], (rec('laserLarge_003', 0.8), 0.35, 0), (sub(150, 50, 0.4), 0.7, 0))
     return finish(verb(y, BIG, 0.3))
 def shieldPop(i):  # glass under pressure
-    return gun((rec('bfh1_glass_breaking_01', 0.62), 0.6, 0), (rec('laserLarge_001', 0.8), 0.7, 0), (lp(drop(1300, 80, 0.4, 5, 'square'), 1700), 0.6, 0), (sub(170, 45, 0.4), 1.0, 0), (), 2.0, BIG, 0.25)
+    return gun((rec('bfh1_glass_breaking_01', alt(i, 0.62, 0.55, 0.7)), 0.6, 0), (rec('laserLarge_001', 0.8), 0.7, 0), (lp(drop(1300, 80, 0.4, 5, 'square'), 1700), 0.6, 0), (sub(170, 45, 0.4), 1.0, 0), (), 2.0, BIG, 0.25)
 def shieldCharge(i):
-    t = T(1.0); f = 70 * 2 ** (1.6 * t); y = both(2 * ((np.cumsum(f) / SR) % 1) - 1) * (np.minimum(1, t / 0.3) * np.minimum(1, (1.0 - t) / 0.2))[:, None]
+    t = T(1.0); f = 70 * take[0] * 2 ** (1.6 * t); y = both(2 * ((np.cumsum(f) / SR) % 1) - 1) * (np.minimum(1, t / 0.3) * np.minimum(1, (1.0 - t) / 0.2))[:, None]
     return finish(verb(mix((lp(y, 750), 1, 0), (rec('sfx_08a', 0.7), 0.3, 0.1)), SMALL, 0.3))
 def beep(i):  # shield gone: a low pulse like a heartbeat, twice a second
     return finish(mix((lp(drop(210, 105, 0.16, 3, 'square'), 620), 0.8, 0), (sub(130, 60, 0.18, 0.06), 1.0, 0)))
 def death(i):
     return finish(verb(mix((lp(drop(330, 38, 0.9, 2.4), 900), 0.9, 0), (rec('impactMetal_000', 0.7), 0.8, 0), (sub(110, 30, 0.8), 1.0, 0)), BIG, 0.3))
 def gib(i):
-    return gun((rec('cannon_05', 0.7), 1.0, 0), (rec('explosionCrunch_001', 0.95), 1.0, 0), (lp(drop(700, 40, 0.5, 6), 1000), 0.5, 0), (sub(120, 30, 0.8), 1.3, 0), [(hp(rec('bfh1_metal_falling_02', 0.8), 250), 0.3, 0.2)], 2.8, BIG, 0.25)
+    return gun((rec(alt(i, 'cannon_05', 'cannon_02', 'cannon_01'), 0.7), 1.0, 0), (rec('explosionCrunch_001', 0.95), 1.0, 0), (lp(drop(700, 40, 0.5, 6), 1000), 0.5, 0), (sub(120, 30, 0.8), 1.3, 0), [(hp(rec('bfh1_metal_falling_02', 0.8), 250), 0.3, 0.2)], 2.8, BIG, 0.25)
 def pickup(i):
-    y = mix((rec('bfh1_metal_hit_05', 1.2, 0.2), 0.7, 0), (note(st(7), 0.4, 0.12, 2.5), 0.6, 0.02), (note(st(12), 0.5, 0.16, 2.2), 0.7, 0.085), (sub(180, 75, 0.2), 0.7, 0))
+    y = mix((rec('bfh1_metal_hit_05', 1.2, 0.2), 0.7, 0), (note(st(alt(i, 7, 5, 7)), 0.4, 0.12, 2.5), 0.6, 0.02), (note(st(alt(i, 12, 12, 15)), 0.5, 0.16, 2.2), 0.7, 0.085), (sub(180, 75, 0.2), 0.7, 0))
     return finish(verb(y, SMALL, 0.2))
 
 # ------------------------------------------------------------------ hands and things in the air
 def reload(i): return finish(mix((rec('bfh1_metal_hit_03', 1.0, 0.16), 0.8, 0), (sub(220, 90, 0.08), 0.5, 0), (rec('bfh1_metal_hit_04', 0.85, 0.2), 1.0, 0.3), (sub(200, 70, 0.12), 0.7, 0.3)), cut=60)
 def swap(i): return finish(mix((rec('bfh1_metal_hit_04', 1.35, 0.1), 0.7, 0), (rec('bfh1_metal_hit_05', 1.15, 0.2), 1.0, 0.18), (sub(180, 80, 0.1), 0.5, 0.18)), cut=60)
 def empty(i): return finish(mix((rec('bfh1_metal_hit_05', 1.9, 0.07), 1, 0)), cut=120)
-def throw(i): return finish(mix((rec('bfh1_metal_hit_04', 1.7, 0.06), 0.4, 0), (whoosh(0), 0.9, 0.03)), cut=60)
-def bounce(i): return finish(mix((rec('impactMetal_004', 1.7 * v(i), 0.12), 1, 0), (rec('bfh1_metal_hit_04', 1.3, 0.1), 0.6, 0)), cut=80)
+def throw(i): return finish(mix((rec('bfh1_metal_hit_04', 1.7, 0.06), 0.4, 0), (whoosh(i), 0.9, 0.03)), cut=60)
+def bounce(i): return finish(mix((rec('impactMetal_004', 1.7, 0.12), 1, 0), (rec('bfh1_metal_hit_04', 1.3, 0.1), 0.6, 0)), cut=80)
 def orbBounce(i): return finish(verb(mix((rec('impactMetal_004', 0.9, 0.3), 0.8, 0), (lp(drop(420, 95, 0.24, 4), 900), 0.8, 0)), SMALL, 0.25))
-def ricochet(i): return finish(verb(mix((rec('bfh1_metal_hit_04', 0.8 * v(i), 0.25), 0.9, 0), (rec('impactMetal_002', 1.2, 0.2), 0.8, 0), (lp(drop(900, 180, 0.2, 4), 1500), 0.4, 0)), SMALL, 0.25))
+def ricochet(i): return finish(verb(mix((rec('bfh1_metal_hit_04', 0.8, 0.25), 0.9, 0), (rec('impactMetal_002', 1.2, 0.2), 0.8, 0), (lp(drop(900, 180, 0.2, 4), 1500), 0.4, 0)), SMALL, 0.25))
 def discHit(i): return gun((rec('punch_20', 0.9), 0.8, 0), (rec('bfh1_metal_hit_05', 0.8), 0.9, 0), (lp(drop(900, 80, 0.2, 5), 1600), 0.7, 0), (sub(160, 45, 0.28), 1.1, 0))
 
 # ------------------------------------------------------------------ after the match. The code plays xpTick up the scale as the bar fills, and coin as each Bolt lands
@@ -224,13 +253,14 @@ def start(i):  # GO: doors blow open
 
 # name: (recipe, takes, level (your own, 0-1), is a real recording, has a far version)
 BANK = {
-    'pistol': (pistol, 3, .82, 1, 1), 'scatter': (scatter, 3, .96, 1, 1), 'rail': (rail, 2, .9, 1, 1), 'marksman': (marksman, 3, .78, 1, 1),
-    'arc': (arc, 4, .62, 1, 1), 'arcEnd': (arcEnd, 1, .34, 1, 0), 'orb': (orb, 2, .76, 1, 1), 'rocket': (rocket, 1, .86, 1, 1), 'saucer': (saucer, 2, .72, 1, 0),
-    'chill': (chill, 3, .3, 1, 0), 'explosion': (explosion, 3, .92, 1, 1), 'melee': (melee, 3, .8, 1, 0), 'meleeKill': (meleeKill, 2, .86, 1, 0),
-    'whoosh': (whoosh, 1, .3, 1, 0), 'lunge': (lunge, 1, .36, 1, 0), 'hit': (hit, 3, .34, 1, 0), 'head': (head, 2, .5, 1, 0), 'kill': (kill, 1, .56, 0, 0), 'spree': (spree, 1, .42, 0, 0),
-    'shieldPop': (shieldPop, 1, .74, 1, 0), 'shieldCharge': (shieldCharge, 1, .24, 0, 0), 'beep': (beep, 1, .26, 0, 0), 'death': (death, 1, .5, 1, 0), 'gib': (gib, 1, .88, 1, 0),
-    'pickup': (pickup, 1, .4, 0, 0), 'reload': (reload, 1, .3, 1, 0), 'swap': (swap, 1, .24, 1, 0), 'empty': (empty, 1, .22, 1, 0), 'throw': (throw, 1, .26, 1, 0),
-    'bounce': (bounce, 2, .26, 1, 0), 'orbBounce': (orbBounce, 1, .4, 1, 0), 'ricochet': (ricochet, 2, .5, 1, 0), 'discHit': (discHit, 1, .7, 1, 0),
+    'pistol': (pistol, 3, .82, 1, 1), 'scatter': (scatter, 3, .96, 1, 1), 'rail': (rail, 3, .9, 1, 1), 'marksman': (marksman, 3, .78, 1, 1),
+    'arc': (arc, 4, .62, 1, 1), 'arcEnd': (arcEnd, 3, .34, 1, 0), 'orb': (orb, 3, .76, 1, 1), 'rocket': (rocket, 3, .86, 1, 1), 'saucer': (saucer, 3, .72, 1, 0),
+    'chill': (chill, 3, .3, 1, 0), 'explosion': (explosion, 3, .92, 1, 1), 'melee': (melee, 3, .8, 1, 0), 'meleeKill': (meleeKill, 3, .86, 1, 0),
+    'bladeWind': (bladeWind, 3, .42, 1, 0), 'bladeCharge': (bladeCharge, 3, .4, 1, 0), 'bladeStrike': (bladeStrike, 3, .66, 1, 0), 'bladeKill': (bladeKill, 3, .74, 1, 0), 'land': (land, 3, .14, 1, 0),
+    'whoosh': (whoosh, 3, .3, 1, 0), 'lunge': (lunge, 3, .36, 1, 0), 'hit': (hit, 3, .34, 1, 0), 'head': (head, 3, .5, 1, 0), 'kill': (kill, 3, .56, 0, 0), 'spree': (spree, 1, .42, 0, 0),
+    'shieldPop': (shieldPop, 3, .74, 1, 0), 'shieldCharge': (shieldCharge, 3, .24, 0, 0), 'beep': (beep, 1, .26, 0, 0), 'death': (death, 3, .5, 1, 0), 'gib': (gib, 3, .88, 1, 0),
+    'pickup': (pickup, 3, .4, 0, 0), 'reload': (reload, 3, .3, 1, 0), 'swap': (swap, 3, .24, 1, 0), 'empty': (empty, 3, .22, 1, 0), 'throw': (throw, 3, .26, 1, 0),
+    'bounce': (bounce, 3, .26, 1, 0), 'orbBounce': (orbBounce, 3, .4, 1, 0), 'ricochet': (ricochet, 3, .5, 1, 0), 'discHit': (discHit, 3, .7, 1, 0),
     'cardIn': (cardIn, 1, .45, 0, 0), 'xpTick': (xpTick, 1, .34, 0, 0), 'xpFill': (xpFill, 1, .26, 0, 0), 'xpFull': (xpFull, 1, .46, 0, 0), 'coin': (coin, 4, .4, 0, 0), 'coins': (coins, 1, .5, 0, 0),
     'levelUp': (levelUp, 1, .6, 0, 0), 'unlock': (unlock, 1, .5, 0, 0), 'win': (win, 1, .6, 0, 0), 'lose': (lose, 1, .5, 0, 0), 'start': (start, 1, .6, 0, 0),
 }
@@ -279,10 +309,15 @@ def main():
         parts.append(np.concatenate([y, np.zeros((pad, 2))])); rows.append(f'\t\t{name} = {{ {at:.2f}, {at + len(y) / SR:.3f} }},'); at += (len(y) + pad) / SR
     parts.append(np.zeros((int(0.1 * SR), 2))); at = 0.1
     for name, (make, takes, level, sampled, distant) in BANK.items():
-        ys = [make(i) for i in range(takes)]
+        ys = []
+        for i in range(takes):
+            set_take(name, i if takes < 4 or name == 'arc' else 0); ys.append(make(i))
+        set_take(name, 0)
+        if name != 'coin':  # no take louder than another, going by the loudest tenth of a second
+            power = [np.sqrt(np.convolve((y ** 2).mean(1), np.ones(SR // 10) / (SR // 10)).max()) for y in ys]; ys = [y * min(power) / q for y, q in zip(ys, power)]
         for i, y in enumerate(ys): put(f'{name}_{i + 1}', y)
-        if distant: put(f'{name}_far_1', far(ys[0], SMALL if name == 'arc' else HUGE))
-        r = f'takes = {takes}, level = {level}' + (', sampled = true' if sampled else '') + (f', far = {{ takes = 1, level = {level * 0.95:.2f} }}' if distant else '')
+        for i in range(2 if distant else 0): put(f'{name}_far_{i + 1}', far(ys[i], SMALL if name == 'arc' else HUGE))
+        r = f'takes = {takes}, level = {level}' + (', sampled = true' if sampled else '') + (f', far = {{ takes = 2, level = {level * 0.95:.2f} }}' if distant else '')
         levels.append(f'\t\t{name} = {{ {r} }},')
     ogg(np.concatenate(parts), os.path.join(HOME, 'bank.ogg'))
     ogg(confetti(), os.path.join(HOME, 'amb_confetti2.ogg'))
