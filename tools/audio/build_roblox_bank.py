@@ -146,10 +146,10 @@ def rocket(i):
     burn = rec('thrusterFire_000', 1.25, 1.5) * np.exp(-T(1.5) / 0.55)[:, None]
     return gun((rec(alt(i, 'cannon_04', 'cannon_02', 'cannon_05'), 0.8), 1.0, 0), (rec('explosionCrunch_002', 0.85), 0.7, 0), (lp(drop(900, 50, 0.5, 5), 1500), 0.6, 0), (sub(120, 34, 0.6), 1.2, 0),
                [(burn, 0.75, 0.04), (bp(hiss(1.3), 300, 1800) * env(1.3, 0.05, 0.4)[:, None], 0.5, 0.05)], 2.4, BIG, 0.25)
-def saucer(i):  # flung off a rail: a slam, then a disc whirring away
-    t = T(0.55); f = 95 + 150 * (1 - np.exp(-t / 0.12)); whir = both(2 * ((np.cumsum(f) / SR) % 1) - 1) * (0.55 + 0.45 * np.sin(2 * np.pi * 34 * t))[:, None] * env(0.55, 0.02, 0.2)[:, None]
-    return gun((rec('bfh1_metal_hit_05', 0.9), 0.8, 0), (rec('laserSmall_000', 0.7), 0.8, 0), (lp(drop(800, 90, 0.18, 5), 1800), 0.7, 0), (sub(170, 50, 0.3), 1.1, 0),
-               [(lp(whir, 1300), 0.6, 0.02)], 2.2)
+def saucer(i):  # flung off a rail: a quick snap, then a small disc whirring up and away
+    t = T(0.34); f = 150 + 260 * (1 - np.exp(-t / 0.07)); whir = both(2 * ((np.cumsum(f) / SR) % 1) - 1) * (0.55 + 0.45 * np.sin(2 * np.pi * 48 * t))[:, None] * env(0.34, 0.012, 0.11)[:, None]
+    return gun((rec('bfh1_metal_hit_05', 1.3), 0.8, 0), (rec('laserSmall_000', 1.05), 0.8, 0), (lp(drop(1200, 140, 0.12, 5), 2500), 0.75, 0), (sub(210, 70, 0.2), 0.9, 0),
+               [(lp(whir, 2000), 0.7, 0.01)], 2.2, SMALL, 0.12)
 def chill(i):  # ten a second: a cold gust, no chime
     g = bp(hiss(0.24), 350 * take[1], 2600 * take[1]) * env(0.24, 0.012, 0.075)[:, None]
     return finish(verb(mix((g, 1.6, 0), (lp(drop(340, 130, 0.2, 3), 700), 0.6, 0), (sub(140, 70, 0.16, 0.05), 0.5, 0)), SMALL, 0.25))
