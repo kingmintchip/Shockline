@@ -97,6 +97,17 @@ return {
 	M_spindle = { map = "spindle", length = 6, live = 9, cam = { { 0, { -28, 6.4, 1 }, { 2, 0, 0 }, 60 }, { 6, { -18, 4.6, 1 }, { 8, 0, 0 }, 60 } } },
 	M_starlite = { map = "starlite", length = 6, live = 9, cam = { { 0, { -18, 7.5, -14 }, { 2, 2.8, 2 }, 62 }, { 6, { -14, 7.2, -17 }, { 2, 2.8, 2 }, 62 } } },
 	M_whirligig = { map = "whirligig", length = 6, live = 9, cam = { { 0, { -23.5, 7.8, -21.5 }, { 2, 0, 0 }, 62 }, { 6, { -12, 7.4, -21.5 }, { 3, 1, 0 }, 62 } } },
+	-- the second set of thumbnails: only who is there and on which map. CaptureKit.luau poses them and sets the camera.
+	T1 = { map = "confetti", still = true,
+		figures = { { -4, 0, 9, look = { -14, 9 }, gun = "carbine", team = 2, shape = "classic" }, { -4, 0, 12, look = { -14, 12 }, gun = "carbine", team = 2, shape = "heavy" } },
+		cam = { { 0, { -14, 1.6, 9 }, { 0, 3, 9 }, 55 } } },
+	T2 = { map = "palmside", still = true,
+		figures = { { -12, 0, 1, look = { -26, 1 }, gun = "carbine", team = 2, shape = "classic" }, { -10, 0, 4, look = { -26, 4 }, gun = "pistol", team = 2, shape = "tall" } },
+		cam = { { 0, { -24, 1.6, 1 }, { 0, 2, 1 }, 55 } } },
+	T3 = { map = "halcyon", still = true,
+		figures = { { -20, 0, -16, look = { -26, -16 }, gun = "rocket", team = 1, shape = "classic", pitch = 0.5 },
+			{ -12, 0, -17, look = { -26, -17 }, gun = "carbine", team = 2, shape = "classic" }, { -10, 0, -14, look = { -26, -14 }, gun = "carbine", team = 2, shape = "tall" } },
+		cam = { { 0, { -24, 1, -16 }, { -10, 2, -16 }, 50 } } },
 	order = {
 		stills = { "S1", "S1b", "S2", "S3", "S4", "S7a", "S5", "S7b", "S6", "S7c", "S7d" },
 		-- each shot more than once, so there is a choice
