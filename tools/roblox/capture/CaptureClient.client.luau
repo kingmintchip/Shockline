@@ -118,7 +118,108 @@ local function clear(at: Vector3): boolean
 	return workspace:Raycast(eye, (at - eye) * 0.97, params) == nil and workspace:Raycast(low, (at - low) * 0.97, params) == nil
 end
 
+-- ---------------------------------------------------------------- playing by itself
+local quarry: Model? = nil
+local side, turnAt, hopAt = 1, 0, 0
+local seen: { [Model]: { pos: Vector3, vel: Vector3 } } = {}
+
+local function resetFight()
+	quarry, side, turnAt, hopAt = nil, 1, 0.9, 1.4
+	table.clear(seen)
+end
+
+-- Can we step this way: no wall, and floor no more than a low step down?
+local function open(from: Vector3, dir: Vector3): boolean
+	local map = workspace:FindFirstChild("ShocklineMap")
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { map and map:FindFirstChild("Collision") :: any }
+	return workspace:Raycast(from, dir * 1.6 * S, params) == nil
+		and workspace:Raycast(from + dir * 1.2 * S, Vector3.new(0, -1.6 * S, 0), params) ~= nil
+end
+
+local function fight(t: number, dt: number)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = aliveHum(player.Character)
+	if not root or not hum then
+		return
+	end
+	local eye, gun = camera.CFrame.Position, T.Weapons[shot.gun]
+	-- how everyone moves, smoothed, to shoot ahead of them
+	for _, m in targets do
+		if aliveHum(m) then
+			local pos, was = m:GetPivot().Position, seen[m]
+			if was then
+				local vel = (pos - was.pos) / math.max(dt, 1 / 240)
+				was.vel = was.vel:Lerp(vel, 1 - math.exp(-10 * dt))
+				was.pos = pos
+			else
+				seen[m] = { pos = pos, vel = Vector3.zero }
+			end
+		end
+	end
+	if not aliveHum(quarry) then
+		quarry = nil
+		local best = math.huge
+		for _, m in targets do
+			local d = (m:GetPivot().Position - eye).Magnitude
+			if aliveHum(m) and d < best and clear(m:GetPivot().Position) then
+				quarry, best = m, d
+			end
+		end
+	end
+	local foe = quarry
+	if not foe or not seen[foe] then
+		Weapons.setTrigger(false)
+		aimAt(if lookDir then eye + lookDir * 10 else v3(shot.look), t, dt, 6)
+		player:Move(Vector3.zero, false)
+		return
+	end
+	local feet = seen[foe].pos - Vector3.new(0, Hitbox.rootHeight(foe), 0)
+	local away = (feet - root.Position) * Vector3.new(1, 0, 1)
+	local gap = away.Magnitude
+	local fly = gun.kind == "projectile" and T.Projectiles[gun.projectile]
+	local vel = seen[foe].vel * Vector3.new(1, 0, 1)
+	local lead = if fly then vel * (gap / fly.speed) else Vector3.zero
+	local bare = (foe:GetAttribute("Shield") or 0) <= 0
+	local up = if shot.gun == "rocket" then 0.15 * S
+		elseif shot.gun == "orb" then 0.9 * S
+		elseif shot.gun == "carbine" and bare then Hitbox.headHeight()
+		else Hitbox.CHEST
+	local at = feet + lead + Vector3.new(0, up, 0)
+	local off = aimAt(at, t, dt, 11)
+	-- strafe, close in or back off, and hop now and then
+	local ahead = away.Unit
+	local across = Vector3.new(-ahead.Z, 0, ahead.X)
+	if t > turnAt or not open(root.Position, across * side) then
+		side, turnAt = -side, t + 0.7 + 0.5 * math.abs(math.sin(t * 7))
+	end
+	local near = shot.near * S
+	local push = if gap > near * 1.2 then 1 elseif gap < near * 0.7 then -0.7 else 0
+	local go = ahead * push + (if open(root.Position, across * side) then across * side * 0.8 else Vector3.zero)
+	if push ~= 0 and not open(root.Position, ahead * math.sign(push)) then
+		go = across * side
+	end
+	player:Move(if go.Magnitude > 0.05 and t > 0 then go.Unit else Vector3.zero, false)
+	if t > hopAt and shot.gun ~= "blade" then
+		hopAt = t + 2.1
+		hum.Jump = true
+	end
+	if shot.gun == "blade" then
+		if t > 0.5 and (Weapons.isLocked() or gap < T.Weapons.blade.hitRange) then
+			Weapons.melee()
+		end
+		return
+	end
+	local reach = if shot.gun == "scatter" then 5 * S elseif shot.gun == "arc" then 14 * S else 60 * S
+	Weapons.setTrigger(t > (if shot.rush then 0.9 else 0.5) and gap < reach and off < (if fly then 0.05 else 0.07) and clear(at))
+end
+
 local function firstPerson(t: number, dt: number)
+	if shot.first == "fight" then
+		fight(t, dt)
+		return
+	end
 	local foe = targets[1]
 	local live = aliveHum(foe) ~= nil
 	local ahead = v3(shot.look)
@@ -339,6 +440,7 @@ local function onMessage(what: string, id: string?, who: { Model }?)
 	elseif what == "play" then
 		local s = Shots[id :: string]
 		targets, lookDir, struck = who or {}, nil, false
+		resetFight()
 		setWall(s.stage)
 		setDim(s)
 		start = os.clock() + (if s.still then 0 else SLATE)

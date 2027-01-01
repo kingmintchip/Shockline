@@ -132,7 +132,7 @@ local function cast(shot): { any }
 	local mine = Units.teamIndex(me())
 	for i, f in shot.foes do
 		-- enemies of the player; with two, one from each side
-		local team = if #shot.foes > 1 then i else 3 - (mine or 1)
+		local team = if #shot.foes > 1 and shot.first ~= "fight" then i else 3 - (mine or 1)
 		for u in Units.state do
 			if not Units.isPlayer(u) and Units.teamIndex(u) == team and not table.find(list, u) then
 				list[i] = u
@@ -212,6 +212,23 @@ game:GetService("RunService").Heartbeat:Connect(function()
 		if not st or not st.alive then
 			release(u)
 		end
+	end
+end)
+
+-- From here on this foe thinks for itself, and is a normal bot.
+local function wake(u)
+	actors[u] = nil
+	Bots.add(u, u.Name)
+	Bots.spawned(u)
+end
+
+-- Nothing hurts the player while they film.
+local safe = false
+game:GetService("RunService").Heartbeat:Connect(function()
+	local p = safe and me()
+	local st = p and Units.state[p]
+	if st and st.alive then
+		st.shield, st.health = T.maxShield, T.maxHealth
 	end
 end)
 
@@ -344,6 +361,7 @@ local function film(id: string, shot)
 	if shot.still or shot.figures then
 		clearBots()
 	end
+	safe = shot.first == "fight"
 	if shot.first then
 		mark(shot)
 	else
@@ -384,7 +402,7 @@ local function film(id: string, shot)
 		until_("the lanes to start", 45, on)
 		standAt(me().Character :: Model, v3(shot.at), v3(shot.look))
 	elseif not shot.fresh then
-		task.wait(1.5) -- everything has loaded and settled
+		task.wait(shot.live or 1.5) -- everything has loaded and settled
 		if not shot.still and workspace:GetAttribute("CaptureHold") then
 			workspace:SetAttribute("CaptureNext", false)
 			say("armed " .. id)
@@ -417,6 +435,10 @@ local function film(id: string, shot)
 					walk(u)
 				end
 			end)
+		elseif shot.first == "fight" and not shot.rush then
+			for _, u in foes do
+				wake(u)
+			end
 		elseif not shot.fall then
 			for _, u in foes do
 				walk(u)
@@ -430,6 +452,7 @@ local function film(id: string, shot)
 		task.wait(math.max(0, shot.length - (os.clock() - start)))
 	end
 	remote:FireAllClients("black")
+	safe = false
 	releaseAll()
 	figures:ClearAllChildren()
 end
@@ -453,6 +476,7 @@ local function run(list: string)
 		if not ok then
 			warn(`[Capture] {id}: {err}`)
 			table.insert(failed, `{id}: {err}`)
+			safe = false
 			releaseAll()
 			figures:ClearAllChildren()
 			touched = true
