@@ -1,4 +1,4 @@
--- The settings menu: a slider each for look speed, zoomed look speed, field of view and volume, on a controller its vibration,
+-- The settings menu: a slider each for look speed, zoomed look speed, field of view, volume and the lobby's music, on a controller its vibration,
 -- and on touch, moving the buttons.
 -- Only the look speed of what you are playing with is shown. Changes count at once and save themselves (Settings.luau).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,6 +25,7 @@ local SLIDERS = {
 	zoomed = { text = "Speed when zoomed", show = speed },
 	fov = { text = "Field of view", show = function(v: number) return `{v}°` end },
 	volume = { text = "Volume", show = function(v: number) return `{math.round(v * 100)}%` end },
+	music = { text = "Lobby music", show = function(v: number) return `{math.round(v * 100)}%` end },
 	rumble = { text = "Vibration", show = function(v: number) return `{math.round(v * 100)}%` end },
 }
 
@@ -125,6 +126,7 @@ local function draw(page: Menus.Page)
 	slider("zoomed")
 	slider("fov")
 	slider("volume")
+	slider("music")
 	local pad = using == Enum.PreferredInput.Gamepad
 	if pad then
 		slider("rumble")
@@ -139,7 +141,7 @@ local function draw(page: Menus.Page)
 		page.y -= 44 -- beside it
 	end
 	Menus.button("normal", "Back to normal", false, function()
-		for _, name in { mine, "zoomed", "fov", "volume" } do
+		for _, name in { mine, "zoomed", "fov", "volume", "music" } do
 			Settings.set(name, nil)
 		end
 		if pad then

@@ -151,7 +151,10 @@ In Studio, check:
   bounce sounds like. Every map has Confetti's echo for now; each has its own ambience loop.
 - Roblox plays only uploaded files. Import them with Studio's Asset Manager while signed in as the game's owner, then put
   each asset id in `SoundIds.luau`. A file without an id is silent. A new gun needs its volume in `OWN` in the recorder.
-- They are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
+- The lobby's rooms have a song each (`music_` and the room's name in `SoundIds.luau`), by numimg, from Roblox's licensed music. They are used
+  by id, so they cost no upload. Roblox can take a licensed song away at any time: the log (F9) then says it has not loaded, the lobby
+  plays the map's ambience instead, and another id goes in its place. Each song goes on where it left off at your last visit.
+- Our uploads are private to the account that uploads them, so a copy of the game on another account needs its own uploads.
 - Licenses: the recordings are CC0 and the rest is ours (`art/audio/CREDITS.md`), so all of it may be uploaded.
 
 ## Cheat checks
@@ -450,7 +453,7 @@ Roblox's Input Action System.
 - **Menus** (`client/Menus.luau`): buttons at the left edge (one button on touch) and one panel. A menu adds itself with `Menus.add` and draws its rows;
   freeing the mouse, stopping fire, fitting phones and controller use are done for it. Input picks its key up by itself.
 - **Settings** (M, D-pad down, or the Settings button): look speed for what you are playing with, speed when zoomed, field of
-  view (60 to 105 degrees up and down) and volume, and with a controller its vibration. Look speeds multiply the player's own Roblox sensitivity.
+  view (60 to 105 degrees up and down), volume and the lobby's music, and with a controller its vibration. Look speeds multiply the player's own Roblox sensitivity.
 - **Move buttons** (touch): drag a button, tap it to change its size. Places are kept in jump button widths from Roblox's
   jump button, so they suit another device too. Buttons can't cover Roblox's thumbstick area or the menu buttons, and the
   thumbstick and jump button themselves stay where Roblox puts them.
@@ -463,7 +466,7 @@ In Studio, check:
 - The match bars, score and menu buttons sit clear of the top bar and each other, on a phone too.
 - Turning feels even at look speeds of 0.2 and 3, for mouse, stick and thumb, and the view still stops straight up and down.
 - On a phone: drag Fire, press Done, and Fire works in its new place. No button fires while you move it.
-- Volume at 0 is silent, once the sounds are uploaded.
+- Volume at 0 is silent, once the sounds are uploaded. Lobby music at 0 stops only the music.
 - Settings survive leaving and rejoining (needs access to API services).
 
 ## Modes and voting

@@ -66,6 +66,9 @@ return {
 	melee_far_1 = 92244966513335,
 	melee_far_2 = 82397406957442,
 	melt_1 = 102935266707826,
+	music_arcade = 131297656503609, -- "X broken clocks"; the lobby's three songs are by numimg, from Roblox's licensed music (Creator Store)
+	music_orbit = 73197087155382, -- "XX roads merging"
+	music_rec = 72568998079108, -- "XVI trees melting"
 	orbBounce_1 = 121836506588866,
 	orb_1 = 134483591547701,
 	orb_2 = 135351378930415,
