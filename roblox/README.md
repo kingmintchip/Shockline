@@ -294,7 +294,8 @@ In Studio, set `Codes` (text, as above) on `ServerScriptService.Shockline.Main`,
 
 ## Shop
 The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates, keys or anything random, and nothing that changes a fight.
-**Nothing is on sale for Robux until product ids are filled in**; until then those offers say "Coming soon". Bolts offers work.
+**An offer is on sale for Robux once its product id is in `Shop.PRODUCTS`**; without one it says "Coming soon". All 16 have one. The
+seasonal hats don't yet: their prices need the owner's OK first.
 - **What is sold**: `src/shared/Shop.luau` has prices, sets, the starter pack and the daily stock. An offer appears once all its
   items are in `Cosmetics.luau`, and never if one of them is free.
 - **Today**: three skins (one of each rarity, for three different guns) and two Bolts items. They change at midnight UTC with
@@ -309,7 +310,8 @@ The approved plan's launch shop: 16 offers for Robux and 12 for Bolts. No crates
   delivery code, and is ignored outside Studio. Leave `UnlockAll` off, or you own everything already.
 - `lune run tools/roblox/test_shop.luau` tests it: disconnects, crashes, failed saves, double purchases.
 
-To put it on sale (only with the owner's OK, and only after the game has moved to its community, since products may not move with it):
+The products belong to the game on the owner's own account, and may not move with it if it goes to a community. To put another offer
+on sale (only with the owner's OK on its price):
 1. In the Creator Hub, under Monetization, make one developer product for each Robux offer, at the price in `Shop.luau`.
    Leave them unlisted: listed ones are also sold outside the game, where we can't stop someone buying what they have.
 2. Put each id in `Shop.PRODUCTS`, by offer id, such as `helmet_mast = 123456789`. Publish.
@@ -375,7 +377,7 @@ Hats that come back every year on the same days. Only for show: a hat stands on 
 - **Getting one** (`server/Seasons.luau`): 10 finished matches in the season earn its first hat. Any finished match has a 1 in 15
   chance of turning up one of the others, at most one a season, and by the 30th match it is certain. Never one you have.
 - **The shop** has a Hats page while there is something on it: the two that can be found (249 Robux), in their season only.
-  Nothing random is sold. Like the rest of the shop, none of it is on sale until its products exist.
+  Nothing random is sold. Like the rest of the shop, none of it is on sale until its products exist, and they don't yet.
 - **When it shows**: in its season, or all year for whoever has its `year_` item. That comes with a hat that is bought, or for
   99 Robux with one that was earned or found. The crown takes a hat's place while you wear it.
 - **Shapes**: `shared/Characters/Hats.luau`, built from plain parts, so there is nothing to import. To add a season, add its hats
