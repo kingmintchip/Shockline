@@ -402,6 +402,7 @@ The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
   backpack shells throw shadows, since the body under the rest throws its own. Robots (bots) throw 16 of 52. Keep `CastShadow` off on small or moving parts.
 - Team outlines draw every fighter again (32 draw calls and 61,000 triangles with seven in view), so they go at 0.25, all but the hit flash.
 - Don't fade a body made of many pieces: see-through pieces are drawn one by one. Melting bodies did, at some 50 draw calls each.
+  Below 1, fallen bodies go at once instead of fading.
 - `client/Frames.luau` measures each match on the player's device; see `FrameRateLow` under Analytics.
 
 ## Analytics
