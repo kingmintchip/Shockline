@@ -195,9 +195,11 @@ LIGHTING = {
 }
 
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
-# as Kosmograd's yellow steel to rust. 255 leaves a channel as it is.
+# as Kosmograd's yellow steel to rust. 255 leaves a channel as it is. make_tints.py paints them into new pictures, uploaded as TINTED.
 TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 153, 217], "M_Cosmo_DeckTide": [140, 215, 255],
                        "M_Grey_Wall": [236, 218, 226]}}
+TINTED = {"kosmograd": {"M_Grey_Metal": 132728306173742, "M_Grey_Cover": 123360004335638, "M_Cosmo_DeckTide": 78874287682962,
+                        "M_Grey_Wall": 135697058819785}}
 
 # Looks for untextured materials that come out wrong as they are: Metal goes black in the shade, and orange Neon yellow.
 EMBER = {"color": [196, 88, 40], "neon": True, "metal": False}  # the team's own orange turns yellow when it glows
@@ -555,7 +557,7 @@ def main(name):
 
     # The importer drops plain (untextured) glTF colours, so record them per piece. Roblox names a mesh's pieces
     # <mesh>, <mesh>2, <mesh>3... in primitive order.
-    paints, tints, glows, shadeless = {}, {}, {}, {}
+    paints, textures, glows, shadeless = {}, {}, {}, {}
     for m in j["meshes"]:
         for k, prim in enumerate(m["primitives"]):
             mat = j["materials"][prim["material"]] if "material" in prim else {}
@@ -567,7 +569,7 @@ def main(name):
                 glows[piece] = GLOWS[name][mat["name"]]
             if "baseColorTexture" in pbr:
                 if mat["name"] in TINTS.get(name, {}):
-                    tints[piece] = TINTS[name][mat["name"]]
+                    textures[piece] = f"rbxassetid://{TINTED[name][mat['name']]}"
                 continue
             paints[piece] = PAINTS.get(name, {}).get(mat["name"]) or paint(mat)
 
@@ -639,10 +641,10 @@ def main(name):
     for k, v in paints.items():
         L.append(f"\t\t[{lua(k)}] = {lua(v)},")
     L.append("\t},")
-    if tints:
-        L.append("\t-- colours to lay over the textures of these pieces")
-        L.append("\ttints = {")
-        for k, v in tints.items():
+    if textures:
+        L.append("\t-- tinted pictures these pieces wear instead of their own")
+        L.append("\ttextures = {")
+        for k, v in textures.items():
             L.append(f"\t\t[{lua(k)}] = {lua(v)},")
         L.append("\t},")
     if glows:

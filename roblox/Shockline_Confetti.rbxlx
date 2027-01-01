@@ -2203,7 +2203,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints, tints, glows, shadeless = map.paints or {}, map.tints or {}, map.glows or {}, map.shadeless or {}
+	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -2212,10 +2212,18 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 			end
-			local tint = tints[d.Name]
-			local surface = tint and d:FindFirstChildOfClass("SurfaceAppearance")
-			if surface then
-				(surface :: any).Color = Color3.fromRGB(tint[1], tint[2], tint[3])
+			-- Roblox packs each SurfaceAppearance's pictures into one file, and now and then such a pack fails to load and the
+			-- piece turns plain grey. So every piece wears a plain texture instead, unless it glows, which needs the pack.
+			local surface = d:FindFirstChildOfClass("SurfaceAppearance")
+			if d:IsA("MeshPart") then
+				if surface and not surface.EmissiveMaskContent.Uri then
+					d.TextureID = surface.ColorMap
+					d.Color = Color3.new(1, 1, 1)
+					surface:Destroy()
+				end
+				if textures[d.Name] then
+					d.TextureID = textures[d.Name]
+				end
 			end
 			local glow = glows[d.Name]
 			local lit = glow and d:FindFirstChildOfClass("SurfaceAppearance")
@@ -3743,20 +3751,20 @@ return {
 		["Birches2"] = { color = {74, 70, 64}, neon = false, metal = false },
 		["LampPosts2"] = { color = {255, 206, 150}, neon = true, metal = false },
 	},
-	-- colours to lay over the textures of these pieces
-	tints = {
-		["Walls-col"] = {236, 218, 226},
-		["Decks-col2"] = {140, 215, 255},
-		["Catwalks-col2"] = {178, 134, 150},
-		["CatwalkPosts-col"] = {178, 134, 150},
-		["Rails"] = {178, 134, 150},
-		["PickupPads"] = {178, 134, 150},
-		["Engine2"] = {178, 134, 150},
-		["Benches"] = {158, 153, 217},
-		["DishPosts"] = {178, 134, 150},
-		["Dishes2"] = {178, 134, 150},
-		["Gantry"] = {178, 134, 150},
-		["LampPosts"] = {178, 134, 150},
+	-- tinted pictures these pieces wear instead of their own
+	textures = {
+		["Walls-col"] = "rbxassetid://135697058819785",
+		["Decks-col2"] = "rbxassetid://78874287682962",
+		["Catwalks-col2"] = "rbxassetid://132728306173742",
+		["CatwalkPosts-col"] = "rbxassetid://132728306173742",
+		["Rails"] = "rbxassetid://132728306173742",
+		["PickupPads"] = "rbxassetid://132728306173742",
+		["Engine2"] = "rbxassetid://132728306173742",
+		["Benches"] = "rbxassetid://123360004335638",
+		["DishPosts"] = "rbxassetid://132728306173742",
+		["Dishes2"] = "rbxassetid://132728306173742",
+		["Gantry"] = "rbxassetid://132728306173742",
+		["LampPosts"] = "rbxassetid://132728306173742",
 	},
 	markers = {
 		{ kind = "Pickup", sub = "Scatter", pos = {0.0, -2.0, 4.5}, push = nil },

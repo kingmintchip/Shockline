@@ -591,12 +591,13 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
 - It reads as a mall at night: floors lit pink and aqua, dark walls with glowing cornices, neon shop signs, and a violet sky, not
   Roblox's own, through the skylight. The roof throws no shadow on the floor. `LIGHTING`, `PAINTS`, `GLOWS` and `SHADELESS` in
   `tools/roblox/export_map.py` have the values.
-- **After importing one of the seven newest maps (Palmside to Spindle), make its textures plain.** Roblox packs each SurfaceAppearance's
-  pictures into one file, and those packs fail now and then: the piece is plain grey, perhaps only on the next run. In Edit mode, for
-  every piece whose SurfaceAppearance has no `EmissiveMaskContent`, set the piece's `TextureID` to its `ColorMap` and its `Color` to white,
-  then delete the SurfaceAppearance. Only fine bumps are lost. Pieces that glow must keep theirs; if one is grey, make a
-  new one with the same colour and glow pictures but no normal map (or `AlphaMode` Transparency). Done so in the Studio copy for Spindle's
-  `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`. An import undoes all of this.
+- **Plain grey pieces.** Roblox packs each SurfaceAppearance's pictures into one file, and those packs fail now and then: the piece is
+  plain grey, perhaps only on the next run. So when a map is laid out, `MapBuilder.fitVisual` swaps the SurfaceAppearance of every
+  piece for a plain texture, on all maps; only fine bumps are lost. Pieces with an `EmissiveMaskContent` glow and must keep theirs. If
+  one of those is grey, make a new one in Edit mode with the same colour and glow pictures but no normal map (or `AlphaMode`
+  Transparency). Done so in the Studio copy for Spindle's `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`; an import undoes it.
+- **Tints.** A plain texture can't be tinted, so `tools/roblox/make_tints.py` paints the colours in `TINTS` (`export_map.py`) into new
+  pictures. Upload them as Images and put their ids in `TINTED`. Kosmograd has four.
 - The importer leaves the glow pictures of `Signs`, `Walls-col` and `Lintels-col` pointing at files that don't exist, and scripts
   may not set them. After every import, set `EmissiveMaskContent` on their SurfaceAppearances by hand: `rbxassetid://111711212571724`
   for the signs, `rbxassetid://74396116349965` for the walls and lintels.

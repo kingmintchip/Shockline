@@ -190,7 +190,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints, tints, glows, shadeless = map.paints or {}, map.tints or {}, map.glows or {}, map.shadeless or {}
+	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -199,10 +199,18 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 			end
-			local tint = tints[d.Name]
-			local surface = tint and d:FindFirstChildOfClass("SurfaceAppearance")
-			if surface then
-				(surface :: any).Color = Color3.fromRGB(tint[1], tint[2], tint[3])
+			-- Roblox packs each SurfaceAppearance's pictures into one file, and now and then such a pack fails to load and the
+			-- piece turns plain grey. So every piece wears a plain texture instead, unless it glows, which needs the pack.
+			local surface = d:FindFirstChildOfClass("SurfaceAppearance")
+			if d:IsA("MeshPart") then
+				if surface and not surface.EmissiveMaskContent.Uri then
+					d.TextureID = surface.ColorMap
+					d.Color = Color3.new(1, 1, 1)
+					surface:Destroy()
+				end
+				if textures[d.Name] then
+					d.TextureID = textures[d.Name]
+				end
 			end
 			local glow = glows[d.Name]
 			local lit = glow and d:FindFirstChildOfClass("SurfaceAppearance")
