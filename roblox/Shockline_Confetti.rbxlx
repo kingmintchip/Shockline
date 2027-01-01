@@ -7170,7 +7170,8 @@ T.FairPlay = {
 	-- strikes
 	weights = {
 		speed = 3, height = 3, wall = 3, blink = 0.5, -- movement
-		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, aim = 5, -- shots
+		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, -- shots
+		aim = 10, -- as much as reportAt: 60 shots take so long that a smaller score fades before the next strike
 		flood = 2,
 	},
 	strikeGap = 0.25, -- strikes of one kind closer together than this count once

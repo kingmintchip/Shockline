@@ -178,6 +178,9 @@ When you add something:
 - Anything that moves players fast must tell `Guard` (`Guard.push`, `Guard.lunge`), or they get sent back.
 - Connect remotes that clients fire with `Suspicion.listen`, and check hits with `checkHit`.
 
+Tried in Studio on 2027-01-01, one player with no lag: firing 23 times a second gave no more shots than holding the trigger and was
+logged; shots reported off their line did no damage; a full magazine and 24 aimed shots, a third of them missing, gave no strikes.
+
 What the server can't see: aim help that turns the view itself and still misses now and then, no spread, and seeing
 through walls.
 
