@@ -389,8 +389,6 @@ function Ragdolls.step(now: number)
 		if fade > 0 then
 			if b.melt then
 				b.melt.puddle.Transparency = fade
-			elseif Quality.level() < 1 then
-				remove(i) -- without the fade: see-through pieces are drawn one by one
 			else
 				for _, d in b.model:GetDescendants() do
 					if d:IsA("BasePart") or d:IsA("Decal") then
