@@ -61,6 +61,7 @@ T.Assist = {
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
 --   botPause: how much longer than the cooldown bots wait between shots, in seconds; otherwise it depends on their skill
+--   botSpread: how far off bots may launch something that flies, in radians. Without it they hit with discs as often as with bullets
 --   bleed: damage left over when a shield breaks goes on to health
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
@@ -137,7 +138,7 @@ T.Weapons = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
+		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.9, 1.6 }, botSpread = 0.1, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {

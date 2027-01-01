@@ -274,7 +274,7 @@ function Weapons.botFire(u, eye: Vector3, aim: Vector3, spread: number): boolean
 		return false
 	end
 	if def.kind == "projectile" then
-		Projectiles.launch(u, def.projectile, eye, aim)
+		Projectiles.launch(u, def.projectile, eye, if def.botSpread then Spread.cone(aim, def.botSpread) else aim)
 		Remotes.ShotFx:FireAllClients(u.Character, eye, nil, def.id)
 		return true
 	end
