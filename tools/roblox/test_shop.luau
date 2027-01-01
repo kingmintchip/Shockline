@@ -120,6 +120,7 @@ for _, offer in Catalogue.offers do
 		Items.items[id] = { name = id, slot = slot, paints = {} }
 	end
 end
+local onSale = Catalogue.PRODUCTS -- the real ids; everything below uses pretend ones
 local PRODUCTS, n = {}, 1000
 for id, offer in Catalogue.offers do
 	if offer.robux then
@@ -517,6 +518,16 @@ test("someone who paid for what they have gets Bolts for it, once", function()
 	s.pay(1, PRODUCTS.set_gunmetal)
 	run(3)
 	check(saved(1).currency == 498 + 466 and saved(1).owned.blade_gunmetal, "a third of the set's price: " .. saved(1).currency)
+end)
+
+test("each real product id belongs to one Robux offer", function()
+	local seen = {}
+	for id, product in onSale do
+		check(Catalogue.offers[id] and Catalogue.offers[id].robux, `{id} isn't sold for Robux`)
+		check(type(product) == "number" and product > 0 and product % 1 == 0, `{id} has no proper product id`)
+		check(not seen[product], `{id} and {seen[product]} share a product`)
+		seen[product] = id
+	end
 end)
 
 test("without products nothing opens and nothing is charged; a product we don't know stays unconfirmed", function()
