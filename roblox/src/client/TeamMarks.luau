@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Smoke = require(Shared.Smoke)
+local Quality = require(script.Parent.Quality)
 
 local player = Players.LocalPlayer
 
@@ -102,7 +103,10 @@ local function watch(char: Model)
 end
 
 -- Every frame: an outline would show through smoke, so an enemy in it loses theirs.
+-- Outlines draw every fighter a second time, so a device at its limit does without: the trim still has the team's colour and
+-- teammates their names. Hits still flash, which the same Highlight does (Impacts.luau).
 function TeamMarks.step()
+	local bare = Quality.level() <= 0.25
 	local mine = player.Character
 	local eye = workspace.CurrentCamera.CFrame.Position
 	for _, char in CollectionService:GetTagged("ShocklineUnit") do
@@ -110,7 +114,8 @@ function TeamMarks.step()
 		local chest = line and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if line and chest then
 			local foe = not mine or char:GetAttribute("Team") ~= mine:GetAttribute("Team")
-			line.Enabled = not (foe and Smoke.hides(eye, chest.Position))
+			local spared = bare and line.FillTransparency >= 1
+			line.Enabled = not spared and not (foe and Smoke.hides(eye, chest.Position))
 		end
 	end
 end

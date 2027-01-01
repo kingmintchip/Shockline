@@ -18,7 +18,7 @@ local camera = workspace.CurrentCamera
 local Vote = {}
 
 local CARDS, WIDTH, HEIGHT, GAP = 3, 220, 132, 14
-local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 300 -- on a touch screen
+local ROW, ROW_GAP, ROW_WIDTH = 46, 5, 320 -- on a touch screen
 local NAVY, CYAN, WHITE = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1)
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
@@ -141,6 +141,7 @@ local function layCards()
 		put(card.mode, 10, 40, WIDTH - 20, 32)
 		put(card.map, 10, 70, WIDTH - 20, 22)
 		put(card.votes, 10, 98, WIDTH - 20, 22)
+		card.map.TextSize, card.votes.TextSize = 16, 16
 		card.votes.TextXAlignment = Enum.TextXAlignment.Center
 	end
 end
@@ -158,9 +159,11 @@ local function layList()
 		for k, s in card.stripes do
 			put(s, 10 + (k - 1) * 8, 9, 8, ROW - 18)
 		end
-		put(card.mode, 42, 4, w - 118, 20)
-		put(card.map, 42, 23, w - 118, 18)
-		put(card.votes, w - 74, 11, 64, 22)
+		put(card.mode, 42, 3, w - 112, 26) -- room for two lines you can still read: party modes have long names
+		put(card.map, 42, 29, w - 112, 14)
+		card.map.TextSize = 13
+		put(card.votes, w - 68, 12, 58, 22)
+		card.votes.TextSize = 14
 		card.votes.TextXAlignment = Enum.TextXAlignment.Right
 	end
 end
