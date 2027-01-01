@@ -67,8 +67,8 @@ return {
 
 	-- the second trailer. `first = "fight"`: the player strafes, aims and shoots by themselves. The foes are bots with their
 	-- brains on, or with `rush` they run where they are told. near: how close the player likes to be.
-	F_carbine = { map = "palmside", length = 8, first = "fight", gun = "carbine", near = 8, at = { -26, 0, -16 }, look = { -14, 1.3, -16 },
-		foes = { { { -18, 0, -14.5 } }, { { -15, 0, -17.5 } }, { { -13, 0, -15 } } } },
+	F_carbine = { map = "palmside", length = 8, first = "fight", gun = "carbine", near = 5, at = { -26, 0, -16 }, look = { -14, 1.3, -16 },
+		foes = { { { -20.5, 0, -14.5 } }, { { -19, 0, -17.5 } }, { { -17, 0, -15 } } } },
 	F_rocket = { map = "whirligig", length = 6, first = "fight", gun = "rocket", near = 9, rush = true, at = { -20, 0, 18.5 }, look = { -6, 1, 17 },
 		foes = { { { -6.5, 0, 16.2 }, { -18, 0, 18 } }, { { -7, 0, 17.2 }, { -18, 0, 18.8 } }, { { -6, 0, 17.3 }, { -18, 0, 18.4 } },
 			{ { -3.5, 0, 20.5 }, { -17, 0, 20.5 } } } },
@@ -83,11 +83,11 @@ return {
 		foes = { { { -20, 0, -14 } }, { { -21, 0, -18.5 } }, { { -15, 0, -13 } } } },
 	F_orb = { map = "halcyon", length = 7, first = "fight", gun = "orb", near = 9, rush = true, at = { -26, 0, -16 }, look = { -12, 1.3, -16 },
 		foes = { { { -12.5, 0, -17.5 }, { -23, 0, -17 } }, { { -12, 0, -18.4 }, { -23, 0, -17.8 } }, { { -9, 0, -17 }, { -22, 0, -16 } } } },
-	F_arc = { map = "spindle", length = 7, first = "fight", gun = "arc", near = 6, at = { -6, 0, -15 }, look = { 6, 1.3, -15 },
+	F_arc = { map = "spindle", length = 7, first = "fight", gun = "arc", near = 4, at = { -6, 0, -15 }, look = { 6, 1.3, -15 },
 		foes = { { { 2, 0, -14 } }, { { 5, 0, -16 } }, { { 8, 0, -14.5 } } } },
 	-- one sweep over every map, with the bots fighting in it. live: how many seconds into the match
 	M_cistern = { map = "cistern", length = 6, live = 9, cam = { { 0, { -3, 7.6, -21.5 }, { -1, 1, 0 }, 62 }, { 6, { 2, 5.6, -12 }, { 1, 1, 6 }, 62 } } },
-	M_coralline = { map = "coralline", length = 6, live = 9, cam = { { 0, { -21.5, 4.6, -21.5 }, { -8, 1, -8 }, 62 }, { 6, { -15, 4.6, -21.5 }, { -6, 1, -6 }, 62 } } },
+	M_coralline = { map = "coralline", length = 6, live = 9, cam = { { 0, { -6, 4.8, -11.8 }, { 0, 0.5, 2 }, 68 }, { 6, { 5, 4.4, -11.5 }, { 0, 0.5, 2 }, 68 } } },
 	M_gunmetal = { map = "gunmetal", length = 6, live = 9, cam = { { 0, { -14.3, 8, -14.3 }, { 3, 1, 3 }, 62 }, { 6, { -5, 8.2, -14.3 }, { 2, 1, 3 }, 62 } } },
 	M_halcyon = { map = "halcyon", length = 6, live = 9, cam = { { 0, { -26.5, 7.6, -18.5 }, { 0, 0, 0 }, 60 }, { 6, { -16, 7.6, -18.5 }, { 2, 1, 0 }, 60 } } },
 	M_kosmograd = { map = "kosmograd", length = 6, live = 9, cam = { { 0, { -28.5, 7.8, 1 }, { 2, 2.5, 0 }, 60 }, { 6, { -18, 6.4, 1 }, { 8, 3.2, 0 }, 60 } } },
@@ -95,7 +95,7 @@ return {
 	M_palmside = { map = "palmside", length = 6, live = 9, cam = { { 0, { -26.5, 7.6, 1 }, { 2, 0, 0 }, 60 }, { 6, { -16, 6.4, 1 }, { 8, 0.5, 0 }, 60 } } },
 	M_relay = { map = "relay", length = 6, live = 9, cam = { { 0, { -23, 8, -22 }, { 10, 0, 2 }, 62 }, { 6, { -12, 7, -22 }, { 14, 1, 2 }, 62 } } },
 	M_spindle = { map = "spindle", length = 6, live = 9, cam = { { 0, { -28, 6.4, 1 }, { 2, 0, 0 }, 60 }, { 6, { -18, 4.6, 1 }, { 8, 0, 0 }, 60 } } },
-	M_starlite = { map = "starlite", length = 6, live = 9, cam = { { 0, { -25, 7.2, 16 }, { 2, 3, 0 }, 62 }, { 6, { -22.5, 7.6, 8 }, { 3, 3.5, 0 }, 62 } } },
+	M_starlite = { map = "starlite", length = 6, live = 9, cam = { { 0, { -18, 7.5, -14 }, { 2, 2.8, 2 }, 62 }, { 6, { -14, 7.2, -17 }, { 2, 2.8, 2 }, 62 } } },
 	M_whirligig = { map = "whirligig", length = 6, live = 9, cam = { { 0, { -23.5, 7.8, -21.5 }, { 2, 0, 0 }, 62 }, { 6, { -12, 7.4, -21.5 }, { 3, 1, 0 }, 62 } } },
 	order = {
 		stills = { "S1", "S1b", "S2", "S3", "S4", "S7a", "S5", "S7b", "S6", "S7c", "S7d" },
