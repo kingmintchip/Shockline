@@ -592,10 +592,11 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
   Roblox's own, through the skylight. The roof throws no shadow on the floor. `LIGHTING`, `PAINTS`, `GLOWS` and `SHADELESS` in
   `tools/roblox/export_map.py` have the values.
 - **Plain grey pieces.** Roblox packs each SurfaceAppearance's pictures into one file, and those packs fail now and then: the piece is
-  plain grey, perhaps only on the next run. So when a map is laid out, `MapBuilder.fitVisual` swaps the SurfaceAppearance of every
-  piece for a plain texture, on all maps; only fine bumps are lost. Pieces with an `EmissiveMaskContent` glow and must keep theirs. If
-  one of those is grey, make a new one in Edit mode with the same colour and glow pictures but no normal map (or `AlphaMode`
-  Transparency). Done so in the Studio copy for Spindle's `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`; an import undoes it.
+  plain grey, perhaps only on the next run. So after importing a map, paste `tools/roblox/plain_textures.luau` into the command bar in
+  Edit mode. It swaps each SurfaceAppearance for a plain texture; only fine bumps are lost. The game warns in the output if a map
+  still needs it. Pieces with an `EmissiveMaskContent` glow and must keep theirs. If one of those is grey, make a new one with
+  the same colour and glow pictures but no normal map (or `AlphaMode` Transparency). Done so in the Studio copy for Spindle's
+  `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`; an import undoes it.
 - **Tints.** A plain texture can't be tinted, so `tools/roblox/make_tints.py` paints the colours in `TINTS` (`export_map.py`) into new
   pictures. Upload them as Images and put their ids in `TINTED`. Kosmograd has four.
 - The importer leaves the glow pictures of `Signs`, `Walls-col` and `Lintels-col` pointing at files that don't exist, and scripts
