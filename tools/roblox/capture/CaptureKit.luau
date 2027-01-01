@@ -139,21 +139,35 @@ function Kit.part(scene: Instance, shape: Enum.PartType, size: Vector3, at: CFra
 	return p
 end
 
--- The game's own Comet blast, caught as it opens, with the bits it throws.
-function Kit.blast(scene: Instance, at: Vector3, size: number, seed: number, colors: { Color3 })
+-- A drawn blast, richer than the plain ball in the game. Layers of balls come towards the eye; colors are for the bits it throws.
+function Kit.blast(scene: Instance, at: Vector3, size: number, seed: number, colors: { Color3 }, eye: Vector3)
 	local r = Random.new(seed)
-	Kit.part(scene, Enum.PartType.Ball, Vector3.one * size, CFrame.new(at), Color3.fromRGB(255, 190, 40), 0.35, true)
-	Kit.part(scene, Enum.PartType.Ball, Vector3.one * size * 0.72, CFrame.new(at), Color3.fromRGB(255, 225, 110), 0.2, true)
-	local core = Kit.part(scene, Enum.PartType.Ball, Vector3.one * size * 0.45, CFrame.new(at), Color3.new(1, 1, 1), 0, true)
-	local l = Instance.new("PointLight")
-	l.Color, l.Range, l.Brightness, l.Parent = Color3.fromRGB(255, 190, 90), 40, 3, core
-	for _ = 1, 46 do
-		local dir = r:NextUnitVector()
-		dir = Vector3.new(dir.X, math.abs(dir.Y) * 1.1 - 0.15, dir.Z).Unit
-		local far = size * r:NextNumber(0.5, 1.5)
-		local s = size * r:NextNumber(0.015, 0.05)
-		local c = colors[r:NextInteger(1, #colors)]
-		Kit.part(scene, Enum.PartType.Block, Vector3.new(s, s * 0.6, s * r:NextNumber(1, 2.6)), CFrame.lookAt(at + dir * far, at + dir * far * 2), c, 0, r:NextNumber() < 0.5)
+	local to = (eye - at).Unit
+	local function sideways(): Vector3
+		local d = r:NextUnitVector()
+		return (d - to * d:Dot(to)).Unit
+	end
+	local function puff(n: number, spread: number, small: number, big: number, near: number, c: Color3)
+		for _ = 1, n do
+			local d = sideways()
+			Kit.part(scene, Enum.PartType.Ball, Vector3.one * size * r:NextNumber(small, big), CFrame.new(at + d * size * spread * r:NextNumber(0.75, 1.1) + to * size * near), c, 0, true)
+		end
+	end
+	puff(14, 0.52, 0.28, 0.5, -0.2, Color3.fromRGB(225, 45, 5))
+	puff(12, 0.4, 0.3, 0.45, 0.05, Color3.fromRGB(185, 108, 4)) -- glows orange
+	puff(9, 0.24, 0.3, 0.42, 0.35, Color3.fromRGB(255, 205, 50))
+	puff(6, 0.1, 0.28, 0.36, 0.65, Color3.fromRGB(255, 245, 205))
+	for _ = 1, 16 do
+		local d = sideways()
+		local long = size * r:NextNumber(0.25, 0.6)
+		local p = at + d * size * r:NextNumber(0.85, 1.15)
+		Kit.part(scene, Enum.PartType.Block, Vector3.new(size * 0.018, size * 0.018, long), CFrame.lookAt(p, p + d), Color3.fromRGB(255, 215, 90), 0, true)
+	end
+	for _ = 1, 55 do
+		local d = r:NextUnitVector()
+		local p = at + d * size * r:NextNumber(0.7, 1.7)
+		local s = size * r:NextNumber(0.02, 0.055)
+		Kit.part(scene, Enum.PartType.Block, Vector3.new(s, s * 0.5, s * r:NextNumber(1, 2.2)), CFrame.lookAt(p, p + d) * CFrame.Angles(r:NextNumber(0, 6), r:NextNumber(0, 6), 0), colors[r:NextInteger(1, #colors)], 0)
 	end
 end
 
