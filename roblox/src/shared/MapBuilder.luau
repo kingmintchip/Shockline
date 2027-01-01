@@ -191,6 +191,12 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
 	local paints, tints, glows, shadeless = map.paints or {}, map.tints or {}, map.glows or {}, map.shadeless or {}
+	local turning = {} -- cogs and the like: a shadow that moves has to be drawn again every frame
+	for _, spin in map.spins or {} do
+		for i = 1, spin.pieces do
+			turning[spin.piece .. (if i > 1 then tostring(i) else "")] = true
+		end
+	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -219,7 +225,7 @@ function MapBuilder.fitVisual(map, model: Model)
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
 			d.CanTouch = false
-			d.CastShadow = not (shadeless[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+			d.CastShadow = not (shadeless[d.Name] or turning[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
 		end
 	end
 end

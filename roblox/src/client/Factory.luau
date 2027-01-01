@@ -19,6 +19,7 @@ local BANDS = {
 	Color3.fromRGB(10, 8, 15), Color3.fromRGB(242, 77, 38), Color3.fromRGB(26, 51, 140), Color3.fromRGB(255, 179, 13),
 }
 local COLUMNS = 56 -- strips across the vat, each sliding on its own, that together make waves
+local FEWER = 28 -- on a slow device: each strip is a handful of things to draw
 local REPEAT = 2.6 * S -- from one red band to the next
 local DETAIL = 10 -- pixels a stud
 local GLOW = Color3.fromRGB(255, 122, 200)
@@ -87,9 +88,10 @@ local function fill(vat: BasePart): Pool
 	local top = canvas(p, Enum.NormalId.Top)
 	local period, strips = REPEAT / p.Size.Z, {}
 	local rows = math.ceil(1 / period) + 1
-	for i = 1, COLUMNS do
+	local columns = if Quality.level() < 1 then FEWER else COLUMNS
+	for i = 1, columns do
 		-- one repeat longer than the vat, so it can slide by up to a repeat
-		local strip = frame(top, UDim2.new(1 / COLUMNS, 1, 1, 0), UDim2.fromScale((i - 1) / COLUMNS, 0))
+		local strip = frame(top, UDim2.new(1 / columns, 1, 1, 0), UDim2.fromScale((i - 1) / columns, 0))
 		strip.BackgroundTransparency = 1
 		for r = 1, rows do
 			band(frame(strip, UDim2.new(1, 0, period, 1), UDim2.fromScale(0, (r - 1) * period)))
@@ -129,9 +131,9 @@ local function fill(vat: BasePart): Pool
 	return { vat = vat, part = p, guis = guis, strips = strips, period = period, light = light, bubbles = e, drawnAt = 0 }
 end
 
--- How far strip `i` has slid at `now`, in repeats: mirrored lobes that drift, stirred by a few slow waves.
-local function slide(i: number, now: number): number
-	local x = (i - 0.5) / COLUMNS * 14 -- metres
+-- How far strip `i` of `columns` has slid at `now`, in repeats: mirrored lobes that drift, stirred by a few slow waves.
+local function slide(i: number, columns: number, now: number): number
+	local x = (i - 0.5) / columns * 14 -- metres
 	local lobe = math.abs((x * 0.19 + 0.5 * math.sin(now * 0.15)) % 1 - 0.5) * 1.3
 	return lobe + math.sin(x * 0.7 + now * 0.6) * 0.22 + math.sin(x * 1.6 - now * 0.9) * 0.06 - now * 0.25
 end
@@ -195,7 +197,7 @@ local function stepGoo(vat: BasePart?, now: number)
 	if now - p.drawnAt >= (if Quality.level() < 1 then 1 / 15 else 1 / 60) - 0.002 then -- every change draws the whole canvas again
 		p.drawnAt = now
 		for i, strip in p.strips do
-			strip.Position = UDim2.fromScale((i - 1) / COLUMNS, (slide(i, now) % 1 - 1) * p.period)
+			strip.Position = UDim2.fromScale((i - 1) / #p.strips, (slide(i, #p.strips, now) % 1 - 1) * p.period)
 		end
 	end
 end
@@ -272,6 +274,9 @@ local function findSpins(root: Instance): boolean
 end
 
 local function stepSpins(dt: number)
+	if Quality.level() <= 0.25 then
+		return -- they are only for show
+	end
 	local parts, cfs = {}, {}
 	for _, s in spins do
 		s.angle = (s.angle + dt * (if state == "dry" then s.speed else s.alarm)) % (2 * math.pi)
