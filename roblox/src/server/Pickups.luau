@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Orrery = require(Shared.Orrery)
 local Party = require(Shared.Party)
 local PickupPads = require(Shared.PickupPads)
 local Projectiles = require(Shared.Projectiles)
@@ -157,11 +158,11 @@ local function dropGun(id: string, w, at: Vector3)
 	if w.mag + w.reserve <= 0 then
 		return
 	end
-	local floor = workspace:Raycast(at + Vector3.new(0, 0.3 * S, 0), Vector3.new(0, -40 * S, 0), mapParams)
+	local floor = Orrery.floor(at + Vector3.new(0, 0.3 * S, 0), 40 * S, mapParams)
 	if not floor then
 		return
 	end
-	local p = add("weapon", floor.Position, { id }, 0)
+	local p = add("weapon", floor, { id }, 0)
 	p.mag, p.reserve = w.mag, w.reserve
 	p.expires = os.clock() + T.dropTime
 	p.part:SetAttribute("Dropped", true)

@@ -60,9 +60,12 @@ local function closeFor(p: Player, id: string)
 	task.delay(PAYING_LASTS, setPaying, p, id, false)
 end
 
--- Why they can't buy it: "owned" (some of it, or all) or "paying". nil if they can.
+-- Why they can't buy it: "owned" (some of it, or all) "paying", or "need" for something they must have first. nil if they can.
 local function refusal(p: Player, data, id: string): string?
-	local items = Catalogue.offers[id].items
+	local items, needs = Catalogue.offers[id].items, Catalogue.offers[id].needs
+	if needs and not Cosmetics.owns(p, needs) then
+		return "need"
+	end
 	for _, item in items do
 		if Cosmetics.owns(p, item) then
 			return "owned"

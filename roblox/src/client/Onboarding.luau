@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
 local Pickups = require(script.Parent.Pickups)
+local Touch = require(script.Parent.Touch)
 local Weapons = require(script.Parent.Weapons)
 local S = T.S
 
@@ -24,11 +25,11 @@ local EVERY = 0.15 -- seconds between looks at what is going on
 local GAP = 1.5 -- seconds of rest between two tips
 local PRAISE = 0.9 -- seconds a ticked-off tip stays up
 
--- What each control is called on what you are holding.
+-- What each control is called on what you are holding. On touch the buttons have no words, so the one in the tip glows.
 local KEYS = {
-	fire = { "Left mouse", "RT", "FIRE" },
-	melee = { "F", "B", "MELEE" },
-	throw = { "G", "LT", "THROW" },
+	fire = { "Left mouse", "RT", "The glowing button" },
+	melee = { "F", "B", "the glowing button" },
+	throw = { "G", "LB", "The glowing button" },
 	take = { "E", "X", "the prompt" },
 }
 local function key(name: string): string
@@ -80,6 +81,7 @@ type Tip = {
 	done: (Now) -> boolean,
 	most: number, -- seconds on screen, in all, before it gives up
 	urgent: boolean?, -- takes the place of another tip
+	button: string?, -- the on-screen button that glows meanwhile
 	pad: string?, -- points at the nearest pad of this kind
 	shown: number?, -- seconds so far
 	over: boolean?,
@@ -95,13 +97,13 @@ local TIPS: { Tip } = {
 		text = function() return `{key("fire")} to shoot. The crosshair turns red on an enemy.` end,
 		when = function() return true end,
 		done = function() return seen.hit > 0 end,
-		most = 15,
+		most = 15, button = "Fire",
 	},
 	{
 		text = function() return `Close enough: {key("melee")} to hit them. From behind it kills in one.` end,
 		when = function(n) return n.fighting and n.foe < 6 * S end,
 		done = function() return Weapons.used.melee > 0 end,
-		most = 10,
+		most = 10, button = "Melee",
 	},
 	{
 		text = function() return "Cyan sparks are their shield. <b>Break it, then aim for the head.</b>" end,
@@ -125,7 +127,7 @@ local TIPS: { Tip } = {
 		text = function() return `{key("throw")} to throw a grenade. It clears corners.` end,
 		when = function(n) return n.fighting and n.time > 25 and n.foe < 25 * S end,
 		done = function() return Weapons.used.throw > 0 end,
-		most = 10,
+		most = 10, button = "Throw",
 	},
 }
 
@@ -158,11 +160,11 @@ local pad = Instance.new("UIPadding")
 pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
 pad.Parent = card
 
--- Bottom middle; on touch the ammo is there, so the left edge, under the menu buttons.
+-- Bottom middle; on touch the ammo is there, so the left edge, under the menu button.
 local function place()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	card.AnchorPoint = if touch then Vector2.new(0, 0.5) else Vector2.new(0.5, 1)
-	card.Position = if touch then UDim2.fromOffset(12, 150) else UDim2.new(0.5, 0, 1, -64)
+	card.Position = if touch then UDim2.fromOffset(12, 102) else UDim2.new(0.5, 0, 1, -64)
 	card.Size = if touch then UDim2.fromOffset(210, 76) else UDim2.fromOffset(520, 48)
 	card.TextSize = if touch then 14 else 18
 end
@@ -202,6 +204,7 @@ local praiseUntil, restUntil = 0, 0
 
 local function hide()
 	current = nil
+	Touch.setGlow(nil)
 	card.Visible = false
 	marker.Enabled = false
 end
@@ -212,6 +215,7 @@ local function finish(now: number)
 		edge.Color = GREEN
 		card.Text = `<font color="#78FFA0">✓</font>  {card.Text}`
 		marker.Enabled = false
+		Touch.setGlow(nil)
 		current = nil
 		praiseUntil, restUntil = now + PRAISE, now + PRAISE + GAP
 	end
@@ -285,6 +289,7 @@ function Onboarding.step(now: number, char: Model?, practising: boolean)
 		local at = if current.pad then Pickups.nearest(current.pad, eye) else nil
 		card.Text = current.text(n) .. (if at then whichWay(at.Position) else "")
 		card.Visible = true
+		Touch.setGlow(current.button)
 		marker.Enabled = at ~= nil
 		if at then
 			marker.Adornee = at

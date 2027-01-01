@@ -18,6 +18,7 @@ local Effects = require(script.Parent.Effects)
 local HeldGuns = require(script.Parent.HeldGuns)
 local Hud = require(script.Parent.Hud)
 local Quality = require(script.Parent.Quality)
+local Rumble = require(script.Parent.Rumble)
 local ViewModel = require(script.Parent.ViewModel)
 local S = T.S
 
@@ -189,6 +190,7 @@ function Impacts.strike(char: Model)
 	local behind = me and char:GetPivot().LookVector:Dot(me:GetPivot().LookVector) > 0.5 -- as on the server (Weapons.land)
 	mine(char, kindFor(char), nil, if behind then "behind" else "melee")
 	weigh(0.07)
+	Rumble.play("strike")
 end
 
 local walls: RaycastParams? = nil -- only the map; made once, because eight fighters can fire over a hundred shots a second
@@ -225,6 +227,9 @@ function Impacts.hit(victim: Model?, attacker: Model?, kind: string, at: Vector3
 	show(victim, kind, at, heavy ~= nil)
 	if byMe then
 		Hud.hit(kind)
+		if kind == "pop" then
+			Rumble.play("pop")
+		end
 	end
 	if heavy and victim == me then
 		weigh(0)

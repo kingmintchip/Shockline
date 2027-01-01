@@ -14,8 +14,14 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Hitbox = require(Shared.Characters.Hitbox)
+local Float = require(Shared.Float)
+local Orrery = require(Shared.Orrery)
 local Pads = require(Shared.Pads)
+local Goo = require(Shared.Goo)
 local Party = require(Shared.Party)
+local Shutters = require(Shared.Shutters)
+local Smoke = require(Shared.Smoke)
+local Water = require(Shared.Water)
 local S = T.S
 
 local Bots = {}
@@ -41,6 +47,7 @@ local DIFFICULTY = {
 		tremor = 0.02, fireCone = 0.07, vision = 2.1, headChance = 0.25, lead = 0.6, spread = 0.005, semiDelay = 0.08, grenadeChance = 0.4, swapDelay = { 2, 3.5 }, strafe = 0.7, jumpChance = 0.12 },
 }
 
+local WADE_HOPS = 1.5 -- jumps a second while fighting in water
 local EASY = { react = 1.6, tremor = 2.5 } -- against a newcomer: times the usual reaction delay and tremor
 
 -- Roblox's default R15 animations, so the robots walk instead of sliding.
@@ -100,9 +107,10 @@ local function resetBrain(u)
 	m.nextSwap, m.nextGrenade = 0, os.clock() + rand(2, 6)
 	m.path, m.wp, m.goal, m.pathBusy, m.repath = nil, 1, nil, false, 0
 	m.lastSeen, m.lastSeenAt = nil, -99
-	m.stuckT, m.lastMovePos = 0, nil
+	m.way, m.wayLeft, m.wayAt, m.farAt = nil, 0, 0, 0
 	m.aimHead = false
 	m.objective, m.holdUntil, m.holdYaw, m.pathWait = nil, 0, 0, 0
+	m.fails, m.freeUntil, m.freeDir = 0, 0, Vector3.zero
 end
 
 function Bots.spawned(u)
@@ -197,7 +205,7 @@ local function sight(from: Vector3, to: Vector3): boolean
 	local p = RaycastParams.new()
 	p.FilterType = Enum.RaycastFilterType.Include
 	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
-	return workspace:Raycast(from, to - from, p) == nil
+	return workspace:Raycast(from, to - from, p) == nil and not Smoke.hides(from, to)
 end
 
 local function aimDir(m): Vector3
@@ -406,6 +414,8 @@ local function pickObjective(u, m): Vector3?
 	return at + Vector3.new(rand(-r, r), 0, rand(-r, r))
 end
 
+local FAR = 9 * S -- further than any step of a path, link or hop
+local GAIN, GAIN_TIME = 0.5 * S, 1.5 -- a bot this slow to get nearer its next waypoint (studs, seconds) is stuck
 local CHASE = 4 * S -- how far the objective may move before a bot thinks again about the way there
 
 local function computePath(m, from: Vector3, to: Vector3)
@@ -413,24 +423,68 @@ local function computePath(m, from: Vector3, to: Vector3)
 		return
 	end
 	m.pathBusy = true
+	m.gates = Shutters.version + Goo.version
+	local costs = table.clone(Water.COSTS) :: { [string]: number }
+	for label, cost in Shutters.costs do
+		costs[label] = cost
+	end
+	for label, cost in Goo.costs do
+		costs[label] = cost
+	end
 	task.spawn(function()
-		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S })
+		local path = PathfindingService:CreatePath({ AgentRadius = 0.5 * S, AgentHeight = 1.9 * S, AgentCanJump = true, WaypointSpacing = 4 * S, Costs = costs })
 		local ok = pcall(function()
 			path:ComputeAsync(from, to)
 		end)
 		if ok and path.Status == Enum.PathStatus.Success then
-			m.path, m.wp, m.pathFailed = path:GetWaypoints(), 2, false
+			m.path, m.wp, m.pathFailed, m.fails = path:GetWaypoints(), 2, false, 0
 		else
 			m.path, m.goal, m.pathFailed = nil, nil, true
+			m.fails += 1
 			m.pathWait = os.clock() + 0.3
 		end
 		m.pathBusy = false
 	end)
 end
 
+-- The way with the most room round a bot, up to a few steps.
+local function roomiest(pos: Vector3): Vector3
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Include
+	p.FilterDescendantsInstances = { ctx.mapRoot.Collision }
+	local first = rand(0, 2 * math.pi) -- so that a bot with room all round goes any way
+	local best, bestRoom = Vector3.zero, -1
+	for i = 0, 7 do
+		local a = first + i * math.pi / 4
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local hit = workspace:Raycast(pos, dir * 2.5 * S, p)
+		local room = if hit then (hit.Position - pos).Magnitude else 2.5 * S
+		if room > bestRoom + 0.01 then
+			best, bestRoom = dir, room
+		end
+	end
+	return best
+end
+
+local function stepOut(m, pos: Vector3, now: number)
+	m.fails, m.freeDir, m.freeUntil = 0, roomiest(pos), now + 0.6
+end
+
+-- Nowhere in the vat is worth going to while it floods.
+local function dry(goal: Vector3?): Vector3?
+	return if goal and Goo.danger() and Goo.holds(goal) then nil else goal
+end
+
 local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	local now = os.clock()
 	local pos = root.Position
+	local out = Goo.wayOut(hum)
+	if out then
+		m.goal, m.path, m.objective, m.holdUntil = nil, nil, nil, 0
+		moveToward(hum, root, out)
+		aimSpring(m, math.atan2(-out.X, -out.Z), 0, dt)
+		return
+	end
 	if m.objective and not m.pathBusy then
 		local at, r = ctx.goal(u)
 		local moved = if at then (at - m.objective).Magnitude else math.huge
@@ -448,13 +502,31 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 		aimSpring(m, m.holdYaw + m.tremYaw * 3, 0, dt)
 		return
 	end
+	if m.fails >= 2 then
+		-- no way to anywhere, twice running: most likely up against a wall, where a way can't start. Step into the open first
+		stepOut(m, pos, now)
+	end
+	if now < m.freeUntil then
+		moveToward(hum, root, m.freeDir)
+		aimSpring(m, math.atan2(-m.freeDir.X, -m.freeDir.Z), 0, dt)
+		return
+	end
 	if not m.goal and now >= m.pathWait then
 		-- the hill or the core first; or chase the last place an enemy was seen for a few seconds; or fetch something useful; or
 		-- wander to a hot spot
 		m.objective = nil
 		local prize = if rng:NextNumber() < 0.65 then ctx.pickup(u) else nil
-		m.goal = pickObjective(u, m) or (if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize or pickGoal(u))
+		m.goal = dry(pickObjective(u, m)) or dry(if m.lastSeen and now - m.lastSeenAt < 4 then m.lastSeen else prize) or dry(pickGoal(u))
 		m.path = nil
+	end
+	if m.path and m.gates ~= Shutters.version + Goo.version then
+		m.goal = dry(m.goal) -- Whirligig's vat is about to flood, or has drained
+		m.path = nil -- Palmside's shop grates are about to swap, or have: the way may be shut now, or a shorter one open
+	end
+	local ahead = m.path and m.path[m.wp]
+	if ahead and Vector2.new(ahead.Position.X - pos.X, ahead.Position.Z - pos.Z).Magnitude > FAR and now - m.farAt > 2 then
+		m.farAt = now
+		m.path = nil -- it starts where the bot no longer is (thrown, or put elsewhere): find the way from here
 	end
 	if m.goal and not m.path and not m.pathBusy then
 		computePath(m, pos, m.goal)
@@ -484,17 +556,19 @@ local function roam(u, m, hum: Humanoid, root: BasePart, dt: number)
 	if dir.Magnitude > 0.1 then
 		aimSpring(m, math.atan2(-dir.X, -dir.Z) + m.tremYaw * 3, 0, dt)
 	end
-	-- unstick: if we've barely moved for a while, jump and pick a new goal
-	if m.lastMovePos and (pos - m.lastMovePos).Magnitude < 0.5 * S * dt * 2 and dir.Magnitude > 0.1 then
-		m.stuckT += dt
-		if m.stuckT > 1.2 then
+	-- unstick: if the next waypoint isn't getting nearer, jump, step into the open and pick a new goal. Bots that slide along
+	-- what holds them do move, so how far they moved says little.
+	local way = m.path and m.path[m.wp]
+	if way then
+		local left = Vector2.new(way.Position.X - pos.X, way.Position.Z - pos.Z).Magnitude
+		if way ~= m.way or left < m.wayLeft - GAIN then
+			m.way, m.wayLeft, m.wayAt = way, left, now
+		elseif now - m.wayAt > GAIN_TIME then
 			hum.Jump = true
-			m.stuckT, m.goal, m.path = 0, nil, nil
+			m.goal, m.path, m.way = nil, nil, nil
+			stepOut(m, pos, now)
 		end
-	else
-		m.stuckT = 0
 	end
-	m.lastMovePos = pos
 end
 
 local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: number)
@@ -587,6 +661,18 @@ local function fight(u, m, hum: Humanoid, root: BasePart, eye: Vector3, dt: numb
 			move = move * 0.4 + flat.Unit
 		end
 	end
+	-- caught wading: keep fighting, but make for the edge and hop out, unless the hill is in there
+	local out = if P.aggression < 0.9 and not ctx.atGoal(u) then Water.wayOut(hum) else nil
+	if out then
+		move = move * 0.3 + out
+		if rng:NextNumber() < WADE_HOPS * dt then
+			hum.Jump = true
+		end
+	end
+	local dryWay = Goo.wayOut(hum)
+	if dryWay then -- the vat is flooding: keep shooting, but get out
+		move = dryWay
+	end
 	local danger = ctx.threat(u, root.Position)
 	if danger then -- a grenade at your feet: get away from it
 		local away = root.Position - danger
@@ -635,6 +721,11 @@ local function step(u, m, dt: number)
 		playAnim(m, hum)
 		return
 	end
+	-- slower with frost on them, wading or in goo, as players are on their own machines (client Movement.luau)
+	local speed = T.walkSpeed * (1 - T.Chill.slow * (char:GetAttribute("Chill") or 0)) * Water.pace(hum) * Goo.pace(hum)
+	if math.abs(hum.WalkSpeed - speed) > 0.01 then
+		hum.WalkSpeed = speed
+	end
 	m.think -= dt
 	if m.think <= 0 then
 		m.think = rand(0.12, 0.2)
@@ -657,7 +748,9 @@ local function step(u, m, dt: number)
 		roam(u, m, hum, root, dt)
 	end
 	m.pads = m.pads or Pads.rider(Pads.list(ctx.mapRoot), true)
+	Orrery.shove(ctx.mapRoot, hum, root)
 	Pads.steady(hum, root)
+	Float.lift(hum, root, dt)
 	m.pads.step(hum, root)
 	-- face the aim direction: the body turns with the yaw, and clients tilt the gun and head by Pitch
 	if math.abs((char:GetAttribute("Pitch") or 0) - m.pitch) > 0.04 then

@@ -57,7 +57,7 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 local env, loaded = nil, { ["client/Audio"] = { at = function() end } } -- no sound here
 local TREE = { Quality = "client/Quality", Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
-	Party = "Party", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
+	Party = "Party", Hats = "Characters/Hats", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
 local function load(path)
 	if not loaded[path] then
 		local e = table.clone(env)
@@ -245,6 +245,7 @@ local function same(a, b, but)
 	for k in b do assert(a[k] or (but and but(k)), `{k} is new`) end
 end
 local ITEMS = load("Cosmetics").items
+local Hats = load("Characters/Hats")
 for _, shape in SHAPES do
 	local char = avatar(shape)
 	local ember = Color3.fromRGB(255, 106, 31)
@@ -283,6 +284,32 @@ for _, shape in SHAPES do
 			local now, changed = look(char), 0
 			same(before, now, function(k) changed += 1; return k:find("Shell") ~= nil end)
 			assert(changed > 5, id .. " changes nothing")
+		end
+	end
+	-- hats: on every helmet, close to it, and off again
+	for id in Hats.shapes do
+		for _, item in ITEMS do
+			if item.slot == "helmet" then
+				Armor.wear(char, { model = item.model, helmet = item.paints })
+				Hats.wear(char, id)
+				Hats.wear(char, id)
+				Armor.wear(char, { model = item.model, helmet = item.paints }) -- leaves its colours alone
+				settle(char, {})
+				local n, low, top = 0, math.huge, Hats.TOP[item.model or "slot"]
+				for _, p in char:FindFirstChild("Armor"):GetChildren() do
+					if p:GetAttribute("Slot") == "hat" then
+						n += 1
+						local at = (head.CFrame:Inverse() * p.CFrame.Position - head:FindFirstChild("NeckRigAttachment").CFrame.Position) / S
+						low = math.min(low, math.abs(at.Y - top))
+						assert(math.abs(at.X) < 0.35 and math.abs(at.Z) < 0.35 and at.Y > top - 0.1 and at.Y < top + 0.3, `{shape.name}'s {p.Name} is off its head`)
+					end
+				end
+				assert(n == #Hats.shapes[id] and low < 0.05, `{id}: {n} pieces`)
+				local plate = char.Armor:FindFirstChild("helmet__Shell")
+				assert(not plate or (plate.Transparency == 1) == (id ~= "hat_flowers"), id .. " and the Slot's plate")
+				Hats.wear(char, nil)
+				assert(not plate or plate.Transparency == 0, "the plate is back")
+			end
 		end
 	end
 	Armor.wear(char, { model = "nonsense" })
@@ -612,6 +639,17 @@ for _, shape in SHAPES do
 	local _, bottom = span(big, { Head = true })
 	local _, before = span(plain, { Head = true })
 	assert(math.abs((bottom - neck) - (before - neck) * 3) < 0.01, "grows from the neck")
+	-- a hat put on after the head has grown is as big as one that grew with it
+	Hats.wear(plain, "hat_rain")
+	BigParts.scale(plain, 3, 1)
+	Hats.wear(big, "hat_rain")
+	for _, p in plain.Armor:GetChildren() do
+		if p:GetAttribute("Slot") == "hat" then
+			local now = big.Armor:FindFirstChild(p.Name)
+			near(now.Size, p.Size, p.Name .. " on a big head", 0.001)
+			near(big.Head.CFrame:Inverse() * now.CFrame.Position, plain.Head.CFrame:Inverse() * p.CFrame.Position, p.Name .. " on a big head", 0.001)
+		end
+	end
 
 	ws:SetAttribute("Rules", "bighead")
 	Hitbox.attach(big)
@@ -622,9 +660,10 @@ for _, shape in SHAPES do
 	for _, d in loose:GetChildren() do
 		helmet += if string.find(d.Name, "^helmet__") then 1 else 0
 	end
-	assert(helmet == 5 and #loose:GetChildren() == 6, `the helmet flies off whole: {helmet}`)
+	assert(helmet == 5 and #loose:GetChildren() == 6 + #Hats.shapes.hat_rain, -- its hat goes with it
+		 `the helmet flies off whole: {helmet}`)
 	for _, d in ws.Body.Armor:GetChildren() do
-		assert((d.Transparency == 1) == (string.find(d.Name, "^helmet__") ~= nil), `{d.Name} on the body left behind`)
+		assert((d.Transparency == 1) == (string.find(d.Name, "^helmet__") ~= nil or d:GetAttribute("Slot") == "hat"), `{d.Name} on the body left behind`)
 	end
 	assert(ws.Body.Head.Transparency == 0, "the avatar's own head shows, still on the body")
 	assert(not loose:FindFirstChild("Head"), "no head flies off")
@@ -646,7 +685,7 @@ local function record(char, name, places)
 		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
 			local kind = p.Parent.Name
 			local cf = CFrame.new(-hrp.X, Hitbox.rootHeight(char) - hrp.Y, -hrp.Z) * p.CFrame
-			table.insert(parts, { kind = if kind == char.Name then "body" else kind, name = p.Name, size = { p.Size.X / S, p.Size.Y / S, p.Size.Z / S },
+			table.insert(parts, { kind = if p:GetAttribute("Slot") == "hat" then (if p:FindFirstChildOfClass("SpecialMesh") then "ball" else "can") elseif kind == char.Name then "body" else kind, name = p.Name, size = { p.Size.X / S, p.Size.Y / S, p.Size.Z / S },
 				cf = { cf:GetComponents() }, color = { p.Color.R, p.Color.G, p.Color.B }, material = p.Material.Name, hidden = p.Transparency > 0.99 })
 		end
 	end
@@ -662,6 +701,14 @@ for i, shape in SHAPES do
 			Armor.wear(char, { model = item.model, helmet = if item.slot == "helmet" then item.paints else nil, trim = if item.slot == "trim" then item.paints else nil })
 			settle(char, {})
 			record(char, id)
+			if item.slot == "helmet" then
+				for hat in Hats.shapes do
+					Hats.wear(char, hat)
+					settle(char, {})
+					record(char, `{id}+{hat}`)
+				end
+				Hats.wear(char, nil)
+			end
 		end
 	end
 	Armor.wear(char, {})

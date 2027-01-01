@@ -14,13 +14,15 @@ local HttpService = {
 	JSONDecode = function(_, v) return serde.decode("json", v) end,
 }
 local Catalogue = run("shared/Cosmetics.luau", { game = { GetService = function() return HttpService end } })
+local Rules = run("shared/Seasons.luau", {})
+local Hats = fs.readFile(SRC .. "shared/Characters/Hats.luau")
 local GunRig, ArmorRig, SkinRig = run("shared/Weapons/GunRig.luau", {}), run("shared/Characters/ArmorRig.luau", {}), run("shared/Weapons/SkinRig.luau", {})
 -- the effects and emotes themselves are checked by test_armor.py; here, only that each item has one
 local EMOTES, KILLS = fs.readFile(SRC .. "client/Emotes.luau"), fs.readFile(SRC .. "client/KillFx.luau")
 local Tuning = run("shared/Tuning.luau", { Color3 = roblox.Color3, Vector3 = roblox.Vector3, Enum = roblox.Enum })
 
 -- ---------------------------------------------------------------- the catalogue keeps its rules
-local slots = {}
+local slots = { year = 0 } -- keeps a hat on all year; nobody wears it
 for _, slot in Catalogue.slots do
 	slots[slot.id] = 0
 end
@@ -42,6 +44,16 @@ for id, item in Catalogue.items do
 	assert(slots[item.slot], `{id}: no slot "{item.slot}"`)
 	slots[item.slot] += 1
 	assert(id:sub(1, #item.slot + 1) == item.slot .. "_", `{id} should start with its slot`)
+	if item.slot == "hat" then
+		assert(Hats:find(`\t{id} = `, 1, true), `{id} has no shape`)
+		assert(Rules.get(item.season), `{id} belongs to no season`)
+		assert(Catalogue.items[Rules.yearOf(id)].slot == "year", `{id} can't be kept on all year`)
+		allowed(id, "its colour", { color = item.color })
+		continue
+	elseif item.slot == "year" then
+		assert(Catalogue.items["hat" .. id:sub(5)], `{id} belongs to no hat`)
+		continue
+	end
 	assert(not item.model or (item.slot == "helmet" and ArmorRig.helmets[item.model]), `{id}: no helmet "{item.model}"`)
 	if item.slot == "emote" or item.slot == "kill" then
 		assert((if item.slot == "emote" then EMOTES else KILLS):find(`\t{id} = \{`, 1, true), `{id} does nothing`)
@@ -83,16 +95,18 @@ end
 local onLoaded, onEquip, onEmote, onFinished
 local shown, phase, clock = {}, "Playing", 100
 local data = {}
-local dressed = {}
+local dressed, hatted, season = {}, {}, nil
 local Config = { unlockAll = false }
 local MODULES = {
 	Armor = { wear = function(char, look) dressed[char] = look end },
 	Cosmetics = Catalogue,
+	Hats = { wear = function(char, id) hatted[char] = id or "none" end },
+	Seasons = Rules,
 	Config = Config,
 	Profile = { get = function(p) return data[p] end, onLoaded = function(fn) onLoaded = fn end },
 	Remotes = { Equip = "Equip", Emote = { FireAllClients = function(_, char, id) table.insert(shown, { char, id }) end } },
 	Suspicion = { listen = function(remote, fn) if remote == "Equip" then onEquip = fn else onEmote = fn end end },
-	Events = { on = function(_, fn) onFinished = fn end },
+	Events = { on = function(_, fn) onFinished = fn end, tell = function() end },
 	Units = { state = {}, isPlayer = function(u) return u.GetAttribute ~= nil end, teamIndex = function(u) return u.team end },
 }
 local tree = setmetatable({}, { __index = function(self, k) return MODULES[k] or self end })
@@ -101,14 +115,15 @@ local Cosmetics = run("server/Cosmetics.luau", {
 	script = { Parent = tree },
 	game = { GetService = function(_, name) return if name == "HttpService" then HttpService else ReplicatedStorage end },
 	require = function(m) return m end,
-	workspace = { GetAttribute = function() return phase end },
+	workspace = { GetAttribute = function(_, k) return if k == "Season" then season else phase end },
 	os = { clock = function() return clock end },
 })
 Cosmetics.start()
 
 local function player(health: number?)
 	local at = {}
-	local char = { FindFirstChildOfClass = function() return { Health = health or 100 } end }
+	local on = {}
+	local char = { FindFirstChildOfClass = function() return { Health = health or 100 } end, GetAttribute = function(_, k) return on[k] end, on = on }
 	return { Character = char, GetAttribute = function(_, k) return at[k] end, SetAttribute = function(_, k, v) at[k] = v end }
 end
 local function profile(owned, equipped)
@@ -148,6 +163,27 @@ onEquip(p, "trim", "trim_gold")
 assert(dressed[p.Character].model == "dome" and dressed[p.Character].trim == Catalogue.items.trim_gold.paints)
 onEquip(p, "helmet", nil)
 assert(Catalogue.worn(p, "helmet") == nil and data[p].equipped.helmet == nil and dressed[p.Character].model == nil)
+
+-- a hat: in its season, or all year for those who have that too, and never with the crown
+Cosmetics.grant(p, "hat_rain")
+onEquip(p, "hat", "hat_rain")
+assert(Catalogue.worn(p, "hat") == "hat_rain" and hatted[p.Character] == "none", "out of season")
+season = "spring"
+Cosmetics.hat(p)
+assert(hatted[p.Character] == "hat_rain", "in season")
+p.Character.on.Crown = true
+Cosmetics.hat(p)
+assert(hatted[p.Character] == "none", "under the crown")
+p.Character.on.Crown = nil
+season = nil
+Cosmetics.hat(p)
+assert(hatted[p.Character] == "none")
+Cosmetics.grant(p, "year_rain")
+assert(hatted[p.Character] == "hat_rain", "all year, at once")
+onEquip(p, "year", "year_rain")
+assert(data[p].equipped.year == nil, "nobody wears a year")
+onEquip(p, "hat", nil)
+assert(hatted[p.Character] == "none")
 
 -- whatever a cheat sends
 for _, junk in { { "carbine", "pistol_mint" }, { "carbine", 5 }, { "carbine", false }, { "carbine", {} }, { "nose", "carbine_mint" }, { 5, "carbine_mint" }, { {}, {} }, { "carbine", "nope" }, {} } do

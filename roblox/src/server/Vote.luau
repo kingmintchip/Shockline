@@ -5,10 +5,7 @@
 -- Voting closes a few seconds before the match, to build the map and give everyone's device time to load it.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = ReplicatedStorage:WaitForChild("Shockline")
-local T = require(Shared.Tuning)
 local Config = require(script.Parent.Config)
 local Host = require(script.Parent.Host)
 local Match = require(script.Parent.Match)
@@ -35,14 +32,10 @@ local function shuffle(list)
 	return list
 end
 
--- The three modes on offer. While party modes are on, they take the first of the places (server Playlist.luau).
+-- The three modes on offer. Party modes take the first of the places, two unless the configs say otherwise
+-- (server Playlist.luau), and regular ones the rest.
 local function dealModes(): { string }
-	local modes, party = {}, Playlist.modes()
-	for id, mode in T.Modes do
-		if not mode.party then
-			table.insert(modes, id)
-		end
-	end
+	local modes, party = Modes.regular(), Playlist.modes()
 	table.sort(modes)
 	shuffle(modes)
 	shuffle(party)

@@ -1,6 +1,6 @@
 -- Jump pads: straight up, then a drift onto the catwalk or platform once clear of its edge. Step off and on again to
 -- ride again. The same code flies players (on their own machine) and bots (on the server).
-local Party = require(script.Parent.Party)
+local Float = require(script.Parent.Float)
 local T = require(script.Parent.Tuning)
 local S = T.S
 
@@ -23,9 +23,9 @@ end
 -- How fast a pad throws you up. One with a Rise throws 1.2 m higher than the platform it serves.
 function Pads.speed(pad: Pad): number
 	if pad.rise then
-		return math.sqrt(2 * Party.gravity() * (pad.rise + 1.2 * S))
+		return math.sqrt(2 * T.gravity * Float.weight(pad.pos) * (pad.rise + 1.2 * S))
 	end
-	return T.padUp * Party.padScale() * (if pad.lift then 12.2 / 11.2 else 1)
+	return T.padUp * Float.padScale(pad.pos) * (if pad.lift then 12.2 / 11.2 else 1)
 end
 
 -- Landing against the edge of a ledge, Roblox lifts a body onto it so hard (60 studs/s) that it flies off the top. Limits
@@ -71,7 +71,7 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
 				rising = true
 				over = if here.push and (here.rise or hold) then here.pos else nil
-				drift = if here.push then here.push * T.padDrift * Party.padScale() else nil
+				drift = if here.push then here.push * T.padDrift * Float.padScale(here.pos) else nil
 				clearY = if here.push then here.pos.Y + (here.rise or T.padRise) else nil
 			elseif not here then
 				over, drift, clearY = nil, nil, nil
@@ -98,21 +98,20 @@ function Pads.rider(pads: { Pad }, hold: boolean?)
 	return rider
 end
 
-local function link(root: Instance, a: Vector3, b: Vector3, label: string, bothWays: boolean)
+-- A way from `a` to `b` for Roblox's pathfinding. It only sees a link whose ends sit on parts that bodies can stand on: with ends
+-- on unsolid parts it silently leaves the link out. So each end is an attachment on the floor there.
+local function link(root: Instance, a: Vector3, b: Vector3, label: string, bothWays: boolean, params: RaycastParams)
 	local ends = {}
 	for i, at in { a, b } do
-		local p = Instance.new("Part")
-		p.Name = label .. i
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Transparency = 1
-		p.Size = Vector3.one * 0.2
-		p.Position = at
-		p.Parent = root
+		local hit = workspace:Raycast(at + Vector3.new(0, 0.5 * S, 0), Vector3.new(0, -1 * S, 0), params)
+		if not hit then
+			warn(`[Shockline] The {label} link at {at} has no floor, so bots won't use it.`)
+			return
+		end
 		local att = Instance.new("Attachment")
-		att.Parent = p
+		att.Name = label .. i
+		att.Position = hit.Instance.CFrame:PointToObjectSpace(hit.Position)
+		att.Parent = hit.Instance
 		ends[i] = att
 	end
 	local l = Instance.new("PathfindingLink")
@@ -133,17 +132,25 @@ function Pads.addLinks(map, root: Instance)
 	params.FilterDescendantsInstances = { root:WaitForChild("Collision") }
 	for _, p in Pads.list(root) do
 		if p.push then
-			local top = p.pos + p.push * 2.9 * S + Vector3.new(0, (p.rise or T.padRise) + 1 * S, 0)
-			local hit = workspace:Raycast(top, Vector3.new(0, -3 * S, 0), params)
+			-- as far as it can carry you, or nearer in on a narrow balcony that this would miss
+			local rise = p.rise or T.padRise
+			local hit
+			for _, reach in { 2.9, 2.1 } do
+				local top = p.pos + p.push * reach * S + Vector3.new(0, rise + 1 * S, 0)
+				local found = workspace:Raycast(top, Vector3.new(0, -3 * S, 0), params)
+				if found and (not hit or found.Position.Y > hit.Position.Y + 1 * S) then
+					hit = found
+				end
+			end
 			if hit and hit.Position.Y > p.pos.Y + 1 * S then
-				link(folder, p.pos, hit.Position, "Pad", false)
+				link(folder, p.pos, hit.Position, "Pad", false, params)
 			else
 				warn(`[Shockline] The jump pad at {p.pos} lands on nothing.`)
 			end
 		end
 	end
 	for _, h in map.hops or {} do
-		link(folder, Vector3.new(h[1], h[2], h[3]) * S, Vector3.new(h[4], h[5], h[6]) * S, "Hop", true)
+		link(folder, Vector3.new(h[1], h[2], h[3]) * S, Vector3.new(h[4], h[5], h[6]) * S, "Hop", true, params)
 	end
 end
 

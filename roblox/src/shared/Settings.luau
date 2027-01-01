@@ -12,6 +12,8 @@ Settings.numbers = {
 	zoomed = { normal = 1, min = 0.2, max = 3, step = 0.05 }, -- on top of those, while zoomed
 	fov = { normal = 78, min = 60, max = 105, step = 1 }, -- up and down, in degrees; `normal` is Tuning.fov
 	volume = { normal = 1, min = 0, max = 1, step = 0.05 }, -- 1 is as loud as the browser game
+	music = { normal = 1, min = 0, max = 1, step = 0.05 }, -- the lobby's, on top of the volume; 0 is off
+	rumble = { normal = 1, min = 0, max = 1, step = 0.05 }, -- how hard a controller vibrates; 0 is off
 } :: { [string]: Range }
 
 -- The on-screen buttons, and how far they can go: from the jump button's middle, and wide, both in jump button widths.

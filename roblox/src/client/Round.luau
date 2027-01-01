@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 
 local T = require(game:GetService("ReplicatedStorage"):WaitForChild("Shockline").Tuning)
+local Audio = require(script.Parent.Audio)
 local Hud = require(script.Parent.Hud)
 local Menus = require(script.Parent.Menus)
 local Range = require(script.Parent.Range)
@@ -79,14 +80,33 @@ local function announce()
 		return
 	end
 	announced = true
+	Audio.own("start")
 	local team = T.Teams[char:GetAttribute("Team")]
 	local with = player:GetAttribute("With")
 	local side = if team then `You're {team.name}{if with then ` with {with}` else ""}\n` else ""
 	Hud.center(`{side}{workspace:GetAttribute("Mode") or ""}\n{workspace:GetAttribute("Goal") or ""}`, 5, if team then team.color else nil)
 end
 
+-- Did you, or your team, win the match that just ended? Neither, for a draw.
+local function won(): boolean?
+	local char = player.Character
+	local team = char and T.Teams[char:GetAttribute("Team")]
+	local result = workspace:GetAttribute("Result")
+	if result == "Draw" then
+		return nil
+	end
+	return workspace:GetAttribute("WinnerId") == player.UserId or (team ~= nil and result == team.name .. " wins")
+end
+
+local last = "" -- the phase before this one
 local function onPhase()
 	celebrating = false
+	local was = last
+	last = phase()
+	if was == "Playing" and last == "Results" and not inLobby() then
+		local mine = won()
+		Audio.own(if mine then "win" elseif mine == nil then "start" else "lose")
+	end
 	refresh()
 	if phase() == "Playing" then
 		announced = false

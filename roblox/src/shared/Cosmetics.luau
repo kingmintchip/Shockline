@@ -12,6 +12,8 @@
 --   model    helmets only: the shape, from ArmorRig.helmets
 --   pattern  gun skins with raised shapes (tools/roblox/export_skins.py): a colour for each group of them
 --   cycle    the same, for shapes whose colours move along the gun
+--   color    hats only: the dot beside its name. Its shape is in Characters/Hats.luau
+--   season   hats only: when it shows (Seasons.luau). Its year_ item, which nobody wears, makes it show all year
 --   rarity   "common", "rare" or "legendary", for the shop
 --   free     everyone has it
 -- Rules, checked by tools/roblox/test_cosmetics.luau: never paint Team (it shows whose side you're on), or anything cyan or
@@ -21,6 +23,7 @@ local HttpService = game:GetService("HttpService")
 export type Paint = { color: { number }, neon: boolean?, metal: boolean? }
 export type Item = {
 	name: string, slot: string, free: boolean?, model: string?, rarity: string?,
+	color: { number }?, season: string?,
 	paints: { [string]: Paint }?, pattern: { [string]: Paint }?, cycle: { Paint }?,
 }
 
@@ -31,6 +34,7 @@ Cosmetics.slots = {
 	{ id = "pistol", name = "Pistol", standard = "Standard" },
 	{ id = "blade", name = "Ion Cleaver", standard = "Standard" },
 	{ id = "helmet", name = "Helmet", standard = "Slot" },
+	{ id = "hat", name = "Hat", standard = "None" },
 	{ id = "trim", name = "Trim", standard = "Cream" },
 	{ id = "emote", name = "Emote", standard = "None" },
 	{ id = "kill", name = "Kill effect", standard = "None" },
@@ -87,12 +91,21 @@ Cosmetics.items = {
 	pistol_mint = { name = "Mint", slot = "pistol", paints = MINT },
 	pistol_starter = { name = "First Light", slot = "pistol", paints = {
 		GunCeramic = paint(250, 214, 96), GunDark = paint(58, 44, 96), GunOrange = paint(250, 246, 238) } },
+	pistol_grudge = { name = "Grudge", slot = "pistol", paints = { -- for beating rivals
+		GunCeramic = paint(46, 42, 52), GunDark = paint(92, 86, 100), GunOrange = paint(196, 40, 72) } },
 	helmet_mast = { name = "Mast", slot = "helmet", model = "mast" },
 	helmet_bulwark = { name = "Bulwark", slot = "helmet", model = "bulwark" },
 	helmet_hare = { name = "Hare", slot = "helmet", model = "hare" },
 	helmet_night = { name = "Night Slot", slot = "helmet", free = true, paints = { Shell = { color = { 44, 46, 60 } }, Metal = GOLD } },
 	helmet_dome = { name = "Dome", slot = "helmet", model = "dome" },
 	helmet_porthole = { name = "Porthole", slot = "helmet", model = "porthole" },
+	helmet_regent = { name = "Regent", slot = "helmet", paints = { Shell = paint(92, 58, 128), Metal = GOLD } }, -- for keeping the crown
+	hat_propeller = { name = "Propeller cap", slot = "hat", season = "spring", color = { 104, 190, 98 } },
+	hat_flowers = { name = "Flower crown", slot = "hat", season = "spring", color = { 245, 150, 205 } },
+	hat_rain = { name = "Rain hat", slot = "hat", season = "spring", color = { 255, 214, 74 } },
+	year_propeller = { name = "Propeller cap all year", slot = "year" },
+	year_flowers = { name = "Flower crown all year", slot = "year" },
+	year_rain = { name = "Rain hat all year", slot = "year" },
 	trim_gold = { name = "Gold", slot = "trim", paints = { Shell = GOLD } },
 	trim_mint = { name = "Mint", slot = "trim", paints = { Shell = { color = { 150, 214, 172 } } } },
 	trim_violet = { name = "Violet", slot = "trim", paints = { Shell = { color = { 132, 96, 190 } } } },
@@ -100,6 +113,7 @@ Cosmetics.items = {
 	trim_rose = { name = "Rose", slot = "trim", paints = { Shell = paint(238, 134, 188) } },
 	trim_midnight = { name = "Midnight", slot = "trim", paints = { Shell = paint(48, 44, 68) } },
 	trim_starter = { name = "First Light", slot = "trim", paints = { Shell = paint(250, 214, 96) } },
+	trim_crew = { name = "Crew", slot = "trim", paints = { Shell = paint(172, 206, 84) } }, -- for members of our community
 	emote_wave = { name = "Big Wave", slot = "emote" },
 	emote_dance = { name = "Diner Shuffle", slot = "emote" },
 	emote_robot = { name = "The Robot", slot = "emote" },
@@ -125,6 +139,23 @@ end
 function Cosmetics.paints(id: string?): { [string]: Paint }?
 	local item = if id then Cosmetics.items[id] else nil
 	return item and item.paints
+end
+
+-- What to call an item in a sentence: "Dome Helmet", "Grudge Pistol", "Rain hat".
+function Cosmetics.title(id: string): string
+	local item = Cosmetics.items[id]
+	for _, slot in Cosmetics.slots do
+		if item and slot.id == item.slot and slot.id ~= "hat" then
+			return `{item.name} {slot.name}`
+		end
+	end
+	return if item then item.name else id
+end
+
+-- Has a player got this item? For clients; false until their saved data is in.
+function Cosmetics.owns(p: Player, id: string): boolean
+	local json = p:GetAttribute("Owned")
+	return json ~= nil and table.find(HttpService:JSONDecode(json :: string), id) ~= nil
 end
 
 -- What a player may wear in a slot, by name. nil until their saved data is in.

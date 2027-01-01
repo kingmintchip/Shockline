@@ -63,17 +63,33 @@ local centerText = label(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = 
 -- Between matches, in place of the bars: who won, or when the next match starts.
 local banner = label(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(600, 40), TextSize = 32, Text = "", Visible = false })
 local grenadeText = label(gui, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -84), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, RichText = true })
--- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle.
+-- On touch the corner belongs to the jump and fire buttons, so the ammo moves to the bottom middle, smaller. The grenades are
+-- on their button (Touch.luau). Tapping the ammo reloads.
+local ammoButton = Instance.new("TextButton")
+ammoButton.Name = "AmmoTap"
+ammoButton.AnchorPoint = Vector2.new(0.5, 1)
+ammoButton.Position = UDim2.new(0.5, 0, 1, 0)
+ammoButton.Size = UDim2.fromOffset(120, 48)
+ammoButton.BackgroundTransparency = 1
+ammoButton.Text = ""
+ammoButton.Selectable = false
+ammoButton.Parent = gui
+Hud.ammoButton = ammoButton
 local function placeAmmo()
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local at = if touch then UDim2.new(0.5, 0, 1, -8) else UDim2.new(1, -24, 1, -20)
-	for l, up in { [ammoText] = 0, [weaponText] = 40, [grenadeText] = 64 } do
+	local at = if touch then UDim2.new(0.5, 0, 1, -4) else UDim2.new(1, -24, 1, -20)
+	for l, up in { [ammoText] = 0, [weaponText] = if touch then 26 else 40, [grenadeText] = 64 } do
 		l.AnchorPoint = Vector2.new(if touch then 0.5 else 1, 1)
 		l.Position = at - UDim2.fromOffset(0, up)
 		l.TextXAlignment = if touch then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
 	end
-	for _, b in { shieldBar, healthBar } do
-		b.Size = UDim2.fromOffset(if touch then 260 else 320, 12) -- clear of the menu buttons on a small phone
+	ammoText.Size = UDim2.fromOffset(300, if touch then 26 else 40)
+	ammoText.TextSize = if touch then 22 else 34
+	weaponText.Size = UDim2.fromOffset(300, if touch then 16 else 20)
+	weaponText.TextSize = if touch then 12 else 16
+	for b, y in { [shieldBar] = 6, [healthBar] = if touch then 17 else 22 } do
+		b.Size = UDim2.fromOffset(if touch then 200 else 320, if touch then 8 else 12)
+		b.Position = UDim2.new(0.5, 0, 0, y)
 	end
 end
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(placeAmmo)
@@ -193,7 +209,37 @@ for _, size in { UDim2.new(1, 0, 0, 1), UDim2.new(0, 1, 1, 0) } do
 	line.BorderSizePixel = 0
 	line.Parent = scope
 end
-local hitMark = label(full, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(80, 80), TextSize = 36, Text = "×", TextTransparency = 1, TextStrokeTransparency = 1 })
+-- The hit marker: four ticks round the crosshair's ring, with a dark edge so they show on any wall.
+local hitMark = Instance.new("Frame")
+hitMark.Name = "HitMark"
+hitMark.AnchorPoint = Vector2.new(0.5, 0.5)
+hitMark.Position = UDim2.fromScale(0.5, 0.5)
+hitMark.Size = UDim2.fromOffset(72, 72)
+hitMark.BackgroundTransparency = 1
+hitMark.Visible = false
+hitMark.ZIndex = 5
+hitMark.Parent = full
+local hitScale = Instance.new("UIScale")
+hitScale.Parent = hitMark
+local ticks: { Frame } = {}
+local tickEdges: { UIStroke } = {}
+for i = 1, 4 do
+	local angle = math.rad(i * 90 - 45)
+	local tick = Instance.new("Frame")
+	tick.AnchorPoint = Vector2.new(0.5, 0.5)
+	tick.Position = UDim2.new(0.5, math.cos(angle) * 25, 0.5, math.sin(angle) * 25)
+	tick.Size = UDim2.fromOffset(15, 4)
+	tick.Rotation = i * 90 - 45
+	tick.BorderSizePixel = 0
+	tick.ZIndex = 5
+	tick.Parent = hitMark
+	local edge = Instance.new("UIStroke")
+	edge.Color = Color3.fromRGB(10, 12, 24)
+	edge.Thickness = 1.5
+	edge.Parent = tick
+	table.insert(ticks, tick)
+	table.insert(tickEdges, edge)
+end
 local hurt = Instance.new("Frame")
 hurt.Size = UDim2.fromScale(1, 1)
 hurt.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
@@ -201,15 +247,20 @@ hurt.BackgroundTransparency = 1
 hurt.BorderSizePixel = 0
 hurt.ZIndex = 0
 hurt.Parent = full
-local hitFade, hurtFade, centerUntil = 0, 0, 0
+-- XP for a kill, small and beside the crosshair. Quick kills add up in one number.
+local gainText = label(full, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 40, 0.5, 26), Size = UDim2.fromOffset(100, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 240, 255), TextTransparency = 1, TextStrokeTransparency = 1 })
+local GAIN_LASTS = 1.3 -- seconds, the last third of it fading
+local gained, gainLeft = 0, 0
+local hitAge, hurtFade, centerUntil = math.huge, 0, 0
 -- The hit marker says what your shot did, and jumps out bigger the more it matters.
 local HIT = {
-	shield = { color = Color3.fromRGB(143, 248, 255), size = 40 },
-	pop = { color = Color3.fromRGB(143, 248, 255), size = 64 },
-	body = { color = Color3.fromRGB(255, 214, 90), size = 46 },
-	kill = { color = Color3.fromRGB(255, 80, 80), size = 72 },
+	shield = { color = Color3.new(1, 1, 1), size = 0.9, stay = 0.12 },
+	pop = { color = Color3.fromRGB(90, 235, 255), size = 1.25, stay = 0.22 },
+	body = { color = Color3.fromRGB(255, 214, 60), size = 1, stay = 0.14 },
+	kill = { color = Color3.fromRGB(255, 60, 60), size = 1.45, stay = 0.35 },
 }
-local hitSize = 40
+local HIT_FADE = 0.22 -- seconds, after it has stayed
+local hitNow = HIT.shield
 local hurtMost = 0.35
 local fighting, scoped = true, false
 local CYAN, RED = Color3.fromRGB(120, 240, 255), Color3.fromRGB(255, 70, 60)
@@ -221,13 +272,23 @@ function Hud.center(text: string, seconds: number, color: Color3?)
 	centerUntil = os.clock() + seconds
 end
 
+-- The grenades in words, or on touch the ammo as a button.
+local function showExtras()
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	grenadeText.Visible = fighting and not touch
+	ammoButton.Visible = fighting and touch
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(showExtras)
+showExtras()
+
 -- Shows or hides what you only need in a fight. On the practice range nothing hurts you, so the banner stays in place of the
 -- bars.
 function Hud.setFighting(on: boolean, practising: boolean?)
 	fighting = on
-	for _, g in { shieldBar, healthBar, ammoText, weaponText, grenadeText, hillText } do
+	for _, g in { shieldBar, healthBar, ammoText, weaponText, hillText } do
 		g.Visible = on
 	end
+	showExtras()
 	cross.Visible = on and not scoped
 	scope.Visible = on and scoped
 	prompt.Visible = prompt.Visible and on
@@ -245,6 +306,13 @@ local function bannerText(left: number): string
 		return "You win!"
 	end
 	return workspace:GetAttribute("Result") or ""
+end
+
+-- On touch a message (Progress.luau) takes the hill line's place for a moment.
+function Hud.talking(on: boolean)
+	local hide = on and UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	hillText.TextTransparency = if hide then 1 else 0
+	hillText.TextStrokeTransparency = if hide then 1 else 0.5
 end
 
 function Hud.hill(text: string, color: Color3)
@@ -298,11 +366,22 @@ function Hud.swapPrompt(weaponName: string?, key: string, held: number)
 	end
 end
 
--- You hit someone: cyan on a shield (big when it breaks), yellow on a body, red if it killed them.
+-- You hit someone: white on a shield, big and cyan when it breaks, yellow on a body, big and red if it killed them.
 function Hud.hit(kind: string)
-	hitFade = 1
-	hitSize = HIT[kind].size
-	hitMark.TextColor3 = HIT[kind].color
+	local new = HIT[kind]
+	if hitAge < hitNow.stay and new.size < hitNow.size then
+		return -- the rest of a burst doesn't hide the shot that broke the shield or killed
+	end
+	hitNow, hitAge = new, 0
+	for _, tick in ticks do
+		tick.BackgroundColor3 = new.color
+	end
+end
+
+function Hud.gain(xp: number)
+	gained = if gainLeft > 0 then gained + xp else xp
+	gainLeft = GAIN_LASTS
+	gainText.Text = `+{gained} XP`
 end
 
 -- You were hit: cyan while your shield takes it, red when it doesn't.
@@ -310,6 +389,13 @@ function Hud.hurt(kind: string)
 	hurtFade = 1
 	hurt.BackgroundColor3 = if kind == "shield" then Color3.fromRGB(80, 230, 255) else Color3.fromRGB(255, 40, 40)
 	hurtMost = if kind == "shield" then 0.2 else 0.35
+end
+
+-- Your own score, in free-for-all.
+local function ownScore(kills: number): string
+	local limit = workspace:GetAttribute("ScoreLimit") or 15
+	local held = player:GetAttribute("HillTime") -- only in Hill Hop and Live Wire
+	return if held then `Held {held} / {limit} s` else `Kills {kills} / {limit}`
 end
 
 -- "Ember 12 - 9 Tide", each side in its colour.
@@ -341,11 +427,27 @@ function Hud.step(dt: number, now: number, char: Model?)
 	local ts = workspace:GetAttribute("TeamScore")
 	banner.Text = bannerText(left)
 	scoreText.Text = `{mode}  {string.format("%d:%02d", left // 60, left % 60)}\n`
-		.. (if ts then teamScores(ts) elseif ls then `Kills {ls.Kills.Value} / {workspace:GetAttribute("ScoreLimit") or 15}` else "")
+		.. (if ts then teamScores(ts) elseif ls then ownScore(ls.Kills.Value) else "")
 
-	hitFade = math.max(0, hitFade - dt * 3.5)
-	hitMark.TextSize = 30 + (hitSize - 30) * hitFade
-	hitMark.TextTransparency = 1 - hitFade
+	hitMark.Visible = hitAge < hitNow.stay + HIT_FADE
+	if hitMark.Visible then
+		local gone = math.clamp((hitAge - hitNow.stay) / HIT_FADE, 0, 1)
+		hitScale.Scale = hitNow.size * (1 + 0.35 * math.max(0, 1 - hitAge / 0.08)) -- jumps in
+		for i, tick in ticks do
+			tick.BackgroundTransparency = gone
+			tickEdges[i].Transparency = gone
+		end
+		hitAge += dt
+	end
+	if gainLeft > 0 then
+		gainLeft = math.max(0, gainLeft - dt)
+		local age = GAIN_LASTS - gainLeft
+		local seen = math.min(1, gainLeft / (GAIN_LASTS / 3))
+		gainText.TextTransparency = 1 - seen
+		gainText.TextStrokeTransparency = 1 - seen * 0.5
+		gainText.TextSize = 16 + 6 * math.max(0, 1 - age / 0.15)
+		gainText.Position = UDim2.new(0.5, 40, 0.5, 26 - 8 * age / GAIN_LASTS)
+	end
 	hurtFade = math.max(0, hurtFade - dt * 2)
 	hurt.BackgroundTransparency = 1 - hurtFade * hurtMost
 	if now > centerUntil then

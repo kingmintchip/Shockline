@@ -1,58 +1,46 @@
 -- The lobby: a room away from the arena where players wait between matches, in third person, with the last match's
--- scores on one wall and the leaderboards on two more (client Boards.luau draws those). Requiring this builds it. Bots don't come here; they leave the map until the next match.
+-- scores on one wall and the leaderboards on two more (client Boards.luau draws those).
+-- The room is one of three (LobbyRooms), a different one every hour, the same on every server.
+-- Requiring this builds it. Bots don't come here; they leave the map until the next match.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Config = require(script.Parent.Config)
+local Events = require(script.Parent.Events)
 local Match = require(script.Parent.Match)
 local Modes = require(script.Parent.Modes)
 local Newcomers = require(script.Parent.Newcomers)
 local Spawns = require(script.Parent.Spawns)
 local Units = require(script.Parent.Units)
+local Kit = require(script.Parent.LobbyRooms.Kit)
 local S = T.S
 
 local Lobby = {}
 
 local CENTER = Vector3.new(0, 60, 700) * S -- far enough out that neither place can see the other
-local HALF_X, HALF_Z = 11 * S, 8 * S
-local WALL = 5 * S
+-- In the order they take turns. The names are for the Lobby setting (Config.luau).
+local ROOMS = {
+	{ name = "rec", build = require(script.Parent.LobbyRooms.RecRoom) },
+	{ name = "orbit", build = require(script.Parent.LobbyRooms.OrbitLounge) },
+	{ name = "arcade", build = require(script.Parent.LobbyRooms.CosmicArcade) },
+}
+local TURN = 3600 -- seconds each
 local ROWS = 8 -- places shown on the wall
+local PLACES = 8 -- to arrive at: a full server
+local places = 0 -- the last one used
 
 local root = Instance.new("Folder")
 root.Name = "ShocklineLobby"
 root:SetAttribute("Center", CENTER) -- for the practice targets (client Range.luau)
 
-local function block(size: Vector3, offset: Vector3, color: Color3, neon: boolean?, name: string?): Part
-	local p = Instance.new("Part")
-	p.Name = name or "Part"
-	p.Anchored = true
-	p.Size = size
-	p.CFrame = CFrame.new(CENTER + offset)
-	p.Color = color
-	p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.Parent = root
-	return p
-end
-
-local NAVY, CREAM = Color3.fromRGB(28, 32, 58), Color3.fromRGB(235, 228, 214)
-local EMBER, TIDE = T.Teams[1].color, T.Teams[2].color
-block(Vector3.new(HALF_X * 2, 2, HALF_Z * 2), Vector3.new(0, -1, 0), CREAM)
-block(Vector3.new(HALF_X, 0.2, HALF_Z), Vector3.new(0, 0.1, 0), NAVY)
-local screen = block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, -HALF_Z - 0.5), NAVY)
-block(Vector3.new(HALF_X * 2, WALL, 1), Vector3.new(0, WALL / 2, HALF_Z + 0.5), NAVY)
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(-HALF_X - 0.5, WALL / 2, 0), EMBER, false, "WeekWall")
-block(Vector3.new(1, WALL, HALF_Z * 2), Vector3.new(HALF_X + 0.5, WALL / 2, 0), TIDE, false, "AllTimeWall")
-block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, -HALF_Z + 0.2), EMBER, true)
-block(Vector3.new(HALF_X * 2, 0.4, 0.4), Vector3.new(0, 0.4, HALF_Z - 0.2), TIDE, true)
--- An unseen lid, so nobody jumps out.
-block(Vector3.new(HALF_X * 2, 1, HALF_Z * 2), Vector3.new(0, WALL + 0.5, 0), CREAM).Transparency = 1
+local CREAM = Color3.fromRGB(235, 228, 214)
 
 local gui = Instance.new("SurfaceGui")
 gui.Face = Enum.NormalId.Back -- the side that faces the room
 gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 gui.PixelsPerStud = 25
-gui.Parent = screen
+gui.LightInfluence = 0
 
 local function line(y: number, height: number, color: Color3): TextLabel
 	local l = Instance.new("TextLabel")
@@ -75,8 +63,45 @@ for i = 1, ROWS do
 end
 root.Parent = workspace
 
+-- Which room's turn it is, by its place in ROOMS.
+local function turn(): number
+	for i, room in ROOMS do
+		if room.name == Config.lobby then
+			return i
+		end
+	end
+	local now = os.time()
+	return (now // TURN + now // 86400) % #ROOMS + 1 -- the day counts too, or 8 o'clock would have the same room every evening
+end
+
+local built = 0
+local function build()
+	local now = turn()
+	if now == built then
+		return
+	end
+	built = now
+	gui.Parent = nil
+	root:ClearAllChildren()
+	Kit.begin(root, CENTER)
+	gui.Parent = ROOMS[now].build()
+	root:SetAttribute("Room", ROOMS[now].name)
+end
+build()
+
+-- The room changes as a match ends: nobody is in it, and while the scores show there is time for it to reach everyone.
+Events.on("finished", function()
+	for u in Units.state do
+		if Units.isPlayer(u) and u:GetAttribute("InLobby") then
+			return -- someone who hasn't landed in the match yet; next time, then
+		end
+	end
+	build()
+end)
+
 local function showScores()
 	title.Text = workspace:GetAttribute("Result") or "SHOCKLINE"
+	title.TextColor3 = if Modes.now.team and title.Text == T.Teams[2].name .. " wins" then T.Teams[2].color else T.Teams[1].color
 	local top = Units.standings()
 	for i, row in rows do
 		local s = top[i]
@@ -102,10 +127,12 @@ function Lobby.send(p: Player)
 	if not char or not p:GetAttribute("InLobby") then
 		return -- left, or the match started while the character loaded
 	end
-	local spot = Vector3.new((math.random() - 0.5) * HALF_X, 0, (math.random() * 0.5 + 0.1) * HALF_Z)
+	-- side by side behind the couch, in two rows
+	places = places % PLACES + 1
+	local spot = Vector3.new((places - (PLACES + 1) / 2) * 1.1, 0, if places % 2 == 0 then 4 else 4.8) * S
 	char:WaitForChild("Humanoid")
 	Spawns.paint(p, char)
-	Spawns.place(char, CENTER + spot, CENTER - Vector3.new(0, 0, HALF_Z)) -- facing the scores
+	Spawns.place(char, CENTER + spot, CENTER + Vector3.new(spot.X, 0, -Kit.Z * S)) -- facing the scores
 end
 
 -- The match is over and the scores have been seen: players to the lobby, bots off the map.

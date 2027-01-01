@@ -132,13 +132,13 @@ function Spawns.paint(u, char: Model)
 		Armor.dress(char, color)
 		singleCollider(char)
 	end
-	BigParts.scale(char, (Party.head()), Party.handScale())
-	Hitbox.attach(char)
-	setGroup(char, "Fighters")
 	char:SetAttribute("Color", color) -- for the sleeves in first person (client ViewModel.luau)
 	if Units.isPlayer(u) then
 		Cosmetics.dress(u, char)
 	end
+	BigParts.scale(char, (Party.head()), Party.handScale()) -- after dressing, or another helmet would stay small
+	Hitbox.attach(char)
+	setGroup(char, "Fighters")
 	CollectionService:AddTag(char, "ShocklineUnit") -- client HeldGuns.luau looks for these
 end
 

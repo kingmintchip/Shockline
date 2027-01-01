@@ -19,13 +19,18 @@ local Profile = {}
 -- Only a change of meaning (a rename, new units) needs a new VERSION and a step in UPGRADES.
 local VERSION = 1
 local START = {
-	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0 }, -- the last two: Boards.luau
+	stats = { matches = 0, wins = 0, kills = 0, deaths = 0, boardWins = 0, boardKills = 0, crowns = 0, rivals = 0 }, -- the last four: Boards.luau, Crown.luau and Rivals.luau
 	week = { id = 0, wins = 0, kills = 0 }, -- Boards.luau: the board totals as this week began
 	streak = 0, -- Boards.luau: wins in a row
 	xp = 0,
 	challenges = { day = 0, daily = {}, week = 0, weekly = {} }, -- Progress.luau: how far along, by challenge id
 	currency = 0, -- Bolts.luau: what they have now
 	currencyEarned = 0, -- and all they ever got
+	currencyGiven = 0, -- the part of that from codes and rewards
+	rewards = { day = 0, days = 0, playDay = 0, played = 0, group = false }, -- Rewards.luau: the last day claimed, how many days in all, and seconds played on playDay
+	codes = {}, -- Codes.luau: [code] = true for those they used
+	season = { id = "", year = 0, matches = 0, found = false }, -- Seasons.luau: the last season they played in
+	badges = {}, -- Badges.luau: [key] = true for those Roblox has given them
 	-- Cosmetics.luau
 	owned = {}, -- [item id] = true
 	equipped = {}, -- [slot] = item id

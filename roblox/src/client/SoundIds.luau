@@ -2,8 +2,10 @@
 -- stays silent.
 return {
 	amb_confetti = 116264264545546,
+	amb_confetti2 = 118723351580044, -- art/audio/roblox2
 	amb_gunmetal = 119745780602421,
 	amb_halcyon = 95659580342058,
+	amb_kosmograd = 107650287532128,
 	amb_starlite = 80037749849924,
 	arcEnd_1 = 100789111216053,
 	arc_1 = 115916924201263,
@@ -12,6 +14,7 @@ return {
 	arc_4 = 84908669392970,
 	arc_far_1 = 90356278751770,
 	arc_far_2 = 109453476589104,
+	bank = 111194892665073, -- art/audio/roblox2, goes with Bank.luau
 	beep_1 = 139135814394298,
 	bladeCharge_1 = 97349687103575,
 	bladeKill_1 = 71020199729653,
@@ -33,6 +36,7 @@ return {
 	death_1 = 106924536740807,
 	discHit_1 = 120936607593615,
 	empty_1 = 96191168863792,
+	engineTest_1 = 90991102871143,
 	explosion_1 = 118862069148009,
 	explosion_2 = 111375900455329,
 	explosion_3 = 133519827458477,
@@ -51,6 +55,7 @@ return {
 	marksman_3 = 79677951913887,
 	marksman_far_1 = 102270826769178,
 	marksman_far_2 = 86191717162369,
+	maps = 72806287720811, -- art/audio/roblox3, goes with MapSounds.luau
 	meleeKill_1 = 136573100267721,
 	meleeKill_2 = 95100293969492,
 	meleeKill_far_1 = 129161689092755,
@@ -61,6 +66,9 @@ return {
 	melee_far_1 = 92244966513335,
 	melee_far_2 = 82397406957442,
 	melt_1 = 102935266707826,
+	music_arcade = 131297656503609, -- "X broken clocks"; the lobby's three songs are by numimg, from Roblox's licensed music (Creator Store)
+	music_orbit = 73197087155382, -- "XX roads merging"
+	music_rec = 72568998079108, -- "XVI trees melting"
 	orbBounce_1 = 121836506588866,
 	orb_1 = 134483591547701,
 	orb_2 = 135351378930415,
@@ -90,6 +98,7 @@ return {
 	scatter_far_2 = 108065692539622,
 	shieldCharge_1 = 108291760276967,
 	shieldPop_1 = 138950386891866,
+	siren_1 = 106366506767550,
 	swap_1 = 120492995064554,
 	throw_1 = 125835633314649,
 	whoosh_1 = 75122840493441,

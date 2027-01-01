@@ -35,7 +35,7 @@ local RARITY = {
 	legendary = { name = "Legendary", color = Color3.fromRGB(255, 214, 92) },
 }
 
-local page = "today" -- or "always"
+local page = "today" -- or "always" or "hats"
 local picked: string? = nil
 local sure = false -- pressed Buy once for something that costs Bolts
 local asking: string? = nil -- the offer we wait for an answer on
@@ -123,8 +123,11 @@ end
 -- The colour that says most about an offer.
 local function swatch(id: string): Color3
 	local first = Catalogue.offers[id].items[1]
+	if string.sub(first, 1, 5) == "year_" then
+		first = "hat" .. string.sub(first, 5)
+	end
 	local item, paints = Cosmetics.items[first], (Cosmetics.paints(first) or {}) :: any
-	local c = if GunRig.guns[item.slot] then paints.GunCeramic or GunRig.paints.GunCeramic else paints.Shell or ArmorRig.paints.Shell
+	local c = if item.color then { color = item.color } elseif GunRig.guns[item.slot] then paints.GunCeramic or GunRig.paints.GunCeramic else paints.Shell or ArmorRig.paints.Shell
 	return Color3.fromRGB(c.color[1], c.color[2], c.color[3])
 end
 
@@ -160,6 +163,7 @@ local ANSWERS = {
 	poor = "You don't have enough Bolts.",
 	soon = "This isn't on sale yet.",
 	wait = "Your items are still loading. Try again in a moment.",
+	need = "You need the hat itself first.",
 	owned = "You already have this, or part of it.",
 	paying = "You've just bought this. It's on its way.",
 }
@@ -245,13 +249,24 @@ local function draw(p: Menus.Page)
 		return
 	end
 	local top = Menus.row(34)
-	for i, tab in { { id = "today", name = "Today" }, { id = "always", name = "Always here" } } do
+	local tabs = { { id = "today", name = "Today" }, { id = "always", name = "Always here" } }
+	local hats = Catalogue.hats(workspace:GetAttribute("Season"), function(item)
+		return Cosmetics.owns(player, item)
+	end)
+	if #hats > 0 then
+		table.insert(tabs, { id = "hats", name = "Hats" })
+	elseif page == "hats" then
+		page = "today"
+	end
+	local tabWidth = 2 * (CARD.X + GAP) / #tabs - GAP
+	for i, tab in tabs do
 		local b = Menus.makeButton("shop_" .. tab.id, tab.name, tab.id == page, function()
 			page, picked, sure, note = tab.id, nil, false, nil
 			Menus.draw("shop")
 		end)
-		b.Size = UDim2.fromOffset(CARD.X, 34)
-		b.Position = UDim2.fromOffset((i - 1) * (CARD.X + GAP), 0)
+		b.Size = UDim2.fromOffset(tabWidth, 34)
+		b.TextSize = if #tabs > 2 then 13 else b.TextSize
+		b.Position = UDim2.fromOffset((i - 1) * (tabWidth + GAP), 0)
 		b.Parent = top
 	end
 	local x = 2 * (CARD.X + GAP)
@@ -260,7 +275,7 @@ local function draw(p: Menus.Page)
 	showCountdown()
 
 	local offers = {}
-	for _, id in if page == "today" then Catalogue.today(Levels.day(now())) else Catalogue.ALWAYS do
+	for _, id in if page == "today" then Catalogue.today(Levels.day(now())) elseif page == "hats" then hats else Catalogue.ALWAYS do
 		if Catalogue.exists(id) then
 			table.insert(offers, id)
 		end
@@ -311,7 +326,7 @@ local function onAnswer(what: string, id: string, n: number?)
 		local name = Catalogue.name(id)
 		words = if what == "bought" then `{name} is yours.` else `You already had some of this, so here are {n} Bolts.`
 		if not Menus.isOpen("shop") then -- a purchase from last time, perhaps
-			Progress.say(if what == "bought" then `New in your locker: {name}` else `You already had {name}: +{n} Bolts`)
+			Progress.say(if what == "bought" then `New in your locker: {name}` else `You already had {name}: +{n} Bolts`, if what == "bought" then "new" else "bolts")
 		end
 	end
 	if words then
@@ -325,6 +340,7 @@ Menus.add("shop", {
 	title = "Shop",
 	key = Enum.KeyCode.B,
 	order = 3.5, -- after the locker
+	quick = true,
 	draw = draw,
 	right = true,
 	toggled = function(open: boolean)
@@ -354,6 +370,7 @@ function Shop.start()
 	local function redraw()
 		Menus.draw("shop")
 	end
+	workspace:GetAttributeChangedSignal("Season"):Connect(redraw)
 	for _, attribute in { "Owned", "Bolts", "Paying" } do
 		player:GetAttributeChangedSignal(attribute):Connect(redraw)
 	end

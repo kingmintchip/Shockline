@@ -1,8 +1,9 @@
 -- Everything you hear. Sounds.luau says what plays, and Recordings.luau how loud; the other modules say when.
 --   Audio.own    you did it, or it happened to you: no direction
 --   Audio.at     it happened somewhere: it comes from there, and fades and dulls with distance
--- The files were recorded from the browser game's own mixer (src/audio.js) with its echo and compressor in them, so nothing
--- is added here: your own sounds, and what your camera hears, go through a limiter and
+-- Most sounds are stretches of one long file, the bank (Bank.luau, tools/audio/build_roblox_bank.py). So are the newer maps' background
+-- loops and their own sounds, in a second one (MapSounds.luau, tools/audio/build_roblox_maps.mjs). The rest have a file each,
+-- recorded from the browser game's own mixer (src/audio.js). Both have their echo in them, so nothing is added here: your own sounds, and what your camera hears, go through a limiter and
 -- the volume setting to your speakers.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -11,8 +12,11 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Water = require(Shared.Water)
+local Bank = require(script.Parent.Bank)
+local MapSounds = require(script.Parent.MapSounds)
 local Quality = require(script.Parent.Quality)
-local Recordings = require(script.Parent.Recordings)
+local Recordings = table.clone(require(script.Parent.Recordings))
 local SoundIds = require(script.Parent.SoundIds) :: { [string]: number }
 local Settings = require(script.Parent.Settings)
 local Sounds = require(script.Parent.Sounds)
@@ -24,10 +28,28 @@ local Audio = {}
 
 local GROUP = "Shockline" -- keeps our microphone to our own sounds, so it never doubles voice chat
 local MOST = 3 -- of one recording at once, near and far each
+local BANK, MAPS, BANK_MOST, BANK_READY = "bank", "maps", 20, 8 -- its players take any sound in it: at most this many each, and this many made at the start
 local RANGE = 12 -- metres to half as loud, as in the browser game
 local FAINT = 0.02 -- quieter than this next to your own isn't worth playing
 local FAR = 0.45 -- quieter than this next to your own, and it is the recording from far off
 local LATE = 0.25 -- seconds a sound may wait for its file before it is skipped
+local PATIENCE = 30 -- seconds after which a file that still hasn't come is reported
+
+-- Once the bank is uploaded, what is in it replaces the browser game's recordings. The maps' file adds to them.
+local banked: { [string]: { number } } = {} -- where a sound is in its file, and which file that is
+local home: { [string]: string } = {}
+for file, contents in { [BANK] = Bank, [MAPS] = MapSounds } :: { [string]: any } do
+	if SoundIds[file] then
+		for name, at in contents.at do
+			banked[name], home[name] = at, file
+		end
+		for name, r in contents.levels do
+			local old = Recordings[name]
+			r.own, r.carry = r.own or (if old then old.own else 1), r.carry or (if old then old.carry else 1.25)
+			Recordings[name] = r
+		end
+	end
+end
 
 -- ---------------------------------------------------------------- the mixer
 local folder = Instance.new("Folder")
@@ -53,7 +75,10 @@ end
 local output = stage("AudioDeviceOutput", "Output")
 output.Player = player
 local loudness = stage("AudioFader", "Volume", output) -- the player's own setting
-local limiter = stage("AudioLimiter", "Limiter", loudness) -- big moments stay big without crackling
+local muffle = stage("AudioFilter", "Muffle", loudness) -- wading in water that dulls what you hear
+muffle.FilterType = Enum.AudioFilterType.Lowpass12dB
+muffle.Bypass = true
+local limiter = stage("AudioLimiter", "Limiter", muffle) -- big moments stay big without crackling
 limiter.MaxLevel = -1 -- dB: a little room for the peaks between samples
 local ears = Instance.new("AudioListener")
 ears.AudioInteractionGroup = GROUP
@@ -95,7 +120,8 @@ local function newVoice(file: string, world: boolean): Voice
 end
 
 -- A free voice for this recording, or the one that has played the longest.
-local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
+local function voiceFor(pool: { [string]: { Voice } }, sound: string): Voice
+	local file = home[sound] or sound
 	local list = pool[file]
 	if not list then
 		list = {}
@@ -110,7 +136,7 @@ local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
 			oldest = v
 		end
 	end
-	if oldest and #list >= MOST then
+	if oldest and #list >= (if file == BANK or file == MAPS then BANK_MOST else MOST) then
 		return oldest
 	end
 	local v = newVoice(file, pool == far)
@@ -118,16 +144,24 @@ local function voiceFor(pool: { [string]: { Voice } }, file: string): Voice
 	return v
 end
 
-local function play(v: Voice, volume: number, speed: number)
+local function play(v: Voice, file: string, volume: number, speed: number)
 	local p = v.player
+	local part = banked[file]
+	local from = if part then part[1] else 0
 	v.started = os.clock()
 	v.turn += 1
 	p.Volume = math.min(volume, 3)
 	p.PlaybackSpeed = speed
-	if p.IsReady then
+	local function begin()
 		p:Stop()
-		p.TimePosition = 0
+		if part then
+			p.PlaybackRegion = NumberRange.new(from, part[2])
+		end
+		p.TimePosition = from
 		p:Play()
+	end
+	if p.IsReady then
+		begin()
 		return
 	end
 	-- the file is still loading: play it if it comes in time, or it would be out of step with what you see
@@ -140,7 +174,7 @@ local function play(v: Voice, volume: number, speed: number)
 			task.wait()
 		end
 		if v.turn == turn then
-			p:Play()
+			begin()
 		end
 	end)
 end
@@ -178,7 +212,7 @@ local function pick(name: string, takes: number): string?
 	end
 	lastTake[name] = take
 	local file = `{name}_{take}`
-	return if SoundIds[file] then file else nil
+	return if banked[file] or SoundIds[file] then file else nil
 end
 
 local function speedOf(name: string, speed: number?): number
@@ -196,15 +230,19 @@ function Audio.own(name: string, volume: number?, speed: number?)
 	end
 	lastOwn[name] = now
 	local r = Recordings[name]
-	local file = pick(name, r.takes)
+	local file = r and pick(name, r.takes)
 	if file then
-		play(voiceFor(near, file), r.level * (volume or 1), speedOf(name, speed))
+		local louder = if banked[file] then 1 else Sounds.louder[name] or 1
+		play(voiceFor(near, file), file, r.level * louder * (volume or 1), speedOf(name, speed))
 	end
 end
 
 -- At a place in the world.
 function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
 	local r = Recordings[name]
+	if not r then
+		return
+	end
 	local loud = volume or 1
 	local now = left(name, (at - workspace.CurrentCamera.CFrame.Position).Magnitude) * loud
 	if now < FAINT / Quality.level() then
@@ -221,7 +259,7 @@ function Audio.at(name: string, at: Vector3, volume: number?, speed: number?)
 	local dull = r.sampled and (not distant or now < 0.2)
 	;(v.filter :: AudioFilter).Frequency = if dull then 1200 + 18800 * math.min(now, 1) ^ 1.6 else 20000
 	;(v.emitter :: AudioEmitter):SetDistanceAttenuation(curveFor(name))
-	play(v, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
+	play(v, file, (if distant then distant.level else r.level) * left(name, 0) * loud, speedOf(name, speed))
 end
 
 -- From a character: your own if it is you.
@@ -230,6 +268,20 @@ function Audio.from(name: string, char: Model?)
 		Audio.own(name)
 	elseif char and char:IsDescendantOf(workspace) then
 		Audio.at(name, char:GetPivot().Position)
+	end
+end
+
+-- ---------------------------------------------------------------- your kills
+local spree, lastKill = 0, 0
+
+-- You killed someone. Another soon after plays higher, and so on up the scale.
+function Audio.kill()
+	local now = os.clock()
+	spree = if now - lastKill < Sounds.SPREE then spree + 1 else 0
+	lastKill = now
+	Audio.own("kill")
+	if spree > 0 then
+		Audio.own("spree", 1, 2 ^ (Sounds.climb[math.min(spree, #Sounds.climb)] / 12))
 	end
 end
 
@@ -388,11 +440,17 @@ local function enter(map: Instance)
 		ambience = nil
 	end
 	local loop = `amb_{name}`
-	local id = SoundIds[loop]
+	if SoundIds[loop .. "2"] then
+		loop ..= "2" -- a newer one
+	end
+	local id, part = SoundIds[home[loop] or loop], banked[loop]
 	if id then
 		local a = Instance.new("AudioPlayer")
 		a.Name = loop
 		a.Asset = `rbxassetid://{id}`
+		if part then
+			a.PlaybackRegion = NumberRange.new(part[1], part[2])
+		end
 		a.Looping = true
 		a.Volume = Recordings[loop].level
 		wire(a, limiter)
@@ -403,6 +461,9 @@ local function enter(map: Instance)
 				task.wait(0.1)
 			end
 			if a.Parent then
+				if part then
+					a.TimePosition = part[1]
+				end
 				a:Play()
 			end
 		end)
@@ -433,6 +494,74 @@ local function quieten(char: Instance)
 	end
 end
 
+-- ---------------------------------------------------------------- the lobby's music
+-- A song for each room (server Lobby.luau names the room), from Roblox's licensed music. It goes on where it left off, as a visit is
+-- much shorter than a song, and the map's ambience makes way for it.
+local MUSIC = 0.5 -- as loud as this next to the file itself
+local MUSIC_IN, MUSIC_OUT = 1.5, 0.8 -- seconds to fade
+
+local songs: { [string]: AudioPlayer } = {}
+local song: AudioPlayer? = nil
+local faded = 0 -- 0 to 1: how far the music has come in
+local lastMusic: number? = nil
+
+-- The song of the room that is there now, fetched as soon as the room is, so that it is ready when the match ends.
+local function songNow(): AudioPlayer?
+	local lobby = workspace:FindFirstChild("ShocklineLobby")
+	local room = lobby and lobby:GetAttribute("Room")
+	local name = `music_{room}`
+	local id = SoundIds[name]
+	if not id then
+		return nil
+	end
+	local p = songs[name]
+	if not p then
+		p = Instance.new("AudioPlayer")
+		p.Name = name
+		p.Asset = `rbxassetid://{id}`
+		p.Looping = true
+		p.Volume = 0
+		wire(p, limiter)
+		p.Parent = folder
+		songs[name] = p
+		task.delay(PATIENCE, function()
+			if not p.IsReady then
+				warn(`Shockline: {name} has not loaded`) -- Roblox can take a licensed song away
+			end
+		end)
+	end
+	return p
+end
+
+-- Every frame. `on`: you are in the lobby.
+function Audio.music(now: number, on: boolean)
+	local dt = math.min(now - (lastMusic or now), 0.1)
+	lastMusic = now
+	if faded == 0 then
+		song = songNow()
+	end
+	local p = song
+	if not p then
+		return
+	end
+	local loud = Settings.get("music")
+	local before = faded
+	if on and loud > 0 and p.IsReady then
+		faded = math.min(1, faded + dt / MUSIC_IN)
+	else
+		faded = math.max(0, faded - dt / MUSIC_OUT)
+	end
+	p.Volume = MUSIC * loud * faded
+	if faded > 0 and not p.IsPlaying then
+		p:Play()
+	elseif faded == 0 and p.IsPlaying then
+		p:Stop() -- keeps its place
+	end
+	if ambience and (faded ~= before or faded > 0) then
+		ambience.Volume = Recordings[ambience.Name].level * (1 - faded)
+	end
+end
+
 function Audio.start()
 	workspace.ChildAdded:Connect(function(c: Instance)
 		if c.Name == "ShocklineMap" then
@@ -456,7 +585,18 @@ function Audio.start()
 				table.insert(list, newVoice(file, pool == far))
 			end
 		end
+		for _, pool in { near, far } do
+			if SoundIds[BANK] then
+				ready(pool, BANK, BANK_READY)
+			end
+		end
+		if SoundIds[MAPS] then
+			ready(near, MAPS, 2) -- or a map's first chime would be skipped
+		end
 		for name, r in Recordings do
+			if Bank.levels[name] and SoundIds[BANK] then
+				continue
+			end
 			local count = if r.sampled then 2 else 1 -- a gun comes round to the same recording while it still rings
 			for i = 1, r.takes do
 				local file = `{name}_{i}`
@@ -474,6 +614,20 @@ function Audio.start()
 				end
 			end
 		end
+		-- a file this game may not use never loads and says nothing, so name it in the log (F9)
+		task.wait(PATIENCE)
+		local silent = {}
+		for _, pool in { near, far } do
+			for file, voices in pool do
+				if not voices[1].player.IsReady and not table.find(silent, file) then
+					table.insert(silent, file)
+				end
+			end
+		end
+		if #silent > 0 then
+			table.sort(silent)
+			warn(`Shockline: {#silent} sounds have not loaded: {table.concat(silent, ", ")}`)
+		end
 	end)
 end
 
@@ -483,7 +637,24 @@ local charging, nextBeep = false, 0
 local fall = 0 -- how fast you were last falling
 
 function Audio.reset()
-	shield, charging, fall = T.maxShield, false, 0
+	shield, charging, fall, spree, lastKill = T.maxShield, false, 0, 0, 0
+end
+
+local OPEN, DULL = 20000, 650 -- Hz, as in the browser game
+local dull = 0 -- 0 to 1
+local lastMuffle: number? = nil
+
+local function stepMuffle(on: boolean, now: number)
+	local dt = math.min(now - (lastMuffle or now), 0.1)
+	lastMuffle = now
+	local to = if on then 1 else 0
+	if dull == to then
+		return
+	end
+	-- quick, but not at once, or it clicks
+	dull = if on then math.min(1, dull + dt / 0.1) else math.max(0, dull - dt / 0.25)
+	muffle.Bypass = dull == 0
+	muffle.Frequency = OPEN * (DULL / OPEN) ^ dull
 end
 
 -- Every frame. `char` is your character while you are alive and fighting.
@@ -491,6 +662,8 @@ function Audio.step(now: number, char: Model?)
 	if ears.Parent ~= workspace.CurrentCamera then
 		ears.Parent = workspace.CurrentCamera
 	end
+	local body = char and char:FindFirstChildOfClass("Humanoid")
+	stepMuffle(body ~= nil and Water.muffles(body), now)
 	if not char then
 		return
 	end

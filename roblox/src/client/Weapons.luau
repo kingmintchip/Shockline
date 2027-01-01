@@ -20,6 +20,7 @@ local Hud = require(script.Parent.Hud)
 local Impacts = require(script.Parent.Impacts)
 local Movement = require(script.Parent.Movement)
 local Projectiles = require(script.Parent.Projectiles)
+local Rumble = require(script.Parent.Rumble)
 local Settings = require(script.Parent.Settings)
 local Tracers = require(script.Parent.Tracers)
 local ViewModel = require(script.Parent.ViewModel)
@@ -125,6 +126,7 @@ local function shoot()
 		end
 	end
 	ViewModel.recoil(d.kick)
+	Rumble.shot(d)
 	Audio.shot(d.id, char, nil, spin)
 	refreshAmmo()
 	return true
@@ -196,6 +198,7 @@ local function slash()
 	end
 	Audio.swing(true, far)
 	ViewModel.slash(if far then d.lungeTime else 0)
+	Rumble.shot(d)
 	refreshAmmo()
 end
 
@@ -238,13 +241,14 @@ function Weapons.throw()
 	Weapons.setZoom(false)
 	ViewModel.throw()
 	Audio.own("throw")
+	Rumble.play("throw")
 	refreshGrenades()
 end
 
 -- Brings up the next kind you have any of.
 function Weapons.nextGrenade()
 	if not enabled then
-		return -- LB goes through the menus then
+		return
 	end
 	local order = T.Grenades.order
 	local at = table.find(order, grenade) :: number
@@ -342,6 +346,36 @@ end
 -- How much slower the view should turn than normal: 1, or less while zoomed.
 function Weapons.zoomFactor(): number
 	return if zoomed then Settings.get("zoomed") / weapon().zoom else 1
+end
+
+-- What is worth a button on a phone just now (Input.luau).
+function Weapons.canZoom(): boolean
+	return weapon().zoom > 1
+end
+
+-- Half empty or worse. Before that, tapping the ammo reloads too.
+function Weapons.wantsReload(): boolean
+	local d = weapon()
+	local a = ammo[d.id]
+	return a.mag <= d.mag / 2 and a.reserve > 0 and os.clock() >= reloadingUntil
+end
+
+function Weapons.canSwap(): boolean
+	return #carry > 1 and not Weapons.isCore()
+end
+
+-- The grenade you would throw next and how many you have, then the kind you could change to, if you have any.
+function Weapons.nextThrown(): (string, number, string?)
+	local up, other = grenade, nil
+	for _, kind in T.Grenades.order do
+		if kind ~= up and grenades[kind] > 0 then
+			other = kind
+		end
+	end
+	if grenades[up] <= 0 and other then
+		return other, grenades[other], nil -- Weapons.throw changes to it by itself
+	end
+	return up, grenades[up], other
 end
 
 -- How far a shot goes. The Ion Cleaver has no shot: it reaches whoever it has locked on to.

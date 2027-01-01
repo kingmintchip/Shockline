@@ -6,7 +6,6 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Menus = require(script.Parent.Menus)
-local Progress = require(script.Parent.Progress)
 
 local player = Players.LocalPlayer
 
@@ -15,7 +14,8 @@ local Boards = {}
 local PLACES = 8 -- as many as the server sends
 local TOUCH_PLACES = 5 -- in the menu on a phone, so that the panel needn't shrink
 local MENU_WIDTH, MENU_ROW, MENU_GAP = 460, 22, 14
-local TITLE, HEAD, ROW, FOOT = 62, 38, 33, 40 -- heights in pixels, 25 to a stud; the wall is about 446 high
+local TITLE, HEAD, ROW, FOOT = 62, 38, 33, 40 -- heights in pixels
+local HIGH = 446 -- the whole board, whatever size its wall is
 local EDGE, MIDDLE = 40, 60 -- space at the sides, and between the two lists
 local GOLD = Color3.fromRGB(255, 210, 90)
 
@@ -70,7 +70,6 @@ local function build(spec): SurfaceGui
 	gui.ResetOnSpawn = false
 	gui.Face = spec.face
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 25
 	gui.LightInfluence = 0
 	gui.Active = false -- only to look at: clicks and taps go through
 	local back = Instance.new("Frame")
@@ -186,19 +185,12 @@ function Boards.start()
 	workspace:GetAttributeChangedSignal("Leaderboards"):Connect(draw)
 	player:GetAttributeChangedSignal("Standing"):Connect(draw)
 	draw()
-	local streak = player:GetAttribute("WinStreak")
-	player:GetAttributeChangedSignal("WinStreak"):Connect(function()
-		local old, new = streak, player:GetAttribute("WinStreak")
-		streak = new
-		if old and new and new > old and new >= 2 then
-			Progress.say(`{new} wins in a row!`)
-		end
-	end)
 	-- The room is far from the map, so with streaming on its walls come and go.
 	task.spawn(function()
 		local room = workspace:WaitForChild("ShocklineLobby")
 		local function hang(part: Instance)
 			if guis[part.Name] then
+				guis[part.Name].PixelsPerStud = HIGH / (part :: BasePart).Size.Y
 				guis[part.Name].Adornee = part :: BasePart
 			end
 		end

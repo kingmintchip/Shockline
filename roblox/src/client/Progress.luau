@@ -1,4 +1,4 @@
--- Your level, and the daily and weekly challenges: a menu (J), and short messages when you complete one or reach a level.
+-- Your level, and the daily and weekly challenges: a menu (J), whose second page is Rewards.luau, and short messages when you complete one or reach a level.
 -- The server keeps the counts and sends them in the player's Progress attribute (server Progress.luau); the numbers and
 -- texts are in shared/Levels.luau.
 local HttpService = game:GetService("HttpService")
@@ -9,7 +9,11 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Cosmetics = require(Shared.Cosmetics)
 local Levels = require(Shared.Levels)
+local Hud = require(script.Parent.Hud)
+local Icons = require(script.Parent.Icons)
 local Menus = require(script.Parent.Menus)
+local Recap = require(script.Parent.Recap)
+local Rewards = require(script.Parent.Rewards)
 
 local player = Players.LocalPlayer
 
@@ -19,11 +23,11 @@ local WIDTH = 540
 local COLUMN_GAP = 14 -- between today and the week, on top of the menu's own gap
 local GREEN = Color3.fromRGB(120, 255, 160)
 local MESSAGE_TIME = 3 -- seconds each message stays
-local RECAP_AFTER = 1.5 -- seconds into the final scores; by then the last XP has arrived
 
 type State = { xp: number, bolts: number, day: number, week: number, daily: { [string]: number }, weekly: { [string]: number } }
 local state: State? = nil -- nil until your data has loaded
-local start: State? = nil -- what you had as this match began
+local onRewards = false -- the page on screen
+local opening = true -- the next draw is the first since it was opened
 
 -- ---------------------------------------------------------------- messages
 local gui = Instance.new("ScreenGui")
@@ -33,61 +37,122 @@ gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 gui.DisplayOrder = 7
 gui.Parent = player:WaitForChild("PlayerGui")
 
-local message = Instance.new("TextLabel")
-message.AnchorPoint = Vector2.new(0.5, 0)
-message.AutomaticSize = Enum.AutomaticSize.X
-message.BackgroundColor3 = Menus.NAVY
-message.BackgroundTransparency = 0.15
-message.Font = Enum.Font.GothamBold
-message.TextColor3 = Menus.WHITE
-message.Visible = false
-message.Parent = gui
-Menus.round(message)
+-- A pill: an icon, the words, and any Bolts it gave.
+local pill = Instance.new("Frame")
+pill.Name = "Message"
+pill.AutomaticSize = Enum.AutomaticSize.X
+pill.BackgroundColor3 = Menus.NAVY
+pill.BackgroundTransparency = 0.15
+pill.Visible = false
+pill.Parent = gui
+Menus.round(pill)
+local edge = Instance.new("UIStroke")
+edge.Thickness = 1.5
+edge.Transparency = 0.3
+edge.Parent = pill
+local bounce = Instance.new("UIScale")
+bounce.Parent = pill
 local pad = Instance.new("UIPadding")
-pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
-pad.Parent = message
--- Under the shield bars and the hill's line. On touch the big text (Hud.luau) is there too, so between that and the crosshair.
-local function place()
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	message.Position = UDim2.new(0.5, 0, 0, if touch then 104 else 72)
-	message.Size = UDim2.fromOffset(0, if touch then 26 else 32)
-	message.TextSize = if touch then 12 else 16
+pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 14)
+pad.Parent = pill
+local along = Instance.new("UIListLayout")
+along.FillDirection = Enum.FillDirection.Horizontal
+along.VerticalAlignment = Enum.VerticalAlignment.Center
+along.SortOrder = Enum.SortOrder.LayoutOrder
+along.Padding = UDim.new(0, 8)
+along.Parent = pill
+local function piece(order: number, color: Color3): TextLabel
+	local l = Instance.new("TextLabel")
+	l.AutomaticSize = Enum.AutomaticSize.X
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(0, 1)
+	l.Font = Enum.Font.GothamBold
+	l.TextColor3 = color
+	l.LayoutOrder = order
+	l.Parent = pill
+	return l
 end
-UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
+local iconText, message, boltsText = piece(1, Menus.WHITE), piece(2, Menus.WHITE), piece(3, Icons.GOLD)
+-- Under the shield bars and the hill's line. On touch there is no room there: in a fight it takes the hill line's place (Hud.talking),
+-- above the big text and well clear of the crosshair, and between matches it goes under the countdown and the big text.
+-- With a menu open it is only there for Bolts you got from it: at the bottom, clear of the menu's rows.
+local function place(low: boolean?)
+	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local fighting = workspace:GetAttribute("Phase") == "Playing" and not player:GetAttribute("InLobby")
+	pill.AnchorPoint = Vector2.new(0.5, if low then 1 else 0)
+	pill.Position = if low then UDim2.new(0.5, 0, 1, -4) else UDim2.new(0.5, 0, 0, if not touch then 72 elseif fighting then 32 else 104)
+	pill.Size = UDim2.fromOffset(0, if touch then 28 else 36)
+	iconText.TextSize = if touch then 16 else 21
+	message.TextSize = if touch then 12 else 16
+	boltsText.TextSize = if touch then 13 else 17
+end
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+	place()
+end)
 place()
 
-local queue: { string } = {}
+type Line = { text: string, icon: string?, bolts: number?, over: boolean?, on: number? }
+local queue: { Line } = {}
 local talking = false
 
--- Shows a line for a few seconds, after those that are already waiting.
-function Progress.say(text: string)
-	table.insert(queue, text)
+local function show(line: Line)
+	local icon = Icons.get(line.icon)
+	iconText.Text, message.Text = icon.text, line.text
+	edge.Color = icon.color
+	boltsText.Visible = line.bolts ~= nil
+	-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
+	local on = line.on or 0
+	while on < MESSAGE_TIME do
+		local menu = Menus.isOpen()
+		if menu and not line.over and queue[1] and queue[1].over then -- let the one that can show now go first
+			line.on = on
+			local after = 1
+			while queue[after] and queue[after].over do
+				after += 1
+			end
+			table.insert(queue, after, line)
+			return
+		end
+		pill.Visible = (line.over or not menu) and not Recap.isBusy()
+		Hud.talking(pill.Visible)
+		if pill.Visible then
+			place(line.over and menu)
+			bounce.Scale = if on < 0.12 then 0.7 + on * 3.5 elseif on < 0.24 then 1.12 - (on - 0.12) else 1
+			if line.bolts then -- counts up
+				boltsText.Text = `+{math.ceil(line.bolts * math.clamp((on - 0.2) / 0.5, 0, 1))} {Icons.get("bolts").text}`
+			end
+			local from = os.clock()
+			task.wait() -- a frame
+			on += os.clock() - from
+		else
+			task.wait(0.1)
+		end
+	end
+end
+
+-- Shows a line for a few seconds, after those that are already waiting. `icon` is one of Icons.luau's, `bolts` how many you
+-- just got, `over` shows it even with a menu open, before any that can't.
+function Progress.say(text: string, icon: string?, bolts: number?, over: boolean?)
+	local at = #queue + 1
+	if over then
+		at = 1
+		while queue[at] and queue[at].over do
+			at += 1
+		end
+	end
+	table.insert(queue, at, { text = text, icon = icon, bolts = bolts, over = over })
 	if talking then
 		return
 	end
 	talking = true
 	task.spawn(function()
 		while #queue > 0 do
-			message.Text = table.remove(queue, 1) :: string
-			-- hidden while a menu is open, since on a phone it would cover it; its time runs only while you can see it
-			local left = MESSAGE_TIME
-			while left > 0 do
-				message.Visible = not Menus.isOpen()
-				task.wait(0.1)
-				if message.Visible then
-					left -= 0.1
-				end
-			end
+			show(table.remove(queue, 1) :: Line)
 		end
-		message.Visible = false
+		pill.Visible = false
+		Hud.talking(false)
 		talking = false
 	end)
-end
-
--- "Dome helmet", "Gold trim"
-local function rewardName(id: string): string
-	local item = Cosmetics.items[id]
-	return if item then `{item.name} {item.slot}` else "a reward"
 end
 
 -- ---------------------------------------------------------------- the menu
@@ -144,6 +209,10 @@ end
 
 local function draw(page: Menus.Page)
 	page.width = WIDTH
+	if opening then
+		opening = false
+		onRewards = Rewards.isReady()
+	end
 	local s = state
 	if not s then
 		Menus.heading("Loading your level...")
@@ -151,11 +220,28 @@ local function draw(page: Menus.Page)
 	end
 	local level, into, needed = Levels.of(s.xp)
 	local at, item = Levels.nextReward(level)
-	local top = Menus.row(36)
+	local top = Menus.row(36, 1)
+	top.Size -= UDim2.fromOffset(COLUMN_GAP, 0)
+	page.y = 0 -- the two pages beside it
+	local tabs = Menus.row(36, 2)
+	for i, name in { "Challenges", "Rewards" } do
+		local rewards = i == 2
+		local b = Menus.makeButton("page_" .. name, name, onRewards == rewards, function()
+			onRewards = rewards
+			Menus.draw("challenges")
+		end)
+		b.Size = UDim2.new(0.5, -3, 1, 0)
+		b.Position = UDim2.new((i - 1) / 2, if rewards then 3 else 0, 0, 0)
+		b.Parent = tabs
+	end
 	text(top, `Level {level}`, 22, Menus.WHITE)
 	text(top, `{into} / {needed} XP`, 15, Menus.GREY, true)
 	bar(top, 6, into / needed, Menus.CYAN)
-	Menus.heading(if at and item then `Level {at} unlocks: {rewardName(item)}` else "You have every level reward")
+	if onRewards then
+		Rewards.draw(page)
+		return
+	end
+	Menus.heading(if at and item then `Level {at} unlocks: {Cosmetics.title(item)}` else "You have every level reward")
 	-- today on the left, the week on the right
 	local day, week = Levels.resets(math.floor(workspace:GetServerTimeNow()))
 	local from = page.y
@@ -172,14 +258,14 @@ local function announce(old: State, new: State)
 	} do
 		for _, c in term.list do
 			if (term.now[c.id] or 0) >= c.goal and (term.before[c.id] or 0) < c.goal then
-				Progress.say(`Challenge done: {c.text}   +{term.xp} XP, +{term.bolts} Bolts`)
+				Progress.say(`{c.text}: done!  +{term.xp} XP`, "challenge", term.bolts)
 			end
 		end
 	end
 	local was, is = Levels.of(old.xp), Levels.of(new.xp)
 	for level = was + 1, is do
 		local item = Levels.REWARDS[level]
-		Progress.say(if item then `Level {level}!  New in your locker: {rewardName(item)}` else `Level {level}!`)
+		Progress.say(if item then `Level {level}!  New in your locker: {Cosmetics.title(item)}` else `Level {level}!`, "xp")
 	end
 end
 
@@ -190,27 +276,11 @@ local function onProgress()
 	end
 	local old, new = state, HttpService:JSONDecode(json :: string) :: State
 	state = new
-	if old and new.xp >= old.xp then
+	-- not when it has just loaded; and the end of a match has its own card (Recap.luau)
+	if old and new.xp >= old.xp and workspace:GetAttribute("Phase") ~= "Results" then
 		announce(old, new)
-	else -- just loaded, or loaded again from another server's copy
-		start = new
 	end
 	Menus.draw() -- the button shows your level too
-end
-
-local function onPhase()
-	local phase = workspace:GetAttribute("Phase")
-	if phase == "Playing" then
-		start = state
-	elseif phase == "Results" then
-		task.delay(RECAP_AFTER, function()
-			local xp = if state and start then state.xp - start.xp else 0
-			local bolts = if state and start then state.bolts - start.bolts else 0
-			if xp > 0 then
-				Progress.say(if bolts > 0 then `+{xp} XP and +{bolts} Bolts this match` else `+{xp} XP this match`)
-			end
-		end)
-	end
 end
 
 Menus.add("challenges", {
@@ -219,14 +289,21 @@ Menus.add("challenges", {
 	order = 4,
 	draw = draw,
 	shown = function(): string
-		return if state then `Level {(Levels.of(state.xp))}` else "Challenges"
+		return if Rewards.isReady() then "Reward!" elseif state then `Level {(Levels.of(state.xp))}` else "Challenges"
+	end,
+	alert = Rewards.isReady,
+	toggled = function(open: boolean)
+		opening = not open
+		if not open then
+			Rewards.closed()
+		end
 	end,
 })
 
 function Progress.start()
 	player:GetAttributeChangedSignal("Progress"):Connect(onProgress)
-	workspace:GetAttributeChangedSignal("Phase"):Connect(onPhase)
 	onProgress()
+	Rewards.start(Progress.say)
 end
 
 return Progress

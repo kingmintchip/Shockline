@@ -4,7 +4,8 @@ Runs the real MapBuilder.luau in lune (https://github.com/lune-org/lune) on the 
   * import   what File > Import 3D does to the look (1 m = 1 stud, any quarter turn, colours lost) is undone
   * spawns   every spawn stands on the floor with room for a body
   * traps    nowhere a player can get into from a spawn is a place they can't get out of
-  * pads     every jump pad throws you onto something higher, without hitting your head on the way
+  * grates   the same with either set of shop grates down, on a map that has them
+  * pads     every jump pad throws you onto something higher, without hitting your head on the way (a lift in the open may just throw you)
   * look     scenery at body height that you would walk straight through (a warning, not a failure)
   * budget   pieces, triangles and textures, against what a phone can draw
 Bodies are tried at two sizes: 0.28 m (a Roblox character's root part, which fits through gaps the browser game's 0.4 m
@@ -75,6 +76,8 @@ roblox.implementMethod("Model", "GetBoundingBox", function(m)
 	end
 	return rot * CFrame.new((lo + hi) * 0.5), hi - lo
 end)
+roblox.implementMethod("Lighting", "GetSunDirection", function() return Vector3.new(-0.8, 0.6, 0) end)
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 0 end)
 roblox.implementMethod("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
 -- Good enough for what the shared modules use it for: straight down onto the collision parts (a wedge counts as its box).
 roblox.implementMethod("Workspace", "Raycast", function(ws, from, dir)
@@ -113,6 +116,8 @@ local function build(quarter)
 		Vector3 = setmetatable({ zero = Vector3.new(), one = Vector3.new(1, 1, 1), xAxis = Vector3.new(1, 0, 0),
 			yAxis = Vector3.new(0, 1, 0), zAxis = Vector3.new(0, 0, 1) }, { __index = Vector3 }),
 		CFrame = LevelCFrame, Instance = Instance, Enum = roblox.Enum, Color3 = roblox.Color3,
+		UDim = roblox.UDim, UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
+		NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 		RaycastParams = { new = function() return {} end }, task = { spawn = function() end },
 	}
 	-- MapBuilder's neighbours in shared/ load the same way it does
@@ -161,7 +166,7 @@ for quarter = 0, 3 do
 	table.insert(out.errors, worst)
 end
 for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChildren() do
-	if p.Name ~= "Fence" then
+	if p:IsA("BasePart") and p.Name ~= "Fence" then -- a folder holds what moves (Lumen's planets), which is never in the way for long
 		local half = (p.CFrame - p.CFrame.Position):VectorToWorldSpace(p.Size * 0.5)
 		local low = p.CFrame.LookVector -- a wedge slopes down toward its front
 		local at = p.CFrame.Position * (1 / S)
@@ -170,7 +175,8 @@ for _, p in ws:FindFirstChild("ShocklineMap"):FindFirstChild("Collision"):GetChi
 			min = { at.X - half.X, at.Y - half.Y, at.Z - half.Z }, max = { at.X + half.X, at.Y + half.Y, at.Z + half.Z } })
 	end
 end
-out.markers, out.size, out.hops = MAP.markers, MAP.size, MAP.hops or {}
+out.markers, out.size, out.hops, out.float = MAP.markers, MAP.size, MAP.hops or {}, MAP.float
+out.shutters = MAP.shutters and MAP.shutters.list or {}
 print("RESULT" .. serde.encode("json", out))
 '''
 
@@ -206,7 +212,8 @@ def load_look(name):
 class Space:
     """Where a body of radius r can stand: for each grid point, the free gaps (floor, ceiling) tall enough for it."""
 
-    def __init__(self, cols, size, r):
+    def __init__(self, cols, size, r, light=None):
+        self.light = light  # the room with light gravity, if any
         self.nx, self.nz = int(round(size[0] / CELL)) + 1, int(round(size[1] / CELL)) + 1
         self.x0, self.z0 = -size[0] / 2, -size[1] / 2
         solid = [[[] for _ in range(self.nz)] for _ in range(self.nx)]
@@ -252,12 +259,19 @@ class Space:
                 return (*c, n)
         return None
 
+    def weight(self, x, y, z):
+        """The share of normal gravity for feet at (x, y, z)."""
+        f = self.light
+        inside = f and f["min"][0] < x < f["max"][0] and f["min"][1] - 0.2 < y < f["max"][1] and f["min"][2] < z < f["max"][2]
+        return f["weight"] if inside else 1.0
+
     def moves(self, node):
         i, k, n = node
         floor, ceil = self.gaps[i, k][n]
+        jump = JUMP / self.weight(self.x0 + i * CELL, floor, self.z0 + k * CELL)
         for c in ((i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1)):
             for m, (f2, c2) in enumerate(self.gaps.get(c, [])):
-                if f2 - floor <= JUMP and min(ceil, c2) - max(floor, f2) >= BODY:
+                if f2 - floor <= jump and min(ceil, c2) - max(floor, f2) >= BODY:
                     yield (*c, m)
 
     def where(self, node):
@@ -273,10 +287,17 @@ def ride(space, pad, x, z):
         vy = math.sqrt(2 * GRAVITY * (rise + 1.2))
     elif pad["kind"] == "Lift":
         vy = 12.2
+    slower = math.sqrt(space.weight(*pad["pos"]))  # as in Pads.luau, where gravity is light
+    vy, drift = vy * slower, PAD_DRIFT * slower
     for _ in range(1200):
-        vy -= GRAVITY * dt
+        vy -= GRAVITY * space.weight(x, y, z) * dt
+        if not pushed and pad.get("push") and pad.get("rise") and vy > 0:
+            # a pad with a rise holds you over its middle on the way up (Pads.rider)
+            cx, cz = x + (pad["pos"][0] - x) * 8 * dt, z + (pad["pos"][2] - z) * 8 * dt
+            if space.at(cx, y, cz):
+                x, z = cx, cz
         if not pushed and pad.get("push") and y > pad["pos"][1] + rise:
-            vx, vz, pushed = pad["push"][0] * PAD_DRIFT, pad["push"][1] * PAD_DRIFT, True
+            vx, vz, pushed = pad["push"][0] * drift, pad["push"][1] * drift, True
         if space.at(x + vx * dt, y, z + vz * dt):
             x, z = x + vx * dt, z + vz * dt
         elif vx or vz:
@@ -318,7 +339,7 @@ def clusters(nodes, space):
 
 def check_body(level, r):
     problems, notes = [], []
-    space = Space(level["cols"], level["size"], r)
+    space = Space(level["cols"], level["size"], r, level.get("float"))
     starts = []
     for m in level["markers"]:
         if m["kind"] == "Spawn":
@@ -333,6 +354,9 @@ def check_body(level, r):
             continue
         x, y, z = m["pos"]
         end, bumped = ride(space, m, x, z)
+        if m["kind"] == "Lift" and not m.get("push") and end and not bumped and abs(space.where(end)[1] - y) < 0.1:
+            notes.append(f"Lift at {m['pos']} has nothing over it: a high leap, to steer yourself")
+            continue
         if end is None or space.where(end)[1] < y + 1:
             problems.append(f"{m['kind']} at {m['pos']} doesn't lift you onto anything (lands {end and space.where(end)})")
         elif bumped:
@@ -438,6 +462,12 @@ def main(name, lune):
             for mesh, at in through.items():
                 print(f"  warning: you can walk through {mesh}, {len(at)} spots, such as {at[len(at) // 2]}")
             bad += [f"body {r} m: {p}" for p in problems]
+        for k in sorted({g[5] for g in level["shutters"]}):
+            down = [{"wedge": False, "rail": True, "low": [0, 0], "min": [x0, 0, z0], "max": [x1, h, z1]}
+                    for x0, z0, x1, z1, h, s in level["shutters"] if s == k]
+            problems, _, _, _, summary = check_body({**level, "cols": level["cols"] + down}, 0.4)
+            print(f"grates of set {k} down: {summary}")
+            bad += [f"with set {k} down: {p}" for p in problems]
     for b in bad:
         print("FAIL", b)
     print("ok" if not bad else f"{len(bad)} problem(s)")

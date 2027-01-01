@@ -8,12 +8,20 @@ local Lighting = game:GetService("Lighting")
 local ServerStorage = game:GetService("ServerStorage")
 
 local T = require(script.Parent.Tuning)
+local Float = require(script.Parent.Float)
+local Goo = require(script.Parent.Goo)
 local Lanes = require(script.Parent.Lanes)
+local Orrery = require(script.Parent.Orrery)
 local Pads = require(script.Parent.Pads)
 local Party = require(script.Parent.Party)
+local Shutters = require(script.Parent.Shutters)
+local Smoke = require(script.Parent.Smoke)
+local Water = require(script.Parent.Water)
 local S = T.S
 
 local MapBuilder = {}
+
+local TRIM_PROUD = 0.12 -- studs, half of it on each side
 
 local function v3(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3]) * S
@@ -182,7 +190,8 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints = map.paints or {}
+	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
+	local packed = 0
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -191,12 +200,39 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 			end
+			-- A SurfaceAppearance sometimes turns plain grey (see "Plain grey pieces" in roblox/README.md), so only glowing pieces
+			-- may have one. A game script can't read which pictures it holds, so the swap is done in Studio after an import.
+			local surface = d:FindFirstChildOfClass("SurfaceAppearance")
+			if surface and not (surface :: any).EmissiveMaskContent.Uri then
+				if textures[d.Name] then
+					surface:Destroy()
+				else
+					packed += 1
+				end
+			end
+			if textures[d.Name] then
+				(d :: MeshPart).TextureID = textures[d.Name]
+			end
+			local glow = glows[d.Name]
+			local lit = glow and d:FindFirstChildOfClass("SurfaceAppearance")
+			if lit then
+				(lit :: any).EmissiveStrength = glow -- does nothing if the importer left the glow picture out
+			end
+			-- The glowing trim lies exactly on the faces of the deck it edges, so the two flickered through each other as you
+			-- moved. A touch bigger, it always wins. (The browser game nudges it forward in depth instead.)
+			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
+				d:SetAttribute("Proud", true) -- once: the look is put away and brought back between matches
+				d.Size += Vector3.one * TRIM_PROUD
+			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
 			d.CanTouch = false
-			d.CastShadow = not (paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+			d.CastShadow = not (shadeless[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
 		end
+	end
+	if packed > 0 then
+		warn(`[Shockline] {packed} pieces of {map.name}_visual could turn grey. Run tools/roblox/plain_textures.luau in Studio.`)
 	end
 end
 
@@ -247,6 +283,9 @@ function MapBuilder.applyLighting(map)
 	override(atmo, own.atmosphere)
 	override(cc, own.grade)
 	override(bloom, own.bloom)
+	if own.sky and Lighting:GetSunDirection().X < 0 then
+		Lighting.ClockTime = 24 - Lighting.ClockTime -- shine from the side the painted sun is on
+	end
 end
 
 -- An unlit box round the whole map in one colour, for maps with no sky. Neon ignores the lighting.
@@ -266,6 +305,130 @@ local function addBackdrop(parent: Instance, color: { number })
 		p.Position = side * half
 		p.Parent = parent
 	end
+end
+
+-- A painted sky, for maps Roblox's own doesn't suit: a drum round the map with a gradient on the inside, a lid, and a big
+-- striped sun low on the +X side. It is drawn with SurfaceGuis, so nothing has to be uploaded. `sky` holds the colours: top, middle,
+-- low (behind the walls, round the sun), away (the same height, on the other sides), ground, sun (its top and bottom).
+local SKY = { sides = 12, radius = 240, top = 240, bottom = -80 } -- studs; a body thrown up to the fence's top stays under the lid
+local function addSky(parent: Instance, sky)
+	local function rgb(c: { number }): Color3
+		return Color3.fromRGB(c[1], c[2], c[3])
+	end
+	local function panel(name: string, size: Vector3, cf: CFrame, color: Color3): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false -- or the map would have no sunlight
+		p.Material = Enum.Material.SmoothPlastic -- seen only until its painting is drawn; Neon flashed bright blue
+		p.Color = color
+		p.Size = size
+		p.CFrame = cf
+		p.Parent = parent
+		return p
+	end
+	local height = SKY.top - SKY.bottom
+	local width = 2 * SKY.radius * math.tan(math.pi / SKY.sides) + 1 -- a little overlap, so no seam shows
+	local function down(y: number): number -- how far down the drum a height is, 0 to 1
+		return (SKY.top - y) / height
+	end
+	-- Two layers: the colour behind the walls, blended sideways so that no edge shows between panels, and over it the sky
+	-- above and the ground below, which fade out toward it.
+	local over = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, rgb(sky.top)), ColorSequenceKeypoint.new(down(150), rgb(sky.middle)),
+		ColorSequenceKeypoint.new(down(40), rgb(sky.middle)), ColorSequenceKeypoint.new(down(20), rgb(sky.ground)), ColorSequenceKeypoint.new(1, rgb(sky.ground)),
+	})
+	local clear = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(down(150), 0), NumberSequenceKeypoint.new(down(50), 1),
+		NumberSequenceKeypoint.new(down(10), 1), NumberSequenceKeypoint.new(down(-10), 0), NumberSequenceKeypoint.new(1, 0),
+	})
+	local function low(a: number): Color3 -- the glow round the sun, which is at 0
+		return rgb(sky.away):Lerp(rgb(sky.low), math.max(0, math.cos(a)) ^ 3)
+	end
+	local function layer(gui: SurfaceGui, turn: number, colors: ColorSequence, see: NumberSequence?)
+		local paint = Instance.new("Frame")
+		paint.Size = UDim2.fromScale(1, 1)
+		paint.BorderSizePixel = 0
+		paint.BackgroundColor3 = Color3.new(1, 1, 1)
+		local fade = Instance.new("UIGradient")
+		fade.Rotation = turn
+		fade.Color = colors
+		if see then
+			fade.Transparency = see
+		end
+		fade.Parent = paint
+		paint.Parent = gui
+	end
+	local function canvas(face: Enum.NormalId, detail: number): SurfaceGui
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Active = false
+		gui.LightInfluence = 0
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = detail
+		return gui
+	end
+	local mid = (SKY.top + SKY.bottom) / 2
+	for i = 0, SKY.sides - 1 do
+		local a = i / SKY.sides * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * SKY.radius, mid, math.sin(a) * SKY.radius)
+		local p = panel("Sky", Vector3.new(width, height, 1), CFrame.lookAt(at, Vector3.new(0, mid, 0)), rgb(sky.middle))
+		local gui = canvas(Enum.NormalId.Front, 4)
+		local half = math.pi / SKY.sides
+		-- seen from inside, the angle grows toward the right
+		layer(gui, 0, ColorSequence.new({
+			ColorSequenceKeypoint.new(0, low(a - half)), ColorSequenceKeypoint.new(0.5, low(a)), ColorSequenceKeypoint.new(1, low(a + half)),
+		}))
+		layer(gui, 90, over, clear)
+		if i == 0 and sky.sun then
+			-- a disc cut into bands that get thinner toward the bottom, as in the browser game's sky
+			local size, y = 76, 74 -- studs across, and how high its middle is
+			local bands = 9
+			for b = 0, bands - 1 do
+				local slot = size / bands
+				local band = Instance.new("Frame") -- cuts the disc to one band
+				band.ClipsDescendants = true
+				band.BackgroundTransparency = 1
+				band.Size = UDim2.fromOffset(size * 4, slot * 4 * (if b < 3 then 1.02 else 1 - 0.09 * (b - 2)))
+				band.Position = UDim2.new(0.5, -size * 2, 0, (SKY.top - y - size / 2 + b * slot) * 4)
+				local disc = Instance.new("Frame")
+				disc.Size = UDim2.fromOffset(size * 4, size * 4)
+				disc.Position = UDim2.fromOffset(0, -b * slot * 4)
+				disc.BorderSizePixel = 0
+				disc.BackgroundColor3 = rgb(sky.sun[1]):Lerp(rgb(sky.sun[2]), b / (bands - 1))
+				local round = Instance.new("UICorner")
+				round.CornerRadius = UDim.new(0.5, 0)
+				round.Parent = disc
+				disc.Parent = band
+				band.Parent = gui
+			end
+		end
+		gui.Parent = p
+	end
+	local lid = panel("Sky", Vector3.new(2 * SKY.radius + 80, 1, 2 * SKY.radius + 80), CFrame.new(0, SKY.top, 0), rgb(sky.top))
+	local gui = canvas(Enum.NormalId.Bottom, 1)
+	layer(gui, 0, ColorSequence.new(rgb(sky.top)))
+	gui.Parent = lid
+end
+
+-- A ball of light that hangs in the air: the sun in Lumen's orrery.
+local function addOrb(parent: Instance, orb)
+	local p = Instance.new("Part")
+	p.Name = "Orb"
+	p.Shape = Enum.PartType.Ball
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(orb.color[1], orb.color[2], orb.color[3])
+	p.Size = Vector3.one * 2 * orb.radius * S
+	p.Position = v3(orb.pos)
+	p.Parent = parent
 end
 
 local function addLights(parent: Instance, lights)
@@ -289,6 +452,26 @@ local function addLights(parent: Instance, lights)
 	end
 end
 
+-- Says which pieces of the look turn, round what and how fast (radians a second), for client Factory.luau.
+local function addSpins(parent: Instance, spins)
+	if not spins then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Spins"
+	for _, s in spins do
+		local c = Instance.new("Configuration")
+		c.Name = s.piece
+		c:SetAttribute("Pieces", s.pieces)
+		c:SetAttribute("At", v3(s.at))
+		c:SetAttribute("Axis", if s.axis == "x" then Vector3.xAxis else Vector3.zAxis)
+		c:SetAttribute("Speed", s.speed)
+		c:SetAttribute("Alarm", s.alarm)
+		c.Parent = folder
+	end
+	folder.Parent = parent
+end
+
 -- Builds everything. Returns the Map folder: Map/Collision, Map/Spawns (Ember, Tide, Any), Map/Pads, Map/Health.
 function MapBuilder.build(map): Folder
 	local old = workspace:FindFirstChild("ShocklineMap")
@@ -298,6 +481,9 @@ function MapBuilder.build(map): Folder
 	local root = Instance.new("Folder")
 	root.Name = "ShocklineMap"
 	root:SetAttribute("MapName", map.name)
+	if map.snow then
+		root:SetAttribute("Snow", Vector3.new(map.size[1], 0, map.size[2]) * S) -- where it falls (client Weather.luau)
+	end
 	local col = Instance.new("Folder")
 	col.Name = "Collision"
 	col.Parent = root
@@ -336,10 +522,23 @@ function MapBuilder.build(map): Folder
 	if own.backdrop then
 		addBackdrop(dressing, own.backdrop)
 	end
+	if own.sky then
+		addSky(dressing, own.sky)
+	end
+	if own.orb then
+		addOrb(dressing, own.orb)
+	end
 	addLights(dressing, own.lights or {})
 	root.Parent = workspace
 	Lanes.build(map, root)
+	Shutters.build(map, root)
+	Smoke.build(map, root)
+	Water.build(map, root)
+	Goo.build(map, root)
+	Float.build(map, root)
+	addSpins(root, map.spins)
 	Pads.addLinks(map, root)
+	Orrery.build(map, root) -- after the pads, which look for the floor they land on
 
 	MapBuilder.stowOthers(map)
 	local visual = MapBuilder.findVisual(map)

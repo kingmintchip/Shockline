@@ -7,7 +7,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local Armor = require(Shared.Characters.Armor)
+local Hats = require(Shared.Characters.Hats)
 local Catalogue = require(Shared.Cosmetics)
+local Seasons = require(Shared.Seasons)
 local Config = require(script.Parent.Config)
 local Events = require(script.Parent.Events)
 local Profile = require(script.Parent.Profile)
@@ -22,7 +24,16 @@ function Cosmetics.owns(p: Player, id: string): boolean
 	return item ~= nil and data ~= nil and (item.free or Config.unlockAll or data.owned[id]) == true
 end
 
--- Puts a player's helmet and trim on a body that already has its armor and its Color.
+-- The hat to draw: the one they wear, if it shows now and the crown isn't in its place.
+local function hatOn(p: Player, char: Model): string?
+	local id = Catalogue.worn(p, "hat")
+	local shows = id and not char:GetAttribute("Crown") and Seasons.shows(id, Catalogue.items[id].season, workspace:GetAttribute("Season"), function(item)
+		return Cosmetics.owns(p, item)
+	end)
+	return if shows then id else nil
+end
+
+-- Puts a player's helmet, hat and trim on a body that already has its armor and its Color.
 function Cosmetics.dress(p: Player, char: Model)
 	local helmet = Catalogue.worn(p, "helmet")
 	Armor.wear(char, {
@@ -30,6 +41,7 @@ function Cosmetics.dress(p: Player, char: Model)
 		helmet = Catalogue.paints(helmet),
 		trim = Catalogue.paints(Catalogue.worn(p, "trim")),
 	})
+	Hats.wear(char, hatOn(p, char))
 end
 
 local function showOwned(p: Player)
@@ -48,6 +60,15 @@ local function redress(p: Player)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if char and hum and hum.Health > 0 then -- the dead have left a ragdoll, and their own body is hidden
 		Cosmetics.dress(p, char)
+	end
+end
+
+-- Puts their hat on or takes it off, after anything that decides whether it shows.
+function Cosmetics.hat(p: Player)
+	local char = p.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if char and hum and hum.Health > 0 then
+		Hats.wear(char, hatOn(p, char))
 	end
 end
 
@@ -74,6 +95,10 @@ function Cosmetics.grant(p: Player, id: string): boolean
 	if not data.owned[id] then
 		data.owned[id] = true
 		showOwned(p)
+		if Catalogue.items[id].slot == "year" then
+			Cosmetics.hat(p)
+		end
+		Events.tell("item", p, id)
 	end
 	return true
 end
@@ -91,7 +116,7 @@ function Cosmetics.equip(p: Player, slot: any, id: any): boolean
 	data.equipped[slot] = id
 	if p:GetAttribute(attribute) ~= id then
 		p:SetAttribute(attribute, id)
-		if slot == "helmet" or slot == "trim" then
+		if slot == "helmet" or slot == "trim" or slot == "hat" then
 			redress(p) -- clients paint the guns
 		end
 	end
@@ -102,9 +127,13 @@ end
 local EMOTE_GAP = 1 -- seconds between two from the same player
 local lastEmote: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 
--- Plays the emote a player wears, for everyone: in the lobby, or once the match is over. Never in a fight.
-function Cosmetics.emote(p: Player): boolean
+-- Plays one of a player's emotes, or the one they wear, for everyone: in the lobby, or once the match is over. Never in a
+-- fight. Takes anything as `which`, since clients send it.
+function Cosmetics.emote(p: Player, which: any): boolean
 	local id, char = Catalogue.worn(p, "emote"), p.Character
+	if which ~= nil then
+		id = if type(which) == "string" and Cosmetics.owns(p, which) and Catalogue.items[which].slot == "emote" then which else nil
+	end
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local idle = p:GetAttribute("Practice") ~= true and (p:GetAttribute("InLobby") == true or workspace:GetAttribute("Phase") == "Results")
 	local now = os.clock()

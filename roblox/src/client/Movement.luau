@@ -5,7 +5,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
+local Float = require(Shared.Float)
+local Orrery = require(Shared.Orrery)
 local Pads = require(Shared.Pads)
+local Water = require(Shared.Water)
+local Goo = require(Shared.Goo)
 
 local Audio = require(script.Parent.Audio)
 
@@ -15,10 +19,10 @@ local Movement = {}
 
 local crouched = false
 
--- Your walking speed: slower crouched, and slower the more frost the Chill Ray has put on you.
+-- Your walking speed: slower crouched, slower wading or in goo, and slower the more frost the Chill Ray has put on you.
 local function pace(hum: Humanoid)
 	local chill = (hum.Parent :: Instance):GetAttribute("Chill") or 0
-	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill)
+	local speed = T.walkSpeed * (if crouched then T.crouchSpeedMult else 1) * (1 - T.Chill.slow * chill) * Water.pace(hum) * Goo.pace(hum)
 	if math.abs(hum.WalkSpeed - speed) > 0.01 then
 		hum.WalkSpeed = speed
 	end
@@ -98,13 +102,15 @@ local function stepLunge(hum: Humanoid, hrp: BasePart)
 end
 
 -- Before every physics step while alive (RunService.PreSimulation).
-function Movement.step(hum: Humanoid, hrp: BasePart)
+function Movement.step(hum: Humanoid, hrp: BasePart, dt: number)
 	pace(hum)
+	Orrery.shove(workspace:FindFirstChild("ShocklineMap"), hum, hrp)
 	Pads.steady(hum, hrp)
 	if prey then
 		stepLunge(hum, hrp)
 		return
 	end
+	Float.lift(hum, hrp, dt)
 	if thrown then
 		-- as on the jump pads: the Humanoid brakes in the air when no key is held, so keep the speed until you steer or land
 		-- FloorMaterial still names the floor on the way up, until well clear of it

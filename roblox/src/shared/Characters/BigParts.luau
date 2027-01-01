@@ -43,6 +43,9 @@ end
 function BigParts.scale(char: Model, head: number, hands: number)
 	for _, name in { "Armor", "Skin" } do
 		local folder = char:FindFirstChild(name)
+		if folder and head ~= 1 then
+			folder:SetAttribute("HeadScale", head) -- for a hat that is put on later (Hats.luau)
+		end
 		for _, d in if folder and (head ~= 1 or hands ~= 1) then folder:GetChildren() else {} do
 			local weld = d:FindFirstChildWhichIsA("Weld") or d:FindFirstChildWhichIsA("WeldConstraint")
 			local on = weld and (weld :: any).Part0

@@ -1,6 +1,8 @@
--- Hill Hop: a zone that scores for the team standing in it with no enemies inside, and hops to a new spot every minute.
+-- Hill Hop: a zone that scores for the team, or in free-for-all the one player, standing in it with no enemies inside. It hops
+-- to a new spot every minute.
 -- Clients draw it (client Hill.luau) from an unseen part, workspace.ShocklineHill, and its attributes:
---   Owner    0 nobody, 1 Ember, 2 Tide, 3 contested
+--   Owner    0 nobody, 1 Ember, 2 Tide, 3 contested, 4 one player in free-for-all
+--   Holder   that player's id
 --   MovesIn  seconds until it hops
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -149,17 +151,19 @@ function Hill.step(now: number, dt: number)
 	if now >= moveAt then
 		hop()
 	end
-	local inside, sides = {}, { false, false }
+	local inside, contested = {}, false
 	for u, st in Units.state do
 		if st.alive and Hill.contains(u) then
+			contested = contested or (inside[1] ~= nil and Units.isFoe(u, inside[1]))
 			table.insert(inside, u)
-			sides[Units.teamIndex(u) or 1] = true
 		end
 	end
-	local owner = if sides[1] and sides[2] then 3 elseif sides[1] then 1 elseif sides[2] then 2 else 0
+	local holder = if contested then nil else inside[1]
+	local owner = if contested then 3 elseif holder then Units.teamIndex(holder) or 4 else 0
 	zone:SetAttribute("Owner", owner)
+	zone:SetAttribute("Holder", if owner == 4 then holder.UserId else nil)
 	zone:SetAttribute("MovesIn", math.max(0, math.ceil(moveAt - now)))
-	if owner == 1 or owner == 2 then
+	if holder then
 		for _, u in inside do
 			Units.state[u].hill += dt
 			Events.tell("hill", u, dt)
@@ -168,7 +172,7 @@ function Hill.step(now: number, dt: number)
 			syncAt = now + 1
 			Units.syncBoard()
 		end
-		Match.addHillTime(owner, dt)
+		Match.addHillTime(holder, dt)
 	end
 end
 

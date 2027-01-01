@@ -65,18 +65,19 @@ T.Assist = {
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
 --   chill: how much of the way to frozen each hit takes someone (see T.Chill)
+--   rumble: how the controller shakes with each shot: how strong (0 to 1) and for how many milliseconds
 T.Weapons = {
 	carbine = {
 		id = "carbine", name = "VK-3 Carbine", mode = "burst", burst = 3, burstGap = 0.065,
 		cooldown = 0.46, damage = 7, headMult = 3.3, spread = 0.004, mag = 36, reserve = 108,
 		reload = 1.9, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 210, 122),
-		kick = 0.9, priority = 3, botRange = { 6 * S, 45 * S },
+		kick = 0.9, rumble = { 0.4, 50 }, priority = 3, botRange = { 6 * S, 45 * S },
 	},
 	pistol = {
 		id = "pistol", name = "Mag Pistol", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.2, damage = 15, headMult = 3.3, spread = 0.008, mag = 12, reserve = 48,
 		reload = 1.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 233, 176),
-		kick = 2.5, priority = 2, botRange = { 3 * S, 32 * S },
+		kick = 2.5, rumble = { 0.6, 80 }, priority = 2, botRange = { 3 * S, 32 * S },
 	},
 	scatter = {
 		id = "scatter", name = "Scatter Cannon", mode = "auto", burst = 1, burstGap = 0, kind = "pellets", pellets = 9,
@@ -84,25 +85,25 @@ T.Weapons = {
 		-- up to 2.5 m about 6 of the 9 pellets kill; half as strong by 9 m, chip damage past 13 m
 		falloff = { { 2.5 * S, 1.6 }, { 5 * S, 1 }, { 13 * S, 0.2 } },
 		reload = 2.2, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 179, 107),
-		kick = 6, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
+		kick = 6, rumble = { 1, 220 }, priority = 4, botRange = { 0, 8 * S }, power = true, respawn = 45,
 	},
 	rail = {
 		id = "rail", name = "Longshot Rail", mode = "semi", burst = 1, burstGap = 0, headInstakill = true, scope = true,
 		cooldown = 0.9, damage = 85, spread = 0, hipSpread = 0.03, mag = 4, reserve = 8, -- hipSpread: when not zoomed in
 		reload = 2.6, zoom = 5, range = 200 * S, tracer = Color3.fromRGB(255, 79, 216),
-		kick = 4.5, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
+		kick = 4.5, rumble = { 0.9, 300 }, priority = 5, botRange = { 10 * S, 120 * S }, power = true, respawn = 60,
 	},
 	orb = {
 		id = "orb", name = "Bounce Orb", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "orb",
 		cooldown = 1.1, damage = 0, spread = 0, mag = 1, reserve = 2,
 		reload = 1.6, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(63, 246, 255),
-		kick = 3.5, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
+		kick = 3.5, rumble = { 0.7, 160 }, priority = 5, botRange = { 5 * S, 26 * S }, power = true, respawn = 60,
 	},
 	rocket = {
 		id = "rocket", name = "Comet Launcher", mode = "semi", burst = 1, burstGap = 0, kind = "projectile", projectile = "comet",
 		cooldown = 0.85, damage = 0, spread = 0, mag = 2, reserve = 4,
 		reload = 2.4, zoom = 2, range = 200 * S, tracer = Color3.fromRGB(255, 176, 96),
-		kick = 5, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
+		kick = 5, rumble = { 1, 240 }, priority = 5, botRange = { 7 * S, 40 * S }, power = true, respawn = 60,
 	},
 	-- Fire or melee slashes. A foe in reach turns the crosshair red, and the slash then launches you at them.
 	-- Every hit kills. mag is the battery: each slash uses a charge, and there is no reload.
@@ -112,7 +113,7 @@ T.Weapons = {
 		lungeRange = 6 * S, lungeSpeed = 17 * S, lungeTime = 0.4, hitRange = 2.4 * S, lockCone = 0.9, nearRange = 2.4 * S, nearCone = 0.75, cock = 0.075,
 		stopAt = 2.4 * 0.75 * S, rise = 1.5 * S,
 		tracer = Color3.fromRGB(255, 122, 42),
-		kick = 0, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
+		kick = 0, rumble = { 0.5, 90 }, priority = 5, botRange = { 0, 6 * S }, power = true, respawn = 60,
 	},
 
 	-- The field weapons: on side pads, back sooner than the big ones.
@@ -122,28 +123,28 @@ T.Weapons = {
 		cooldown = 0.085, spinCooldown = 0.06, spinUp = 1.5, spinDown = 2,
 		damage = 4.2, shieldMult = 1.6, healthMult = 0.9, spread = 0.035, mag = 50, reserve = 150,
 		reload = 1.8, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(127, 246, 255),
-		kick = 0.25, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
+		kick = 0.25, rumble = { 0.4, 60 }, priority = 3, botRange = { 0, 16 * S }, respawn = 30,
 	},
 	-- Long range. One careful shot at a time, for people who hit heads.
 	marksman = {
 		id = "marksman", name = "Coil Marksman", mode = "semi", burst = 1, burstGap = 0,
 		cooldown = 0.42, damage = 16, headMult = 3.3, spread = 0.002, mag = 10, reserve = 30,
 		reload = 2.0, zoom = 3, range = 200 * S, tracer = Color3.fromRGB(255, 168, 96),
-		kick = 3.2, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
+		kick = 3.2, rumble = { 0.6, 110 }, priority = 3, botRange = { 12 * S, 70 * S }, respawn = 40,
 	},
 	-- Round corners. Discs fly flat, bounce off two walls and can come back at you; two hits kill.
 	saucer = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
+		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
 		id = "chill", name = "Chill Ray", mode = "auto", burst = 1, burstGap = 0, chill = 0.14,
 		cooldown = 0.1, damage = 4, spread = 0.012, mag = 60, reserve = 120,
 		reload = 1.9, zoom = 0, range = 15 * S, tracer = Color3.fromRGB(159, 232, 255),
-		kick = 0.1, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
+		kick = 0.1, rumble = { 0.25, 50 }, priority = 3, botRange = { 0, 13 * S }, respawn = 30,
 	},
 
 	-- Not a gun: the core in the Live Wire mode, held in place of both guns. Fire or melee swings it, with a melee strike's
@@ -235,6 +236,7 @@ T.FairPlay = {
 	pushMin = 2, pushMax = 5, -- how long a blast may carry someone: at least, and at most
 	frostRate = 0.7, -- how fast someone the Chill Ray hits has to slow down: this much more of T.Chill.slow each second
 	padSlack = 1 * S,
+	floatRoom = 1 * S, -- this near a room with light gravity (Spindle's atrium), someone may already float
 	footWidth = 3, footSlack = 1.5, footLift = 2, -- a little wider than a body
 	touchWidth = 3.5, slideFall = 4, -- someone touching a wall may fall as slowly as this, in studs a second
 	settle = 1, settleReach = 10, -- after being placed: unchecked for this long, and then no further off than this plus walking
@@ -253,7 +255,8 @@ T.FairPlay = {
 	-- strikes
 	weights = {
 		speed = 3, height = 3, wall = 3, blink = 0.5, -- movement
-		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, aim = 5, -- shots
+		rate = 0.5, line = 4, body = 0.5, eyes = 0.5, facing = 0.5, -- shots
+		aim = 10, -- as much as reportAt: 60 shots take so long that a smaller score fades before the next strike
 		flood = 2,
 	},
 	strikeGap = 0.25, -- strikes of one kind closer together than this count once
@@ -267,13 +270,24 @@ T.Teams = {
 	{ name = "Tide", color = Color3.fromRGB(47, 164, 217) },
 }
 
+-- The crown and rivals (server Crown.luau and Rivals.luau). `goal` times earns `item`. What they give is only for show.
+T.Crown = { bolts = 10, xp = 50, goal = 10, item = "helmet_regent" }
+T.Rivals = {
+	deaths = 2, -- to the same opponent, before they can become your rival
+	bolts = 10, xp = 50,
+	botBolts = 5, botXp = 25, -- for beating a bot
+	goal = 10, item = "pistol_grudge",
+}
+
 -- Game modes. slots: how many fighters a match is filled up to with bots. points: what scores, "kills", "hill" or "wire".
 -- party: only in the vote while party modes are on (T.Playlist).
 T.Modes = {
 	ffa = { name = "Free-for-all", team = false, slots = 6, points = "kills", limit = 15, goal = "First to 15 kills" },
 	slayer = { name = "Team Slayer", team = true, slots = 8, points = "kills", limit = 50, goal = "First team to 50 kills" },
 	hill = { name = "Hill Hop", team = true, slots = 8, points = "hill", limit = 100, goal = "Hold the hill for 100 seconds" },
+	hillffa = { name = "Free-for-all Hill Hop", team = false, slots = 6, points = "hill", limit = 60, goal = "Hold the hill alone for 60 seconds" },
 	wire = { name = "Live Wire", team = true, slots = 8, points = "wire", limit = 100, goal = "Hold the Live Wire for 100 seconds", party = true },
+	wireffa = { name = "Free-for-all Live Wire", team = false, slots = 6, points = "wire", limit = 60, goal = "Hold the Live Wire for 60 seconds", party = true },
 }
 
 -- Party rules, laid over any mode by adding their ids to its own with a +: "slayer+grabbag+orbit" (shared/Party.luau).
@@ -312,23 +326,26 @@ T.Party = {
 -- When party modes are in the vote, and which. These are only the defaults: the published game reads PartyWhen, PartyCards
 -- and PartyPlaylist from its Configs page on Creator Hub, which needs no new build (server Playlist.luau).
 T.Playlist = {
-	when = "weekend", -- or "always", or "off"
+	when = "always", -- or "weekend", or "off"
 	from = { 6, 17 }, -- a weekend, in UTC: Friday 17:00 (days count from Sunday, 1)
 	to = { 2, 8 }, -- to Monday 08:00
-	cards = 1, -- how many of the three choices are party modes
+	cards = 2, -- how many of the three choices are party modes; the rest are regular ones
 	modes = {
-		"slayer+grabbag", "slayer+orbit", "wire", "slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
-		"slayer+grabbag+orbit",
+		"slayer+grabbag", "ffa+grabbag", "slayer+orbit", "hill+orbit", "slayer+grabbag+orbit", "wire", "wireffa",
+		"slayer+bighead+confetti", "hill+bobble+confetti", "slayer+bighands+confetti",
 	},
 }
 
 -- Live Wire (config.js MODES.wire): a core lies on the map. Pick it up and your team scores a point a second, but you can't
--- shoot while you hold it, only swing it.
+-- shoot while you hold it, only swing it. In free-for-all it scores for you alone.
 T.Wire = {
 	reach = 1.4 * S,
 	returnAfter = 15, -- seconds a dropped one lies there before it goes back
 	color = Color3.fromRGB(255, 240, 74), -- while nobody has it
 }
+
+-- In a free-for-all, the hill or the core is green while it is yours and red while it is someone else's (stateColor in modes.js).
+T.Held = { mine = Color3.fromRGB(109, 255, 138), theirs = Color3.fromRGB(255, 79, 106) }
 
 -- Hill Hop (config.js MODES.hill): stand in the zone with no enemies inside to score. It hops to a new spot on a timer.
 T.Hill = {
