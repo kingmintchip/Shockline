@@ -2205,6 +2205,12 @@ function MapBuilder.fitVisual(map, model: Model)
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
 	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
 	local packed = 0
+	local turning = {} -- cogs and the like: a shadow that moves has to be drawn again every frame
+	for _, spin in map.spins or {} do
+		for i = 1, spin.pieces do
+			turning[spin.piece .. (if i > 1 then tostring(i) else "")] = true
+		end
+	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -2241,7 +2247,7 @@ function MapBuilder.fitVisual(map, model: Model)
 			d.CanCollide = false -- the invisible slabs do the colliding
 			d.CanQuery = false
 			d.CanTouch = false
-			d.CastShadow = not (shadeless[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
+			d.CastShadow = not (shadeless[d.Name] or turning[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
 		end
 	end
 	if packed > 0 then
@@ -6976,6 +6982,7 @@ T.Assist = {
 --   power: waits longer to come back on its pad (respawn, in seconds)
 --   priority and botRange (studs): how bots choose
 --   botPause: how much longer than the cooldown bots wait between shots, in seconds; otherwise it depends on their skill
+--   botSpread: how far off bots may launch something that flies, in radians. Without it they hit with discs as often as with bullets
 --   bleed: damage left over when a shield breaks goes on to health
 --   shieldMult, healthMult: how much harder or softer it is on each
 --   spinCooldown: the cooldown once it has spun up, after spinUp seconds on the trigger; it loses spinDown a second off it
@@ -7052,7 +7059,7 @@ T.Weapons = {
 		id = "saucer", name = "Saucer Launcher", mode = "auto", burst = 1, burstGap = 0, kind = "projectile", projectile = "disc",
 		cooldown = 0.5, damage = 0, spread = 0, mag = 6, reserve = 18,
 		reload = 2.0, zoom = 0, range = 200 * S, tracer = Color3.fromRGB(255, 160, 64),
-		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.6, 1.2 }, respawn = 40,
+		kick = 2.6, rumble = { 0.5, 100 }, priority = 3, botRange = { 4 * S, 26 * S }, botPause = { 0.9, 1.6 }, botSpread = 0.1, respawn = 40,
 	},
 	-- Close range. A beam that slows whoever it is on, so they can't get away.
 	chill = {
@@ -16738,7 +16745,7 @@ function Weapons.botFire(u, eye: Vector3, aim: Vector3, spread: number): boolean
 		return false
 	end
 	if def.kind == "projectile" then
-		Projectiles.launch(u, def.projectile, eye, aim)
+		Projectiles.launch(u, def.projectile, eye, if def.botSpread then Spread.cone(aim, def.botSpread) else aim)
 		Remotes.ShotFx:FireAllClients(u.Character, eye, nil, def.id)
 		return true
 	end
@@ -19280,6 +19287,8 @@ local GLOW = Color3.fromRGB(255, 122, 200)
 local SETTLE = 1 -- seconds after a map comes before its turning pieces are taken as they stand
 
 -- ---------------------------------------------------------------- the goo
+-- For its sides. The top is made of plain frames instead, which Roblox draws all at once: a gradient is a draw call each,
+-- and the top had 280 of them, more than the rest of the map.
 local stripes: ColorSequence
 do
 	local keys = {}
@@ -19346,8 +19355,8 @@ local function fill(vat: BasePart): Pool
 		-- one repeat longer than the vat, so it can slide by up to a repeat
 		local strip = frame(top, UDim2.new(1 / COLUMNS, 1, 1, 0), UDim2.fromScale((i - 1) / COLUMNS, 0))
 		strip.BackgroundTransparency = 1
-		for r = 1, rows do
-			band(frame(strip, UDim2.new(1, 0, period, 1), UDim2.fromScale(0, (r - 1) * period)))
+		for b = 0, rows * #BANDS - 1 do
+			frame(strip, UDim2.new(1, 0, period / #BANDS, 1), UDim2.fromScale(0, b * period / #BANDS)).BackgroundColor3 = BANDS[b % #BANDS + 1]
 		end
 		strips[i] = strip
 	end
@@ -19527,6 +19536,9 @@ local function findSpins(root: Instance): boolean
 end
 
 local function stepSpins(dt: number)
+	if Quality.level() <= 0.25 then
+		return -- they are only for show
+	end
 	local parts, cfs = {}, {}
 	for _, s in spins do
 		s.angle = (s.angle + dt * (if state == "dry" then s.speed else s.alarm)) % (2 * math.pi)
@@ -25289,13 +25301,16 @@ end
 local function drawMelt(b: Body, age: number)
 	local m = b.melt :: any
 	local t = math.min(1, age / MELT_TIME)
-	-- sinks into its own puddle, slowly at first; the last of it fades, so nothing hangs out under a catwalk
+	-- Sinks into its own puddle, slowly at first. What is under goes, so nothing hangs out below a catwalk. It doesn't fade:
+	-- see-through pieces are drawn one by one, and a body has some sixty.
 	if not m.gone then
 		b.model:PivotTo(m.from - Vector3.new(0, 1.9 * S * t * t, 0))
 		for _, d in b.model:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.Color = Color3.fromRGB(255, 190, 110):Lerp(Color3.fromRGB(255, 90, 30), t)
-				d.LocalTransparencyModifier = math.clamp((t - 0.6) / 0.4, 0, 1)
+				if t >= 1 or d.Position.Y < m.floor then
+					d.LocalTransparencyModifier = 1
+				end
 			end
 		end
 		m.gone = t >= 1 -- only the puddle is left to change
@@ -27739,6 +27754,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shockline")
 local T = require(Shared.Tuning)
 local Smoke = require(Shared.Smoke)
+local Quality = require(script.Parent.Quality)
 
 local player = Players.LocalPlayer
 
@@ -27834,7 +27850,10 @@ local function watch(char: Model)
 end
 
 -- Every frame: an outline would show through smoke, so an enemy in it loses theirs.
+-- Outlines draw every fighter a second time, so a device at its limit does without: the trim still has the team's colour and
+-- teammates their names. Hits still flash, which the same Highlight does (Impacts.luau).
 function TeamMarks.step()
+	local bare = Quality.level() <= 0.25
 	local mine = player.Character
 	local eye = workspace.CurrentCamera.CFrame.Position
 	for _, char in CollectionService:GetTagged("ShocklineUnit") do
@@ -27842,7 +27861,8 @@ function TeamMarks.step()
 		local chest = line and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if line and chest then
 			local foe = not mine or char:GetAttribute("Team") ~= mine:GetAttribute("Team")
-			line.Enabled = not (foe and Smoke.hides(eye, chest.Position))
+			local spared = bare and line.FillTransparency >= 1
+			line.Enabled = not spared and not (foe and Smoke.hides(eye, chest.Position))
 		end
 	end
 end
@@ -28823,7 +28843,7 @@ local camera = workspace.CurrentCamera
 local Vote = {}
 
 local CARDS, WIDTH, HEIGHT, GAP = 3, 220, 132, 14
-local ROW, ROW_GAP, ROW_WIDTH = 44, 5, 300 -- on a touch screen
+local ROW, ROW_GAP, ROW_WIDTH = 46, 5, 320 -- on a touch screen
 local NAVY, CYAN, WHITE = Color3.fromRGB(20, 24, 40), Color3.fromRGB(120, 240, 255), Color3.new(1, 1, 1)
 local KEYS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3,
@@ -28946,6 +28966,7 @@ local function layCards()
 		put(card.mode, 10, 40, WIDTH - 20, 32)
 		put(card.map, 10, 70, WIDTH - 20, 22)
 		put(card.votes, 10, 98, WIDTH - 20, 22)
+		card.map.TextSize, card.votes.TextSize = 16, 16
 		card.votes.TextXAlignment = Enum.TextXAlignment.Center
 	end
 end
@@ -28963,9 +28984,11 @@ local function layList()
 		for k, s in card.stripes do
 			put(s, 10 + (k - 1) * 8, 9, 8, ROW - 18)
 		end
-		put(card.mode, 42, 4, w - 118, 20)
-		put(card.map, 42, 23, w - 118, 18)
-		put(card.votes, w - 74, 11, 64, 22)
+		put(card.mode, 42, 3, w - 112, 26) -- room for two lines you can still read: party modes have long names
+		put(card.map, 42, 29, w - 112, 14)
+		card.map.TextSize = 13
+		put(card.votes, w - 68, 12, 58, 22)
+		card.votes.TextSize = 14
 		card.votes.TextXAlignment = Enum.TextXAlignment.Right
 	end
 end
