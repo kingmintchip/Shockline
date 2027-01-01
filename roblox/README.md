@@ -395,8 +395,13 @@ The goal: 4v4 on every map at 30 frames a second or better on a mid-range phone.
 - `client/Quality.luau` watches the frame rate and gives a level: 1 (everything), 0.5 or 0.25. Phones and tablets start at
   0.5. New effects should multiply their counts by `Quality.level()`.
 - Below 1, guns on pads more than 30 m away stop turning, and bodies behind you aren't posed. At 0.25 the bloom goes too.
-- The maps are light (8,000 to 23,000 triangles). Fighters are the heavy part: 39 pieces of armor each, 52 on a robot. Only the helmet and
+- Measured 2027-01-01 on a simulated phone, without fighters: each map takes 40 to 100 draw calls from a usual spot and up to 150 from
+  the worst, and the lobbies under 60. `roblox/src` has no gradients on things that move: each one is a draw call of its own (Whirligig
+  Works' goo took 265), while plain frames are drawn together.
+- The maps are light (7,000 to 38,000 triangles). Fighters are the heavy part: 39 pieces of armor each, 52 on a robot. Only the helmet and
   backpack shells throw shadows, since the body under the rest throws its own. Robots (bots) throw 16 of 52. Keep `CastShadow` off on small or moving parts.
+- Team outlines draw every fighter again (32 draw calls and 61,000 triangles with seven in view), so they go at 0.25, all but the hit flash.
+- Glowing pieces that fade are drawn one by one: melting bodies did, at some 50 draw calls each. Fallen bodies, which don't glow, fade for free.
 - `client/Frames.luau` measures each match on the player's device; see `FrameRateLow` under Analytics.
 
 ## Analytics

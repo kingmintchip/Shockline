@@ -25,6 +25,8 @@ local GLOW = Color3.fromRGB(255, 122, 200)
 local SETTLE = 1 -- seconds after a map comes before its turning pieces are taken as they stand
 
 -- ---------------------------------------------------------------- the goo
+-- For its sides. The top is made of plain frames instead, which Roblox draws all at once: a gradient is a draw call each,
+-- and the top had 280 of them, more than the rest of the map.
 local stripes: ColorSequence
 do
 	local keys = {}
@@ -91,8 +93,8 @@ local function fill(vat: BasePart): Pool
 		-- one repeat longer than the vat, so it can slide by up to a repeat
 		local strip = frame(top, UDim2.new(1 / COLUMNS, 1, 1, 0), UDim2.fromScale((i - 1) / COLUMNS, 0))
 		strip.BackgroundTransparency = 1
-		for r = 1, rows do
-			band(frame(strip, UDim2.new(1, 0, period, 1), UDim2.fromScale(0, (r - 1) * period)))
+		for b = 0, rows * #BANDS - 1 do
+			frame(strip, UDim2.new(1, 0, period / #BANDS, 1), UDim2.fromScale(0, b * period / #BANDS)).BackgroundColor3 = BANDS[b % #BANDS + 1]
 		end
 		strips[i] = strip
 	end
@@ -272,6 +274,9 @@ local function findSpins(root: Instance): boolean
 end
 
 local function stepSpins(dt: number)
+	if Quality.level() <= 0.25 then
+		return -- they are only for show
+	end
 	local parts, cfs = {}, {}
 	for _, s in spins do
 		s.angle = (s.angle + dt * (if state == "dry" then s.speed else s.alarm)) % (2 * math.pi)
