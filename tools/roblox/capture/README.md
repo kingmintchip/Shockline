@@ -17,3 +17,7 @@ In Play, on the server, set `workspace.Capture` to a shot ("S1"), a list ("S1,S4
 - `armed V1` (only if `CaptureHold` is true, except V4, V6 and V8, which come by themselves about ten seconds later): start
   recording, then set `CaptureNext` to true. The clip starts after half a second of plain magenta and ends in black.
 - `done`, or `done, except ...` with what went wrong.
+
+The second trailer uses `F_...` (the player fights by themselves, `first = "fight"`) and `M_...` (a sweep over each map, `live`
+seconds into a match). `V2` and `V3` have `fresh`: they never say `armed`, so start recording as soon as the state is `playing`.
+Keep the Studio window open: a minimized one records plain grey.
