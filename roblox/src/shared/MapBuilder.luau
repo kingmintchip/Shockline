@@ -190,7 +190,8 @@ function MapBuilder.fitVisual(map, model: Model)
 	MapBuilder.orient(model, map.probes, Vector3.zero, Vector3.new(mid.X, 0, mid.Z))
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
-	local paints, tints, glows, shadeless = map.paints or {}, map.tints or {}, map.glows or {}, map.shadeless or {}
+	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
+	local packed = 0
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local paint = paints[d.Name]
@@ -199,10 +200,18 @@ function MapBuilder.fitVisual(map, model: Model)
 				d.Transparency = if paint.alpha then 1 - paint.alpha else 0
 				d.Material = if paint.neon then Enum.Material.Neon elseif paint.metal then Enum.Material.Metal else Enum.Material.SmoothPlastic
 			end
-			local tint = tints[d.Name]
-			local surface = tint and d:FindFirstChildOfClass("SurfaceAppearance")
-			if surface then
-				(surface :: any).Color = Color3.fromRGB(tint[1], tint[2], tint[3])
+			-- A SurfaceAppearance sometimes turns plain grey (see "Plain grey pieces" in roblox/README.md), so only glowing pieces
+			-- may have one. A game script can't read which pictures it holds, so the swap is done in Studio after an import.
+			local surface = d:FindFirstChildOfClass("SurfaceAppearance")
+			if surface and not (surface :: any).EmissiveMaskContent.Uri then
+				if textures[d.Name] then
+					surface:Destroy()
+				else
+					packed += 1
+				end
+			end
+			if textures[d.Name] then
+				(d :: MeshPart).TextureID = textures[d.Name]
 			end
 			local glow = glows[d.Name]
 			local lit = glow and d:FindFirstChildOfClass("SurfaceAppearance")
@@ -221,6 +230,9 @@ function MapBuilder.fitVisual(map, model: Model)
 			d.CanTouch = false
 			d.CastShadow = not (shadeless[d.Name] or paint and (paint.neon or paint.alpha)) -- glowing pieces and glass throw no shadow
 		end
+	end
+	if packed > 0 then
+		warn(`[Shockline] {packed} pieces of {map.name}_visual could turn grey. Run tools/roblox/plain_textures.luau in Studio.`)
 	end
 end
 
