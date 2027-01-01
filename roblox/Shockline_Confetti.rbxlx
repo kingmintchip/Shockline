@@ -18805,6 +18805,7 @@ local LAYERS: { Layer } = { -- from the back to the front; spread, sizes and nea
 local STREAKS, EMBERS = 10, 8
 local LASTS = 0.45 -- seconds
 local GROWN = 0.3 -- how much of its life a ball grows for, before it shrinks away
+local ROOM, LEAST = 1.1, 0.3 -- a blast nearer than this many of its widths is drawn smaller, down to LEAST, so that it never blinds you
 local WIDEST = 0.35 -- a ball is never wider than this share of how far away it is, twice over, so none fills your screen
 local MOST = 220 -- parts at once; the oldest make way
 
@@ -18861,6 +18862,7 @@ local function burst(look: Look, at: Vector3, wide: number)
 	folder.Parent = workspace
 	local now, level = os.clock(), Quality.level()
 	local to = camera.CFrame.Position - at
+	wide *= math.clamp(to.Magnitude / (wide * ROOM), LEAST, 1)
 	to = if to.Magnitude > 0.1 then to.Unit else Vector3.yAxis
 	local side = to:Cross(if math.abs(to.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis).Unit
 	local up = side:Cross(to)
@@ -18871,13 +18873,14 @@ local function burst(look: Look, at: Vector3, wide: number)
 	end
 	for i, l in LAYERS do
 		local n = math.max(2, math.ceil(l.count * level))
+		local fill = (l.count / n) ^ 0.25 -- fewer balls are bigger ones
 		local first = between(0, 2 * math.pi)
 		for k = 1, n do -- spread evenly, or few balls leave gaps
 			local a = first + (k + between(-0.25, 0.25)) * 2 * math.pi / n
 			local out = (side * math.cos(a) + up * math.sin(a)) * l.spread * between(0.8, 1.1) + to * l.near
 			table.insert(bits, {
 				part = take("ball", look.layers[i]), born = now, life = LASTS * l.life * between(0.85, 1), kind = "ball",
-				at = at, out = out * wide, size = wide * between(l.small, l.big), turn = CFrame.identity,
+				at = at, out = out * wide, size = wide * fill * between(l.small, l.big), turn = CFrame.identity,
 			})
 		end
 	end

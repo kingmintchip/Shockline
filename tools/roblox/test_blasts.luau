@@ -82,10 +82,12 @@ assert(counts[1] > counts[0.5] and counts[0.5] > counts[0.25] and counts[0.25] <
 
 -- at your own feet: no ball covers more than about a third of the view
 level = 1
-Effects.boom("comet", Vector3.new(0, 1, -2))
-run(0.5, function()
+local feet = Vector3.new(0, 0, -2)
+Effects.boom("comet", feet)
+run(0.4, function()
 	for _, p in live() do
 		if p.Name == "ball" then
+			assert((p.CFrame.Position - feet).Magnitude + p.Size.X / 2 < 5.3, "it reaches your eyes")
 			local far = (p.CFrame.Position - camera.CFrame.Position).Magnitude
 			assert(p.Size.X <= 0.701 * far + 0.06, "a ball fills the screen")
 		end
