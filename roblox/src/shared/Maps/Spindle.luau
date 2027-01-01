@@ -7,7 +7,7 @@ return {
 	-- bounding box of spindle_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-31, -2.5, -19}, visualMax = {31, 8, 19},
 	look = { sky = 9072895, ground = 1706538, sun = 12101887, fog = {657428, 30, 120}, skyGrad = {328460, 2755130, 9050730} },
-	lighting = { lighting = { ClockTime = 12, Brightness = 0.8, ExposureCompensation = 0, Ambient = {92, 78, 132}, OutdoorAmbient = {92, 78, 132}, ColorShift_Top = {30, 20, 60}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {10, 8, 20}, Decay = {10, 8, 20} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.5, Size = 22, Threshold = 1.4 }, backdrop = {40, 24, 74}, lights = {{ pos = {-20, 6.2, -9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {0, 6.2, -9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }, { pos = {20, 6.2, -9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {-20, 6.2, 9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }, { pos = {0, 6.2, 9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {20, 6.2, 9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }} },
+	lighting = { lighting = { ClockTime = 12, Brightness = 0.8, ExposureCompensation = 0, Ambient = {78, 64, 112}, OutdoorAmbient = {78, 64, 112}, ColorShift_Top = {30, 20, 60}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {10, 8, 20}, Decay = {10, 8, 20} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.35, Size = 22, Threshold = 1.4 }, backdrop = {40, 24, 74}, lights = {{ pos = {-20, 6.2, -9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {0, 6.2, -9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }, { pos = {20, 6.2, -9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {-20, 6.2, 9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }, { pos = {0, 6.2, 9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {20, 6.2, 9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }} },
 	-- a room where everything falls slower: the share of normal gravity in there (shared Float.luau)
 	float = { weight = 0.38, min = {-9.0, -2.0, -9.0}, max = {9.0, 7.5, 9.0} },
 	hops = {{-8.2, -2, -5, -9.8, 0, -5}, {-8.2, -2, 5, -9.8, 0, 5}, {8.2, -2, -5, 9.8, 0, -5}, {8.2, -2, 5, 9.8, 0, 5}},
@@ -15,7 +15,7 @@ return {
 	zones = {{ name = "LowGravity", min = {-9.0, -2.0, -9.0}, max = {9.0, 7.5, 9.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["GlassBlockCore"] = { color = {14, 12, 22}, neon = false, metal = false },
 		["GlassBlocks"] = { color = {121, 206, 243}, neon = true, metal = false, alpha = 0.8 },

@@ -12,7 +12,7 @@ return {
 	zones = {},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Prop_Dish"] = { color = {238, 227, 204}, neon = false, metal = false },
 		["Prop_Solar"] = { color = {29, 42, 68}, neon = false, metal = false },

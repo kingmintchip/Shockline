@@ -100,79 +100,79 @@ LIGHTING = {
                    {"pos": [0, 4.8, 3.2], "range": 9.5, "color": [255, 176, 110], "brightness": 0.6}]},
     # Vaporwave mall at 2 a.m.: a violet night through the skylight, and the floors lit pink and aqua by the browser's seven
     # lamps. The roof throws no shadow (SHADELESS), so what little moonlight there is reaches the floor, as in the browser.
-    # First values, not yet seen in Studio.
+    # Tuned in Studio beside the browser game.
     "palmside": {
-        "lighting": {"ClockTime": 15.4, "Brightness": 1.3, "ExposureCompensation": 0, "Ambient": [92, 74, 128],
+        "lighting": {"ClockTime": 15.4, "Brightness": 1.3, "ExposureCompensation": -0.2, "Ambient": [92, 74, 128],
                      "OutdoorAmbient": [122, 98, 160], "ColorShift_Top": [40, 20, 60], "EnvironmentDiffuseScale": 0.1,
                      "EnvironmentSpecularScale": 0.2},
         "atmosphere": {"Density": 0.12, "Haze": 0, "Glare": 0, "Color": [43, 27, 79], "Decay": [43, 27, 79]},
         "grade": {"Saturation": 0.15, "TintColor": [255, 242, 252]},
-        "bloom": {"Intensity": 0.5, "Size": 22, "Threshold": 1.5},
+        "bloom": {"Intensity": 0.25, "Size": 22, "Threshold": 1.5},
         "sky": {"top": [20, 10, 42], "middle": [43, 27, 79], "low": [123, 63, 228], "away": [82, 44, 150], "ground": [20, 10, 42]},
-        "lights": [{"pos": [-25, 7, 0], "range": 15, "color": [255, 138, 92], "brightness": 0.8},
-                   {"pos": [25, 7, 0], "range": 15, "color": [47, 168, 176], "brightness": 0.8},
-                   {"pos": [0, 7.4, 0], "range": 15, "color": [95, 196, 207], "brightness": 0.8},
-                   {"pos": [-10, 6.4, -14], "range": 16, "color": [255, 111, 181], "brightness": 1},
-                   {"pos": [10, 6.4, 14], "range": 16, "color": [255, 111, 181], "brightness": 1},
-                   {"pos": [10, 6.4, -14], "range": 16, "color": [63, 224, 208], "brightness": 0.8},
-                   {"pos": [-10, 6.4, 14], "range": 16, "color": [63, 224, 208], "brightness": 0.8}]},
+        "lights": [{"pos": [-25, 7, 0], "range": 15, "color": [255, 179, 149], "brightness": 0.48},
+                   {"pos": [106, 94, 89], "range": 15, "color": [120, 198, 204], "brightness": 0.48},
+                   {"pos": [0, 7.4, 0], "range": 15, "color": [151, 217, 224], "brightness": 0.48},
+                   {"pos": [-10, 6.4, -14], "range": 16, "color": [255, 161, 207], "brightness": 0.6},
+                   {"pos": [10, 6.4, 14], "range": 16, "color": [255, 161, 207], "brightness": 0.6},
+                   {"pos": [10, 6.4, -14], "range": 16, "color": [130, 235, 224], "brightness": 0.48},
+                   {"pos": [-10, 6.4, 14], "range": 16, "color": [130, 235, 224], "brightness": 0.48}]},
     # Nouveau organic: a resort under the sea, all indoors. Teal light falls through the stained glass onto the pool, the
     # ambient light is a cool grey-lilac, and amber jellyfish lamps warm the plaster. The lamps are the browser's six.
-    # First values, not yet seen in Studio.
+    # Tuned in Studio beside the browser game.
     "coralline": {
-        "lighting": {"ClockTime": 12, "Brightness": 1.6, "ExposureCompensation": 0, "Ambient": [104, 104, 120],
-                     "OutdoorAmbient": [104, 112, 124], "ColorShift_Top": [30, 80, 84], "EnvironmentDiffuseScale": 0,
+        "lighting": {"ClockTime": 12, "Brightness": 1.2, "ExposureCompensation": -0.6, "Ambient": [88, 84, 98],
+                     "OutdoorAmbient": [88, 90, 100], "ColorShift_Top": [30, 80, 84], "EnvironmentDiffuseScale": 0,
                      "EnvironmentSpecularScale": 0.2},
         "atmosphere": {"Density": 0.2, "Haze": 0, "Glare": 0, "Color": [21, 95, 110], "Decay": [21, 95, 110]},
         "grade": {"Saturation": 0.15, "Contrast": 0.12, "Brightness": 0},
-        "bloom": {"Intensity": 0.35, "Size": 20, "Threshold": 1.6},
+        "bloom": {"Intensity": 0.15, "Size": 20, "Threshold": 1.6},
         "backdrop": [11, 42, 58],
-        "lights": [{"pos": [x, 6.4, z], "range": 16, "color": [255, 199, 154], "brightness": 1.2}
+        "lights": [{"pos": [x, 6.4, z], "range": 16, "color": [255, 207, 169], "brightness": 0.36}
                    for x in (-10, 10) for z in (-10, 10)]
-                  + [{"pos": [-20, 6.4, 0], "range": 13, "color": [255, 122, 92], "brightness": 1},
-                     {"pos": [20, 6.4, 0], "range": 13, "color": [53, 180, 180], "brightness": 1}]},
+                  + [{"pos": [-20, 6.4, 0], "range": 13, "color": [255, 142, 116], "brightness": 0.3},
+                     {"pos": [20, 6.4, 0], "range": 13, "color": [83, 191, 191], "brightness": 0.3}]},
     # Utopian scholastic: late morning on a perfect school day. Roblox's own midday sky is the browser's deep blue. Mostly white
     # plaster, so the exposure is near Halcyon's. Lamps are the browser's three: red over Science, blue over the Library, and the
     # orrery's sun, which hangs under the dome (orb).
-    # First values, not yet seen in Studio.
+    # Tuned in Studio beside the browser game.
     "lumen": {
         "lighting": {"ClockTime": 14, "Brightness": 2.2, "ExposureCompensation": -0.7, "Ambient": [72, 72, 86],
                      "OutdoorAmbient": [140, 144, 160], "ColorShift_Top": [20, 14, 0]},
         "atmosphere": {"Density": 0.16, "Haze": 0.4, "Color": [220, 232, 246], "Decay": [150, 180, 230]},
-        "orb": {"pos": [0, 8.2, 0], "radius": 1.3, "color": [246, 190, 70]},
+        "orb": {"pos": [0, 8.2, 0], "radius": 1.3, "color": [190, 150, 84]},
         "lights": [{"pos": [-29, 6.4, 0], "range": 14, "color": [255, 106, 80], "brightness": 0.8},
                    {"pos": [29, 6.4, 0], "range": 14, "color": [79, 159, 255], "brightness": 0.8},
                    {"pos": [0, 6.4, 0], "range": 16, "color": [255, 231, 160], "brightness": 0.8}]},
     # Factory Pomo: a warm, bright first-shift morning, loud primaries on putty, and a cartoon sky that goes yellow at the
     # horizon. The floors are pale, so the exposure stays low. Lamps are the browser's three: a team glow over each dock and
-    # lime over the vat. First values, not yet seen in Studio.
+    # lime over the vat. Tuned in Studio beside the browser game.
     "whirligig": {
-        "lighting": {"ClockTime": 14.6, "Brightness": 2.3, "ExposureCompensation": -0.4, "Ambient": [84, 78, 72],
+        "lighting": {"ClockTime": 14.6, "Brightness": 2.3, "ExposureCompensation": -0.5, "Ambient": [84, 78, 72],
                      "OutdoorAmbient": [158, 148, 134], "ColorShift_Top": [60, 44, 16], "EnvironmentDiffuseScale": 0.3,
                      "EnvironmentSpecularScale": 0.2},
         "atmosphere": {"Density": 0.14, "Haze": 0, "Glare": 0, "Color": [232, 220, 192], "Decay": [232, 220, 192]},
         "grade": {"Saturation": 0.2, "TintColor": [255, 250, 240]},
         "sky": {"top": [90, 138, 216], "middle": [184, 208, 240], "low": [255, 224, 138], "away": [222, 222, 214],
                 "ground": [150, 142, 128], "sun": [[255, 246, 200], [255, 206, 96]]},
-        "lights": [{"pos": [-22, 6.4, 0], "range": 13, "color": [255, 122, 42], "brightness": 0.8},
-                   {"pos": [22, 6.4, 0], "range": 13, "color": [58, 122, 255], "brightness": 0.8},
-                   {"pos": [0, 6.4, 0], "range": 14, "color": [158, 255, 74], "brightness": 0.6}]},
+        "lights": [{"pos": [-22, 6.4, 0], "range": 13, "color": [255, 149, 85], "brightness": 0.28},
+                   {"pos": [22, 6.4, 0], "range": 13, "color": [97, 149, 255], "brightness": 0.28},
+                   {"pos": [0, 6.4, 0], "range": 14, "color": [177, 255, 110], "brightness": 0.21}]},
     # Laser Grid: an 80s space station at night, all indoors but for the atrium's glass roof. Black gloss and glowing grids,
     # lit by the browser's six neon lamps, in turn magenta and cyan. The ambient light is a dim violet, higher than the
-    # browser's so that enemies stand out. Space beyond the glass is a plain dark shell. First values, not yet seen in Studio.
+    # browser's so that enemies stand out. Space beyond the glass is a plain dark shell. Tuned in Studio beside the browser game.
     "spindle": {
-        "lighting": {"ClockTime": 12, "Brightness": 0.8, "ExposureCompensation": 0, "Ambient": [92, 78, 132],
-                     "OutdoorAmbient": [92, 78, 132], "ColorShift_Top": [30, 20, 60], "EnvironmentDiffuseScale": 0,
+        "lighting": {"ClockTime": 12, "Brightness": 0.8, "ExposureCompensation": 0, "Ambient": [78, 64, 112],
+                     "OutdoorAmbient": [78, 64, 112], "ColorShift_Top": [30, 20, 60], "EnvironmentDiffuseScale": 0,
                      "EnvironmentSpecularScale": 0.2},
         "atmosphere": {"Density": 0.12, "Haze": 0, "Glare": 0, "Color": [10, 8, 20], "Decay": [10, 8, 20]},
         "grade": {"Saturation": 0.15, "Contrast": 0.12, "Brightness": 0},
-        "bloom": {"Intensity": 0.5, "Size": 22, "Threshold": 1.4},
+        "bloom": {"Intensity": 0.35, "Size": 22, "Threshold": 1.4},
         "backdrop": [40, 24, 74],
-        "lights": [{"pos": [x, 6.2, z], "range": 16, "color": [255, 90, 200] if (x == 0) == (z > 0) else [90, 232, 255],
-                    "brightness": 1.2} for z in (-9, 9) for x in (-20, 0, 20)]},
+        "lights": [{"pos": [x, 6.2, z], "range": 16, "color": [255, 106, 206] if (x == 0) == (z > 0) else [106, 234, 255],
+                    "brightness": 0.48} for z in (-9, 9) for x in (-20, 0, 20)]},
     # Supergraphic ultramodern: an amber 1970s sunset over a canyon. The painted sky goes from aubergine through burnt orange to
     # gold behind the walls, warm sun rakes in from +X and the shade is violet. No lamps, as in the browser: it is all outdoors.
-    # First values, not yet seen in Studio.
+    # Tuned in Studio beside the browser game.
     "relay": {
         "lighting": {"ClockTime": 15.6, "Brightness": 2.6, "ExposureCompensation": -0.1, "Ambient": [92, 66, 80],
                      "OutdoorAmbient": [146, 106, 112], "ColorShift_Top": [110, 66, 24], "EnvironmentDiffuseScale": 0.15,
@@ -183,13 +183,13 @@ LIGHTING = {
         "sky": {"top": [58, 20, 48], "middle": [150, 62, 48], "low": [255, 170, 84], "away": [206, 92, 46], "ground": [96, 50, 36],
                 "sun": [[255, 226, 96], [255, 104, 120]]}},
     # Cassette futurism: a pumping works under a flat slate-blue overcast, with no sun to see and no lamps. Pale beige housings that
-    # go mauve in the shade, over near-black rubber floors. First values, not yet seen in Studio.
+    # go mauve in the shade, over near-black rubber floors. Tuned in Studio beside the browser game.
     "cistern": {
-        "lighting": {"ClockTime": 14.4, "Brightness": 2, "ExposureCompensation": -0.4, "Ambient": [84, 78, 88],
-                     "OutdoorAmbient": [148, 138, 148], "ColorShift_Top": [16, 14, 6], "EnvironmentDiffuseScale": 0.3,
+        "lighting": {"ClockTime": 14.4, "Brightness": 2, "ExposureCompensation": 0, "Ambient": [96, 84, 98],
+                     "OutdoorAmbient": [150, 134, 148], "ColorShift_Top": [16, 14, 6], "EnvironmentDiffuseScale": 0.3,
                      "EnvironmentSpecularScale": 0.3},
         "atmosphere": {"Density": 0.16, "Haze": 0, "Glare": 0, "Color": [154, 166, 172], "Decay": [154, 166, 172]},
-        "grade": {"Saturation": 0.1, "TintColor": [255, 248, 250]},
+        "grade": {"Saturation": 0.15, "TintColor": [255, 248, 250]},
         "sky": {"top": [84, 104, 128], "middle": [106, 128, 152], "low": [168, 184, 196], "away": [168, 184, 196],
                 "ground": [120, 130, 138]}},
 }
@@ -200,11 +200,18 @@ TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 15
                        "M_Grey_Wall": [236, 218, 226]}}
 
 # Looks for untextured materials that come out wrong as they are: Metal goes black in the shade, and orange Neon yellow.
+EMBER = {"color": [196, 88, 40], "neon": True, "metal": False}  # the team's own orange turns yellow when it glows
 PAINTS = {"kosmograd": {"M_Cosmo_Bronze": {"color": [150, 84, 52], "neon": False, "metal": False},
                         "M_Cosmo_Sodium": {"color": [255, 206, 150], "neon": True, "metal": False}},
-          "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False}},
-          "spindle": {"M_Kit_Laser_Chrome": {"color": [176, 180, 204], "neon": False, "metal": False}},
-          "relay": {"M_Prop_Solar": {"color": [29, 42, 68], "neon": False, "metal": False}}}
+          "palmside": {"M_Vapor_Chrome": {"color": [206, 178, 218], "neon": False, "metal": False},
+                       "M_Vapor_ShopGlowA": {"color": [150, 112, 128], "neon": True, "metal": False},
+                       "M_Vapor_ShopGlowB": {"color": [104, 142, 134], "neon": True, "metal": False}, "M_Team_Ember": EMBER},
+          "coralline": {"M_Team_Ember": EMBER},
+          "lumen": {"M_Team_Ember": EMBER},
+          "whirligig": {"M_Wacky_Goo": {"color": [125, 178, 57], "neon": False, "metal": False}, "M_Team_Ember": EMBER},
+          "cistern": {"M_Team_Ember": EMBER},
+          "spindle": {"M_Kit_Laser_Chrome": {"color": [176, 180, 204], "neon": False, "metal": False}, "M_Team_Ember": EMBER},
+          "relay": {"M_Prop_Solar": {"color": [29, 42, 68], "neon": False, "metal": False}, "M_Team_Ember": EMBER}}
 
 # How strongly a map's glowing textures glow, by material (neon signs). Others keep what the importer gives them.
 GLOWS = {"palmside": {"M_Vapor_Signs": 2, "M_Grey_Wall": 1.5}, "coralline": {"M_Nouveau_StainedGlass": 1.5},

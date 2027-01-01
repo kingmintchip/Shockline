@@ -7,13 +7,13 @@ return {
 	-- bounding box of lumen_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-48.7316, -3, -21}, visualMax = {40.4996, 15.9961, 21},
 	look = { sky = 16054527, ground = 12108500, sun = 16775404, fog = {14477558, 70, 200}, skyGrad = {3104184, 8368362, 15134970} },
-	lighting = { lighting = { ClockTime = 14, Brightness = 2.2, ExposureCompensation = -0.7, Ambient = {72, 72, 86}, OutdoorAmbient = {140, 144, 160}, ColorShift_Top = {20, 14, 0} }, atmosphere = { Density = 0.16, Haze = 0.4, Color = {220, 232, 246}, Decay = {150, 180, 230} }, orb = { pos = {0, 8.2, 0}, radius = 1.3, color = {246, 190, 70} }, lights = {{ pos = {-29, 6.4, 0}, range = 14, color = {255, 106, 80}, brightness = 0.8 }, { pos = {29, 6.4, 0}, range = 14, color = {79, 159, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 16, color = {255, 231, 160}, brightness = 0.8 }} },
+	lighting = { lighting = { ClockTime = 14, Brightness = 2.2, ExposureCompensation = -0.7, Ambient = {72, 72, 86}, OutdoorAmbient = {140, 144, 160}, ColorShift_Top = {20, 14, 0} }, atmosphere = { Density = 0.16, Haze = 0.4, Color = {220, 232, 246}, Decay = {150, 180, 230} }, orb = { pos = {0, 8.2, 0}, radius = 1.3, color = {190, 150, 84} }, lights = {{ pos = {-29, 6.4, 0}, range = 14, color = {255, 106, 80}, brightness = 0.8 }, { pos = {29, 6.4, 0}, range = 14, color = {79, 159, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 16, color = {255, 231, 160}, brightness = 0.8 }} },
 	orrery = { period = 48, radius = 6, half = 1.0, thick = 0.5, planets = {{ phase = 0, mid = 2.15, amp = 1.25, color = {47, 127, 216} }, { phase = 3.1416, mid = 2.15, amp = 1.25, color = {46, 155, 79} }, { phase = 1.5708, mid = 4.9, amp = -1.5, color = {214, 58, 47} }, { phase = 4.7124, mid = 4.9, amp = -1.5, color = {246, 197, 49} }} },
 	probes = {{ name = "Cases4", center = {-20.625, 0.8, -16.0} }, { name = "Cases5", center = {21.0, 0.8, -16.0} }, { name = "Cases6", center = {21.0, 0.865, -16.0} }},
 	zones = {{ name = "Hill", min = {-2.0, -2.5, -2.0}, max = {2.0, 2.0, 2.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 		["Dome"] = { color = {28, 46, 107}, neon = false, metal = false },

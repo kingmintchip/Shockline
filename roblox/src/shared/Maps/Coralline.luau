@@ -7,7 +7,7 @@ return {
 	-- bounding box of coralline_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-24, -1.5, -24}, visualMax = {24, 8, 24},
 	look = { sky = 6273224, ground = 731706, sun = 8376536, fog = {1400686, 26, 110}, skyGrad = {464928, 731706, 2788492} },
-	lighting = { lighting = { ClockTime = 12, Brightness = 1.6, ExposureCompensation = 0, Ambient = {104, 104, 120}, OutdoorAmbient = {104, 112, 124}, ColorShift_Top = {30, 80, 84}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.2, Haze = 0, Glare = 0, Color = {21, 95, 110}, Decay = {21, 95, 110} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.35, Size = 20, Threshold = 1.6 }, backdrop = {11, 42, 58}, lights = {{ pos = {-10, 6.4, -10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {-10, 6.4, 10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {10, 6.4, -10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {10, 6.4, 10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {-20, 6.4, 0}, range = 13, color = {255, 122, 92}, brightness = 1 }, { pos = {20, 6.4, 0}, range = 13, color = {53, 180, 180}, brightness = 1 }} },
+	lighting = { lighting = { ClockTime = 12, Brightness = 1.2, ExposureCompensation = -0.6, Ambient = {88, 84, 98}, OutdoorAmbient = {88, 90, 100}, ColorShift_Top = {30, 80, 84}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.2, Haze = 0, Glare = 0, Color = {21, 95, 110}, Decay = {21, 95, 110} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.15, Size = 20, Threshold = 1.6 }, backdrop = {11, 42, 58}, lights = {{ pos = {-10, 6.4, -10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {-10, 6.4, 10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {10, 6.4, -10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {10, 6.4, 10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {-20, 6.4, 0}, range = 13, color = {255, 142, 116}, brightness = 0.3 }, { pos = {20, 6.4, 0}, range = 13, color = {83, 191, 191}, brightness = 0.3 }} },
 	-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear
 	water = { speed = 0.5, muffles = true, min = {-7.0, -1.0, -7.0}, max = {7.0, -0.2, 7.0} },
 	-- light rippling over the map, as strips: from, to, the way it faces, width (client SeaLight.luau)
@@ -82,7 +82,7 @@ return {
 	zones = {{ name = "Water", min = {-7.0, -1.0, -7.0}, max = {7.0, -0.2, 7.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Water"] = { color = {63, 216, 255}, neon = false, metal = false, alpha = 0.45 },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },

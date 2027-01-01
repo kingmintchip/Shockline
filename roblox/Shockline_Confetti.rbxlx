@@ -2586,7 +2586,7 @@ return {
 	-- bounding box of cistern_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-36, -1.7, -24}, visualMax = {36, 9, 24},
 	look = { sky = 15660280, ground = 5920336, sun = 16052970, fog = {10135212, 45, 160}, skyGrad = {6979736, 11057348, 15001312} },
-	lighting = { lighting = { ClockTime = 14.4, Brightness = 2, ExposureCompensation = -0.4, Ambient = {84, 78, 88}, OutdoorAmbient = {148, 138, 148}, ColorShift_Top = {16, 14, 6}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.3 }, atmosphere = { Density = 0.16, Haze = 0, Glare = 0, Color = {154, 166, 172}, Decay = {154, 166, 172} }, grade = { Saturation = 0.1, TintColor = {255, 248, 250} }, sky = { top = {84, 104, 128}, middle = {106, 128, 152}, low = {168, 184, 196}, away = {168, 184, 196}, ground = {120, 130, 138} } },
+	lighting = { lighting = { ClockTime = 14.4, Brightness = 2, ExposureCompensation = 0, Ambient = {96, 84, 98}, OutdoorAmbient = {150, 134, 148}, ColorShift_Top = {16, 14, 6}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.3 }, atmosphere = { Density = 0.16, Haze = 0, Glare = 0, Color = {154, 166, 172}, Decay = {154, 166, 172} }, grade = { Saturation = 0.15, TintColor = {255, 248, 250} }, sky = { top = {84, 104, 128}, middle = {106, 128, 152}, low = {168, 184, 196}, away = {168, 184, 196}, ground = {120, 130, 138} } },
 	-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear
 	water = { speed = 0.65, muffles = false, min = {-5.0, -1.2, -23.0}, max = {5.0, -0.6, 23.0} },
 	probes = {{ name = "TeamTrim", center = {-25.2, 2.71, 0.0} }, { name = "TeamTrim2", center = {25.2, 2.71, 0.0} }},
@@ -2594,7 +2594,7 @@ return {
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
 		["Pump"] = { color = {63, 246, 255}, neon = true, metal = false },
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["ServerCabinets"] = { color = {216, 205, 176}, neon = false, metal = false },
 		["ServerCabinets2"] = { color = {138, 132, 120}, neon = false, metal = false },
@@ -2926,7 +2926,7 @@ return {
 	-- bounding box of coralline_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-24, -1.5, -24}, visualMax = {24, 8, 24},
 	look = { sky = 6273224, ground = 731706, sun = 8376536, fog = {1400686, 26, 110}, skyGrad = {464928, 731706, 2788492} },
-	lighting = { lighting = { ClockTime = 12, Brightness = 1.6, ExposureCompensation = 0, Ambient = {104, 104, 120}, OutdoorAmbient = {104, 112, 124}, ColorShift_Top = {30, 80, 84}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.2, Haze = 0, Glare = 0, Color = {21, 95, 110}, Decay = {21, 95, 110} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.35, Size = 20, Threshold = 1.6 }, backdrop = {11, 42, 58}, lights = {{ pos = {-10, 6.4, -10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {-10, 6.4, 10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {10, 6.4, -10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {10, 6.4, 10}, range = 16, color = {255, 199, 154}, brightness = 1.2 }, { pos = {-20, 6.4, 0}, range = 13, color = {255, 122, 92}, brightness = 1 }, { pos = {20, 6.4, 0}, range = 13, color = {53, 180, 180}, brightness = 1 }} },
+	lighting = { lighting = { ClockTime = 12, Brightness = 1.2, ExposureCompensation = -0.6, Ambient = {88, 84, 98}, OutdoorAmbient = {88, 90, 100}, ColorShift_Top = {30, 80, 84}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.2, Haze = 0, Glare = 0, Color = {21, 95, 110}, Decay = {21, 95, 110} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.15, Size = 20, Threshold = 1.6 }, backdrop = {11, 42, 58}, lights = {{ pos = {-10, 6.4, -10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {-10, 6.4, 10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {10, 6.4, -10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {10, 6.4, 10}, range = 16, color = {255, 207, 169}, brightness = 0.36 }, { pos = {-20, 6.4, 0}, range = 13, color = {255, 142, 116}, brightness = 0.3 }, { pos = {20, 6.4, 0}, range = 13, color = {83, 191, 191}, brightness = 0.3 }} },
 	-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear
 	water = { speed = 0.5, muffles = true, min = {-7.0, -1.0, -7.0}, max = {7.0, -0.2, 7.0} },
 	-- light rippling over the map, as strips: from, to, the way it faces, width (client SeaLight.luau)
@@ -3001,7 +3001,7 @@ return {
 	zones = {{ name = "Water", min = {-7.0, -1.0, -7.0}, max = {7.0, -0.2, 7.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Water"] = { color = {63, 216, 255}, neon = false, metal = false, alpha = 0.45 },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
@@ -3965,13 +3965,13 @@ return {
 	-- bounding box of lumen_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-48.7316, -3, -21}, visualMax = {40.4996, 15.9961, 21},
 	look = { sky = 16054527, ground = 12108500, sun = 16775404, fog = {14477558, 70, 200}, skyGrad = {3104184, 8368362, 15134970} },
-	lighting = { lighting = { ClockTime = 14, Brightness = 2.2, ExposureCompensation = -0.7, Ambient = {72, 72, 86}, OutdoorAmbient = {140, 144, 160}, ColorShift_Top = {20, 14, 0} }, atmosphere = { Density = 0.16, Haze = 0.4, Color = {220, 232, 246}, Decay = {150, 180, 230} }, orb = { pos = {0, 8.2, 0}, radius = 1.3, color = {246, 190, 70} }, lights = {{ pos = {-29, 6.4, 0}, range = 14, color = {255, 106, 80}, brightness = 0.8 }, { pos = {29, 6.4, 0}, range = 14, color = {79, 159, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 16, color = {255, 231, 160}, brightness = 0.8 }} },
+	lighting = { lighting = { ClockTime = 14, Brightness = 2.2, ExposureCompensation = -0.7, Ambient = {72, 72, 86}, OutdoorAmbient = {140, 144, 160}, ColorShift_Top = {20, 14, 0} }, atmosphere = { Density = 0.16, Haze = 0.4, Color = {220, 232, 246}, Decay = {150, 180, 230} }, orb = { pos = {0, 8.2, 0}, radius = 1.3, color = {190, 150, 84} }, lights = {{ pos = {-29, 6.4, 0}, range = 14, color = {255, 106, 80}, brightness = 0.8 }, { pos = {29, 6.4, 0}, range = 14, color = {79, 159, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 16, color = {255, 231, 160}, brightness = 0.8 }} },
 	orrery = { period = 48, radius = 6, half = 1.0, thick = 0.5, planets = {{ phase = 0, mid = 2.15, amp = 1.25, color = {47, 127, 216} }, { phase = 3.1416, mid = 2.15, amp = 1.25, color = {46, 155, 79} }, { phase = 1.5708, mid = 4.9, amp = -1.5, color = {214, 58, 47} }, { phase = 4.7124, mid = 4.9, amp = -1.5, color = {246, 197, 49} }} },
 	probes = {{ name = "Cases4", center = {-20.625, 0.8, -16.0} }, { name = "Cases5", center = {21.0, 0.8, -16.0} }, { name = "Cases6", center = {21.0, 0.865, -16.0} }},
 	zones = {{ name = "Hill", min = {-2.0, -2.5, -2.0}, max = {2.0, 2.0, 2.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 		["Dome"] = { color = {28, 46, 107}, neon = false, metal = false },
@@ -4246,17 +4246,17 @@ return {
 	-- bounding box of palmside_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-29, -3, -21}, visualMax = {29, 15.5813, 21},
 	look = { sky = 13150463, ground = 3811930, sun = 14207231, fog = {2825039, 50, 150}, skyGrad = {1313322, 2825039, 8077284} },
-	lighting = { lighting = { ClockTime = 15.4, Brightness = 1.3, ExposureCompensation = 0, Ambient = {92, 74, 128}, OutdoorAmbient = {122, 98, 160}, ColorShift_Top = {40, 20, 60}, EnvironmentDiffuseScale = 0.1, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {43, 27, 79}, Decay = {43, 27, 79} }, grade = { Saturation = 0.15, TintColor = {255, 242, 252} }, bloom = { Intensity = 0.5, Size = 22, Threshold = 1.5 }, sky = { top = {20, 10, 42}, middle = {43, 27, 79}, low = {123, 63, 228}, away = {82, 44, 150}, ground = {20, 10, 42} }, lights = {{ pos = {-25, 7, 0}, range = 15, color = {255, 138, 92}, brightness = 0.8 }, { pos = {25, 7, 0}, range = 15, color = {47, 168, 176}, brightness = 0.8 }, { pos = {0, 7.4, 0}, range = 15, color = {95, 196, 207}, brightness = 0.8 }, { pos = {-10, 6.4, -14}, range = 16, color = {255, 111, 181}, brightness = 1 }, { pos = {10, 6.4, 14}, range = 16, color = {255, 111, 181}, brightness = 1 }, { pos = {10, 6.4, -14}, range = 16, color = {63, 224, 208}, brightness = 0.8 }, { pos = {-10, 6.4, 14}, range = 16, color = {63, 224, 208}, brightness = 0.8 }} },
+	lighting = { lighting = { ClockTime = 15.4, Brightness = 1.3, ExposureCompensation = -0.2, Ambient = {92, 74, 128}, OutdoorAmbient = {122, 98, 160}, ColorShift_Top = {40, 20, 60}, EnvironmentDiffuseScale = 0.1, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {43, 27, 79}, Decay = {43, 27, 79} }, grade = { Saturation = 0.15, TintColor = {255, 242, 252} }, bloom = { Intensity = 0.25, Size = 22, Threshold = 1.5 }, sky = { top = {20, 10, 42}, middle = {43, 27, 79}, low = {123, 63, 228}, away = {82, 44, 150}, ground = {20, 10, 42} }, lights = {{ pos = {-25, 7, 0}, range = 15, color = {255, 179, 149}, brightness = 0.48 }, { pos = {106, 94, 89}, range = 15, color = {120, 198, 204}, brightness = 0.48 }, { pos = {0, 7.4, 0}, range = 15, color = {151, 217, 224}, brightness = 0.48 }, { pos = {-10, 6.4, -14}, range = 16, color = {255, 161, 207}, brightness = 0.6 }, { pos = {10, 6.4, 14}, range = 16, color = {255, 161, 207}, brightness = 0.6 }, { pos = {10, 6.4, -14}, range = 16, color = {130, 235, 224}, brightness = 0.48 }, { pos = {-10, 6.4, 14}, range = 16, color = {130, 235, 224}, brightness = 0.48 }} },
 	shutters = { every = 45, roll = 3, warn = 3, colors = {{255, 111, 181}, {63, 224, 208}}, list = {{-13.5, -12.125, -10.5, -11.875, 2.7, 0}, {10.5, 11.875, 13.5, 12.125, 2.7, 0}, {-13.5, -16.125, -10.5, -15.875, 3.2, 0}, {10.5, 15.875, 13.5, 16.125, 3.2, 0}, {-5.5, -12.125, -2.5, -11.875, 2.7, 1}, {2.5, 11.875, 5.5, 12.125, 2.7, 1}, {-5.5, -16.125, -2.5, -15.875, 3.2, 1}, {2.5, 15.875, 5.5, 16.125, 3.2, 1}, {2.5, -12.125, 5.5, -11.875, 2.7, 0}, {-5.5, 11.875, -2.5, 12.125, 2.7, 0}, {2.5, -16.125, 5.5, -15.875, 3.2, 0}, {-5.5, 15.875, -2.5, 16.125, 3.2, 0}, {10.5, -12.125, 13.5, -11.875, 2.7, 1}, {-13.5, 11.875, -10.5, 12.125, 2.7, 1}, {10.5, -16.125, 13.5, -15.875, 3.2, 1}, {-13.5, 15.875, -10.5, 16.125, 3.2, 1}} },
 	probes = {{ name = "Decks-col", center = {-25.0, 1.5, 0.0} }, { name = "Decks-col2", center = {25.0, 1.5, 0.0} }, { name = "TeamTrim", center = {-22.2, 2.71, 0.0} }},
 	zones = {{ name = "Hill", min = {-6.0, -2.5, -4.0}, max = {6.0, 2.0, 4.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
-		["ShopWindows"] = { color = {243, 187, 212}, neon = true, metal = false },
-		["ShopWindows3"] = { color = {172, 233, 223}, neon = true, metal = false },
+		["ShopWindows"] = { color = {150, 112, 128}, neon = true, metal = false },
+		["ShopWindows3"] = { color = {104, 142, 134}, neon = true, metal = false },
 		["GalleryNeon"] = { color = {255, 111, 181}, neon = true, metal = false },
 		["GalleryNeon2"] = { color = {73, 255, 237}, neon = true, metal = false },
 		["Columns"] = { color = {206, 178, 218}, neon = false, metal = false },
@@ -4511,7 +4511,7 @@ return {
 	zones = {},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Prop_Dish"] = { color = {238, 227, 204}, neon = false, metal = false },
 		["Prop_Solar"] = { color = {29, 42, 68}, neon = false, metal = false },
@@ -4809,7 +4809,7 @@ return {
 	-- bounding box of spindle_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-31, -2.5, -19}, visualMax = {31, 8, 19},
 	look = { sky = 9072895, ground = 1706538, sun = 12101887, fog = {657428, 30, 120}, skyGrad = {328460, 2755130, 9050730} },
-	lighting = { lighting = { ClockTime = 12, Brightness = 0.8, ExposureCompensation = 0, Ambient = {92, 78, 132}, OutdoorAmbient = {92, 78, 132}, ColorShift_Top = {30, 20, 60}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {10, 8, 20}, Decay = {10, 8, 20} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.5, Size = 22, Threshold = 1.4 }, backdrop = {40, 24, 74}, lights = {{ pos = {-20, 6.2, -9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {0, 6.2, -9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }, { pos = {20, 6.2, -9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {-20, 6.2, 9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }, { pos = {0, 6.2, 9}, range = 16, color = {255, 90, 200}, brightness = 1.2 }, { pos = {20, 6.2, 9}, range = 16, color = {90, 232, 255}, brightness = 1.2 }} },
+	lighting = { lighting = { ClockTime = 12, Brightness = 0.8, ExposureCompensation = 0, Ambient = {78, 64, 112}, OutdoorAmbient = {78, 64, 112}, ColorShift_Top = {30, 20, 60}, EnvironmentDiffuseScale = 0, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.12, Haze = 0, Glare = 0, Color = {10, 8, 20}, Decay = {10, 8, 20} }, grade = { Saturation = 0.15, Contrast = 0.12, Brightness = 0 }, bloom = { Intensity = 0.35, Size = 22, Threshold = 1.4 }, backdrop = {40, 24, 74}, lights = {{ pos = {-20, 6.2, -9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {0, 6.2, -9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }, { pos = {20, 6.2, -9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {-20, 6.2, 9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }, { pos = {0, 6.2, 9}, range = 16, color = {255, 106, 206}, brightness = 0.48 }, { pos = {20, 6.2, 9}, range = 16, color = {106, 234, 255}, brightness = 0.48 }} },
 	-- a room where everything falls slower: the share of normal gravity in there (shared Float.luau)
 	float = { weight = 0.38, min = {-9.0, -2.0, -9.0}, max = {9.0, 7.5, 9.0} },
 	hops = {{-8.2, -2, -5, -9.8, 0, -5}, {-8.2, -2, 5, -9.8, 0, 5}, {8.2, -2, -5, 9.8, 0, -5}, {8.2, -2, 5, 9.8, 0, 5}},
@@ -4817,7 +4817,7 @@ return {
 	zones = {{ name = "LowGravity", min = {-9.0, -2.0, -9.0}, max = {9.0, 7.5, 9.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["GlassBlockCore"] = { color = {14, 12, 22}, neon = false, metal = false },
 		["GlassBlocks"] = { color = {121, 206, 243}, neon = true, metal = false, alpha = 0.8 },
@@ -5187,7 +5187,7 @@ return {
 	-- bounding box of whirligig_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-34.506, -3, -39.0349}, visualMax = {34.506, 29.98, 39.0349},
 	look = { sky = 16773320, ground = 6971472, sun = 16771248, fog = {15260864, 60, 170}, skyGrad = {5933784, 12112112, 16769162} },
-	lighting = { lighting = { ClockTime = 14.6, Brightness = 2.3, ExposureCompensation = -0.4, Ambient = {84, 78, 72}, OutdoorAmbient = {158, 148, 134}, ColorShift_Top = {60, 44, 16}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.14, Haze = 0, Glare = 0, Color = {232, 220, 192}, Decay = {232, 220, 192} }, grade = { Saturation = 0.2, TintColor = {255, 250, 240} }, sky = { top = {90, 138, 216}, middle = {184, 208, 240}, low = {255, 224, 138}, away = {222, 222, 214}, ground = {150, 142, 128}, sun = {{255, 246, 200}, {255, 206, 96}} }, lights = {{ pos = {-22, 6.4, 0}, range = 13, color = {255, 122, 42}, brightness = 0.8 }, { pos = {22, 6.4, 0}, range = 13, color = {58, 122, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 14, color = {158, 255, 74}, brightness = 0.6 }} },
+	lighting = { lighting = { ClockTime = 14.6, Brightness = 2.3, ExposureCompensation = -0.5, Ambient = {84, 78, 72}, OutdoorAmbient = {158, 148, 134}, ColorShift_Top = {60, 44, 16}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.14, Haze = 0, Glare = 0, Color = {232, 220, 192}, Decay = {232, 220, 192} }, grade = { Saturation = 0.2, TintColor = {255, 250, 240} }, sky = { top = {90, 138, 216}, middle = {184, 208, 240}, low = {255, 224, 138}, away = {222, 222, 214}, ground = {150, 142, 128}, sun = {{255, 246, 200}, {255, 206, 96}} }, lights = {{ pos = {-22, 6.4, 0}, range = 13, color = {255, 149, 85}, brightness = 0.28 }, { pos = {22, 6.4, 0}, range = 13, color = {97, 149, 255}, brightness = 0.28 }, { pos = {0, 6.4, 0}, range = 14, color = {177, 255, 110}, brightness = 0.21 }} },
 	lanes = { on = 1, off = 0, speed = 0.55, list = {{ box = {-16, -13.5, 14, -11.5}, y = 0, dir = {1, 0} }, { box = {14, -13.5, 16, 11.5}, y = 0, dir = {0, 1} }, { box = {-14, 11.5, 16, 13.5}, y = 0, dir = {-1, 0} }, { box = {-16, -11.5, -14, 13.5}, y = 0, dir = {0, -1} }} },
 	goo = { every = 50, lasts = 12, warn = 3, rise = 1.6, fall = 1.4, pace = 0.55, dps = 32, min = {-7, -2.5, -5}, max = {7, -0.7, 5}, exits = {{-6.6, 2.75, -13, 2.75}, {6.6, -2.75, 13, -2.75}, {-3, -3.6, -3, -3.6}, {3, 3.6, 3, 3.6}} },
 	-- pieces that turn: round which point and axis, how fast (radians a second), and how fast while the vat floods
@@ -5196,7 +5196,7 @@ return {
 	zones = {{ name = "Hill", min = {-7.0, -2.5, -5.0}, max = {7.0, 9.0, 5.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 		["StackColumns"] = { color = {27, 35, 64}, neon = false, metal = false },
@@ -5205,7 +5205,7 @@ return {
 		["StackColumns4"] = { color = {255, 210, 63}, neon = false, metal = false },
 		["StackColumns5"] = { color = {155, 93, 229}, neon = false, metal = false },
 		["StackColumns6"] = { color = {46, 107, 230}, neon = false, metal = false },
-		["Barrels"] = { color = {125, 178, 57}, neon = true, metal = false },
+		["Barrels"] = { color = {125, 178, 57}, neon = false, metal = false },
 		["Barrels2"] = { color = {27, 35, 64}, neon = false, metal = false },
 		["VatLip"] = { color = {255, 210, 63}, neon = false, metal = false },
 		["VatLip2"] = { color = {27, 35, 64}, neon = false, metal = false },
@@ -26501,7 +26501,7 @@ local function v3(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
 
--- One strip of ripples. A beam runs along its attachments' X and is flat across their Y.
+-- One strip of ripples. A beam runs along its attachments' X, is as wide as their Y, and is seen from both sides.
 local function ripple(part: BasePart, sheet, sea, back: boolean, least: number)
 	local from, to, face = v3(sheet[1]) * S, v3(sheet[2]) * S, v3(sheet[3])
 	if back then
@@ -26511,7 +26511,7 @@ local function ripple(part: BasePart, sheet, sea, back: boolean, least: number)
 	local ends = {}
 	for i, at in { from, to } do
 		local a = Instance.new("Attachment")
-		a.CFrame = CFrame.fromMatrix(at + face * (if back then 0.05 else 0), along, face)
+		a.CFrame = CFrame.fromMatrix(at + face * (if back then 0.05 else 0), along, along:Cross(face))
 		a.Parent = part
 		ends[i] = a
 	end
