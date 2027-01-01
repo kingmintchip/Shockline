@@ -28,7 +28,7 @@ local function v3(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
 
--- One strip of ripples. A beam runs along its attachments' X and is flat across their Y.
+-- One strip of ripples. A beam runs along its attachments' X, is as wide as their Y, and is seen from both sides.
 local function ripple(part: BasePart, sheet, sea, back: boolean, least: number)
 	local from, to, face = v3(sheet[1]) * S, v3(sheet[2]) * S, v3(sheet[3])
 	if back then
@@ -38,7 +38,7 @@ local function ripple(part: BasePart, sheet, sea, back: boolean, least: number)
 	local ends = {}
 	for i, at in { from, to } do
 		local a = Instance.new("Attachment")
-		a.CFrame = CFrame.fromMatrix(at + face * (if back then 0.05 else 0), along, face)
+		a.CFrame = CFrame.fromMatrix(at + face * (if back then 0.05 else 0), along, along:Cross(face))
 		a.Parent = part
 		ends[i] = a
 	end

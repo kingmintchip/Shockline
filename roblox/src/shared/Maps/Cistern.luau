@@ -7,7 +7,7 @@ return {
 	-- bounding box of cistern_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-36, -1.7, -24}, visualMax = {36, 9, 24},
 	look = { sky = 15660280, ground = 5920336, sun = 16052970, fog = {10135212, 45, 160}, skyGrad = {6979736, 11057348, 15001312} },
-	lighting = { lighting = { ClockTime = 14.4, Brightness = 2, ExposureCompensation = -0.4, Ambient = {84, 78, 88}, OutdoorAmbient = {148, 138, 148}, ColorShift_Top = {16, 14, 6}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.3 }, atmosphere = { Density = 0.16, Haze = 0, Glare = 0, Color = {154, 166, 172}, Decay = {154, 166, 172} }, grade = { Saturation = 0.1, TintColor = {255, 248, 250} }, sky = { top = {84, 104, 128}, middle = {106, 128, 152}, low = {168, 184, 196}, away = {168, 184, 196}, ground = {120, 130, 138} } },
+	lighting = { lighting = { ClockTime = 14.4, Brightness = 2, ExposureCompensation = 0, Ambient = {96, 84, 98}, OutdoorAmbient = {150, 134, 148}, ColorShift_Top = {16, 14, 6}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.3 }, atmosphere = { Density = 0.16, Haze = 0, Glare = 0, Color = {154, 166, 172}, Decay = {154, 166, 172} }, grade = { Saturation = 0.15, TintColor = {255, 248, 250} }, sky = { top = {84, 104, 128}, middle = {106, 128, 152}, low = {168, 184, 196}, away = {168, 184, 196}, ground = {120, 130, 138} } },
 	-- wading: how fast you go in it, as a share of walking pace, and whether it dulls what you hear
 	water = { speed = 0.65, muffles = false, min = {-5.0, -1.2, -23.0}, max = {5.0, -0.6, 23.0} },
 	probes = {{ name = "TeamTrim", center = {-25.2, 2.71, 0.0} }, { name = "TeamTrim2", center = {25.2, 2.71, 0.0} }},
@@ -15,7 +15,7 @@ return {
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
 		["Pump"] = { color = {63, 246, 255}, neon = true, metal = false },
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["ServerCabinets"] = { color = {216, 205, 176}, neon = false, metal = false },
 		["ServerCabinets2"] = { color = {138, 132, 120}, neon = false, metal = false },

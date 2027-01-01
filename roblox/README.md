@@ -552,7 +552,7 @@ importing a map.
 Import `assets/starlite_visual.glb` and set `Map` to `starlite`. In Studio, check:
 - The orange trim and sign are on the west wing (-X), over the Ember spawns. The map looks the same after a half turn.
 - The two middle pads land you on the rocket sign's platform, and the two outer pads on the canopies.
-- It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first
+- It reads as dusk, but you can still see enemies in the shade. `LIGHTING` in `tools/roblox/export_map.py` has the
   values, not yet compared with the browser.
 
 ## Halcyon Expo
@@ -591,6 +591,12 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
 - It reads as a mall at night: floors lit pink and aqua, dark walls with glowing cornices, neon shop signs, and a violet sky, not
   Roblox's own, through the skylight. The roof throws no shadow on the floor. `LIGHTING`, `PAINTS`, `GLOWS` and `SHADELESS` in
   `tools/roblox/export_map.py` have the values.
+- **After importing one of the seven newest maps (Palmside to Spindle), make its textures plain.** Roblox packs each SurfaceAppearance's
+  pictures into one file, and those packs fail now and then: the piece is plain grey, perhaps only on the next run. In Edit mode, for
+  every piece whose SurfaceAppearance has no `EmissiveMaskContent`, set the piece's `TextureID` to its `ColorMap` and its `Color` to white,
+  then delete the SurfaceAppearance. Only fine bumps are lost. Pieces that glow must keep theirs; if one is grey, make a
+  new one with the same colour and glow pictures but no normal map (or `AlphaMode` Transparency). Done so in the Studio copy for Spindle's
+  `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`. An import undoes all of this.
 - The importer leaves the glow pictures of `Signs`, `Walls-col` and `Lintels-col` pointing at files that don't exist, and scripts
   may not set them. After every import, set `EmissiveMaskContent` on their SurfaceAppearances by hand: `rbxassetid://111711212571724`
   for the signs, `rbxassetid://74396116349965` for the walls and lintels.
@@ -614,7 +620,7 @@ Import `assets/coralline_visual.glb` and set `Map` to `coralline`. In Studio, ch
 - The stained glass glows. The importer leaves the glow mask of `AtriumGlass-col` broken: after every import, set its
   SurfaceAppearance's `EmissiveMaskContent` to `rbxassetid://93799046631460` in Edit mode.
 - Light falls through the stained glass onto the pool. The plaster is warm by the jellyfish lamps and cool away from them, and
-  you can still see enemies in the ring. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+  you can still see enemies in the ring. `LIGHTING` in `tools/roblox/export_map.py` has the values, tuned in Studio.
 - Frame rate on a phone from the tower top. Phones get the ripples on floors only (10 beams, not 72).
 - Its background loop plays once `maps` has an id in `src/client/SoundIds.luau`.
 
@@ -633,7 +639,7 @@ Import `assets/lumen_visual.glb` and set `Map` to `lumen`. In Studio, check:
   make the server rebuild its navigation mesh. Look at the server's script and navigation time.
 - A gun dropped on a planet lies on the floor under it.
 - It reads as late morning: white plaster that isn't blown out, blue sky, navy inside of the dome with gold stars, a glowing
-  sun under it. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+  sun under it. `LIGHTING` in `tools/roblox/export_map.py` has the values, tuned in Studio.
 - Its background loop comes from the maps' sound file. There are no glow masks to set.
 
 `lune run tools/roblox/test_orrery.luau` checks where the planets go, that they never run into the map, and who they push.
@@ -648,7 +654,7 @@ Import `assets/whirligig_visual.glb` and set `Map` to `whirligig`. In Studio, ch
 - 35 s into a match a klaxon and a message warn you, and at 38 s goo fills the vat for 12 s, then again every 50 s. It moves in
   bright stripes (a SurfaceGui, nothing to upload). In it you walk at about half speed and die in about 4 s, which is nobody's kill.
 - Bots leave the vat when the klaxon sounds, by the ramps and jump pads, and stay out until it has drained.
-- Morning light, and whites that don't blow out. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+- Morning light, and whites that don't blow out. `LIGHTING` in `tools/roblox/export_map.py` has the values, tuned in Studio.
 - Frame rate on a phone, above all while the vat is flooded. Phones redraw the goo 15 times a second.
 - Its loop, the klaxon and the glug come from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
@@ -672,7 +678,7 @@ Import `assets/spindle_visual.glb` and set `Map` to `spindle`. In Studio, check:
   `rbxassetid://81999065630054`, `Walls-col` and `Walls` `rbxassetid://97860895725249`, `Decks-col` `rbxassetid://134829887253619`,
   `Ceiling-col` `rbxassetid://93072195333919`.
 - Black gloss with magenta and cyan grids, a violet dark beyond the glass roof, and enemies that still stand out. `LIGHTING` in
-  `tools/roblox/export_map.py` holds first values.
+  `tools/roblox/export_map.py` has the values, tuned in Studio.
 - Its background loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 
 `lune run tools/roblox/test_float.luau` checks where things are light, how high jumps go there and where the pads take you.
@@ -681,7 +687,7 @@ Import `assets/spindle_visual.glb` and set `Map` to `spindle`. In Studio, check:
 Import `assets/relay_visual.glb` and set `Map` to `relay`. In Studio, check:
 - The orange trim is on the west deck (-X), under the Ember spawns, and the radar dish is over the north wall (-Z).
 - An amber sunset: a painted sky from aubergine through burnt orange to gold, with a big striped sun low in the east. Cream walls
-  stay cream in the sun and go violet in the shade. `LIGHTING` in `tools/roblox/export_map.py` holds first values.
+  stay cream in the sun and go violet in the shade. `LIGHTING` in `tools/roblox/export_map.py` has the values, tuned in Studio.
 - The lift in each bunker takes you up through the hatch and sets you down beside it on the roof, and bots use it. In the browser you
   steer off it yourself; here it nudges you (`LIFTS`) unless you steer.
 - The four corner jump pads land you on the catwalks, through the gap in the railing.
@@ -698,7 +704,7 @@ Import `assets/cistern_visual.glb` and set `Map` to `cistern`. In Studio, check:
 - The bridges are too low to wade under, and the middle one ends at the pump on both sides, as in the browser game.
 - The lift on each base deck throws you high and straight up, with nothing over it: steer to land in the middle lane.
 - A flat slate-blue sky, pale beige walls that don't blow out, and floors dark but not black. `LIGHTING` in
-  `tools/roblox/export_map.py` holds first values.
+  `tools/roblox/export_map.py` has the values, tuned in Studio.
 - The rows of small lights on the walls and the pump are painted on (`PAINTED_GLOW`), so no glow masks need mending after an import.
 - Its background loop comes from the maps' sound file (`maps` in `src/client/SoundIds.luau`).
 

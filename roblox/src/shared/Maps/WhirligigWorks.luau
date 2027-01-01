@@ -7,7 +7,7 @@ return {
 	-- bounding box of whirligig_visual.glb, used to fit the imported model onto the collision
 	visualMin = {-34.506, -3, -39.0349}, visualMax = {34.506, 29.98, 39.0349},
 	look = { sky = 16773320, ground = 6971472, sun = 16771248, fog = {15260864, 60, 170}, skyGrad = {5933784, 12112112, 16769162} },
-	lighting = { lighting = { ClockTime = 14.6, Brightness = 2.3, ExposureCompensation = -0.4, Ambient = {84, 78, 72}, OutdoorAmbient = {158, 148, 134}, ColorShift_Top = {60, 44, 16}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.14, Haze = 0, Glare = 0, Color = {232, 220, 192}, Decay = {232, 220, 192} }, grade = { Saturation = 0.2, TintColor = {255, 250, 240} }, sky = { top = {90, 138, 216}, middle = {184, 208, 240}, low = {255, 224, 138}, away = {222, 222, 214}, ground = {150, 142, 128}, sun = {{255, 246, 200}, {255, 206, 96}} }, lights = {{ pos = {-22, 6.4, 0}, range = 13, color = {255, 122, 42}, brightness = 0.8 }, { pos = {22, 6.4, 0}, range = 13, color = {58, 122, 255}, brightness = 0.8 }, { pos = {0, 6.4, 0}, range = 14, color = {158, 255, 74}, brightness = 0.6 }} },
+	lighting = { lighting = { ClockTime = 14.6, Brightness = 2.3, ExposureCompensation = -0.5, Ambient = {84, 78, 72}, OutdoorAmbient = {158, 148, 134}, ColorShift_Top = {60, 44, 16}, EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.2 }, atmosphere = { Density = 0.14, Haze = 0, Glare = 0, Color = {232, 220, 192}, Decay = {232, 220, 192} }, grade = { Saturation = 0.2, TintColor = {255, 250, 240} }, sky = { top = {90, 138, 216}, middle = {184, 208, 240}, low = {255, 224, 138}, away = {222, 222, 214}, ground = {150, 142, 128}, sun = {{255, 246, 200}, {255, 206, 96}} }, lights = {{ pos = {-22, 6.4, 0}, range = 13, color = {255, 149, 85}, brightness = 0.28 }, { pos = {22, 6.4, 0}, range = 13, color = {97, 149, 255}, brightness = 0.28 }, { pos = {0, 6.4, 0}, range = 14, color = {177, 255, 110}, brightness = 0.21 }} },
 	lanes = { on = 1, off = 0, speed = 0.55, list = {{ box = {-16, -13.5, 14, -11.5}, y = 0, dir = {1, 0} }, { box = {14, -13.5, 16, 11.5}, y = 0, dir = {0, 1} }, { box = {-14, 11.5, 16, 13.5}, y = 0, dir = {-1, 0} }, { box = {-16, -11.5, -14, 13.5}, y = 0, dir = {0, -1} }} },
 	goo = { every = 50, lasts = 12, warn = 3, rise = 1.6, fall = 1.4, pace = 0.55, dps = 32, min = {-7, -2.5, -5}, max = {7, -0.7, 5}, exits = {{-6.6, 2.75, -13, 2.75}, {6.6, -2.75, 13, -2.75}, {-3, -3.6, -3, -3.6}, {3, 3.6, 3, 3.6}} },
 	-- pieces that turn: round which point and axis, how fast (radians a second), and how fast while the vat floods
@@ -16,7 +16,7 @@ return {
 	zones = {{ name = "Hill", min = {-7.0, -2.5, -5.0}, max = {7.0, 9.0, 5.0} }},
 	-- colours for the untextured pieces of the imported look (the importer drops them)
 	paints = {
-		["TeamTrim"] = { color = {255, 111, 47}, neon = true, metal = false },
+		["TeamTrim"] = { color = {196, 88, 40}, neon = true, metal = false },
 		["TeamTrim2"] = { color = {58, 152, 255}, neon = true, metal = false },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 		["StackColumns"] = { color = {27, 35, 64}, neon = false, metal = false },
@@ -25,7 +25,7 @@ return {
 		["StackColumns4"] = { color = {255, 210, 63}, neon = false, metal = false },
 		["StackColumns5"] = { color = {155, 93, 229}, neon = false, metal = false },
 		["StackColumns6"] = { color = {46, 107, 230}, neon = false, metal = false },
-		["Barrels"] = { color = {125, 178, 57}, neon = true, metal = false },
+		["Barrels"] = { color = {125, 178, 57}, neon = false, metal = false },
 		["Barrels2"] = { color = {27, 35, 64}, neon = false, metal = false },
 		["VatLip"] = { color = {255, 210, 63}, neon = false, metal = false },
 		["VatLip2"] = { color = {27, 35, 64}, neon = false, metal = false },
