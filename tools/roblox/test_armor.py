@@ -56,15 +56,22 @@ roblox.implementProperty("Model", "ChildAdded", function() return { Connect = fu
 
 
 local env, loaded = nil, { ["client/Audio"] = { at = function() end } } -- no sound here
-local TREE = { Quality = "client/Quality", Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
+local TREE = { Float = "Float", Quality = "client/Quality", Patterns = "client/Patterns", SkinRig = "Weapons/SkinRig", GunPose = "Characters/GunPose",  Tuning = "Tuning", ArmorRig = "Characters/ArmorRig", Cosmetics = "Cosmetics", Guns = "Weapons/Guns", GunRig = "Weapons/GunRig",
 	Party = "Party", Hats = "Characters/Hats", CoreLook = "client/CoreLook", Tracers = "client/Tracers", Audio = "client/Audio" }
+local PLACED = { Float = "piece", ["client/Ragdolls"] = "d" } -- the part whose Position each one reads
 local function load(path)
 	if not loaded[path] then
 		local e = table.clone(env)
 		-- `script.Parent...Name` finds a module by its last name
 		local node = setmetatable({}, { __index = function(self, k) return TREE[k] or self end })
 		e.script = node
-		loaded[path] = luau.load(fs.readFile(`{root}/roblox/src/{if path:find("^client/") then "" else "shared/"}{path}.luau`), { debugName = path, environment = e })()
+		local code = fs.readFile(`{root}/roblox/src/{if path:find("^client/") then "" else "shared/"}{path}.luau`)
+		if PLACED[path] then -- lune doesn't link a part's Position to its CFrame
+			local n
+			code, n = string.gsub(code, PLACED[path] .. "%.Position", PLACED[path] .. ".CFrame.Position")
+			assert(n > 0, `{path} no longer reads {PLACED[path]}.Position`)
+		end
+		loaded[path] = luau.load(code, { debugName = path, environment = e })()
 	end
 	return loaded[path]
 end
