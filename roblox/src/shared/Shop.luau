@@ -17,8 +17,25 @@ local Shop = {}
 export type Offer = { items: { string }, robux: number?, bolts: number?, name: string?, about: string?, season: string?, needs: string? }
 
 -- The developer product behind each Robux offer: [offer id] = product id. An offer without one shows as "Coming soon" and can't be
--- bought. Make the products only once the game belongs to its community: roblox/README.md, "Shop".
-Shop.PRODUCTS = {} :: { [string]: number }
+-- bought. Changing a price means changing it on the product too: roblox/README.md, "Shop".
+Shop.PRODUCTS = {
+	carbine_gunmetal = 3758199973,
+	pistol_gunmetal = 3758200547,
+	blade_gunmetal = 3758200587,
+	set_gunmetal = 3758200627,
+	carbine_starlite = 3758200640,
+	pistol_starlite = 3758200652,
+	blade_starlite = 3758200660,
+	set_starlite = 3758200669,
+	carbine_confetti = 3758200681,
+	pistol_confetti = 3758200693,
+	blade_confetti = 3758200703,
+	set_confetti = 3758200712,
+	helmet_mast = 3758200719,
+	helmet_bulwark = 3758200727,
+	helmet_hare = 3758200735,
+	starter = 3758200746,
+} :: { [string]: number }
 
 local GUNS = { "carbine", "pistol", "blade" } -- weapon ids: the blade is the Ion Cleaver
 local LINES = {
