@@ -494,6 +494,74 @@ local function quieten(char: Instance)
 	end
 end
 
+-- ---------------------------------------------------------------- the lobby's music
+-- A song for each room (server Lobby.luau names the room), from Roblox's licensed music. It goes on where it left off, as a visit is
+-- much shorter than a song, and the map's ambience makes way for it.
+local MUSIC = 0.5 -- as loud as this next to the file itself
+local MUSIC_IN, MUSIC_OUT = 1.5, 0.8 -- seconds to fade
+
+local songs: { [string]: AudioPlayer } = {}
+local song: AudioPlayer? = nil
+local faded = 0 -- 0 to 1: how far the music has come in
+local lastMusic: number? = nil
+
+-- The song of the room that is there now, fetched as soon as the room is, so that it is ready when the match ends.
+local function songNow(): AudioPlayer?
+	local lobby = workspace:FindFirstChild("ShocklineLobby")
+	local room = lobby and lobby:GetAttribute("Room")
+	local name = `music_{room}`
+	local id = SoundIds[name]
+	if not id then
+		return nil
+	end
+	local p = songs[name]
+	if not p then
+		p = Instance.new("AudioPlayer")
+		p.Name = name
+		p.Asset = `rbxassetid://{id}`
+		p.Looping = true
+		p.Volume = 0
+		wire(p, limiter)
+		p.Parent = folder
+		songs[name] = p
+		task.delay(PATIENCE, function()
+			if not p.IsReady then
+				warn(`Shockline: {name} has not loaded`) -- Roblox can take a licensed song away
+			end
+		end)
+	end
+	return p
+end
+
+-- Every frame. `on`: you are in the lobby.
+function Audio.music(now: number, on: boolean)
+	local dt = math.min(now - (lastMusic or now), 0.1)
+	lastMusic = now
+	if faded == 0 then
+		song = songNow()
+	end
+	local p = song
+	if not p then
+		return
+	end
+	local loud = Settings.get("music")
+	local before = faded
+	if on and loud > 0 and p.IsReady then
+		faded = math.min(1, faded + dt / MUSIC_IN)
+	else
+		faded = math.max(0, faded - dt / MUSIC_OUT)
+	end
+	p.Volume = MUSIC * loud * faded
+	if faded > 0 and not p.IsPlaying then
+		p:Play()
+	elseif faded == 0 and p.IsPlaying then
+		p:Stop() -- keeps its place
+	end
+	if ambience and (faded ~= before or faded > 0) then
+		ambience.Volume = Recordings[ambience.Name].level * (1 - faded)
+	end
+end
+
 function Audio.start()
 	workspace.ChildAdded:Connect(function(c: Instance)
 		if c.Name == "ShocklineMap" then
