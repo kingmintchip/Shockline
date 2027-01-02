@@ -2204,6 +2204,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
 	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
+	local nudges = map.nudges or {}
 	local packed = 0
 	local turning = {} -- cogs and the like: a shadow that moves has to be drawn again every frame
 	for _, spin in map.spins or {} do
@@ -2242,6 +2243,20 @@ function MapBuilder.fitVisual(map, model: Model)
 			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
 				d:SetAttribute("Proud", true) -- once: the look is put away and brought back between matches
 				d.Size += Vector3.one * TRIM_PROUD
+			end
+			-- Other pieces that share a face with something (NUDGES in export_map.py), for the same reason.
+			local nudge = nudges[d.Name]
+			if nudge and not d:GetAttribute("Proud") then
+				d:SetAttribute("Proud", true)
+				if nudge.grow then
+					d.Size += Vector3.new(nudge.grow[1], nudge.grow[2], nudge.grow[3])
+				end
+				if nudge.move then
+					d.Position += Vector3.new(nudge.move[1], nudge.move[2], nudge.move[3])
+				end
+				if nudge.turn then
+					d.CFrame = CFrame.Angles(0, nudge.turn, 0) * d.CFrame -- the map's middle is the world's
+				end
 			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding
@@ -2629,6 +2644,8 @@ return {
 		["Water"] = { color = {63, 216, 255}, neon = false, metal = false, alpha = 0.45 },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { ServerCabinets2 = { move = {0, 0.06, 0} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true },
 	markers = {
@@ -3245,6 +3262,8 @@ return {
 		["Fans2"] = { color = {21, 24, 28}, neon = false, metal = false },
 		["Fans3"] = { color = {200, 206, 214}, neon = false, metal = true },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { Racks2 = { move = {0, 0.06, 0} }, ["Floor-col"] = { grow = {0.2, 0, 0.2} } },
 	markers = {
 		{ kind = "Pickup", sub = "Orb", pos = {0.0, 3.0, 0.0}, push = nil },
 		{ kind = "Pickup", sub = "Scatter", pos = {-2.5, -3.0, 5.2}, push = nil },
@@ -4030,6 +4049,8 @@ return {
 		["BookTower7"] = { color = {246, 197, 49}, neon = false, metal = false },
 		["BookTower9"] = { color = {80, 255, 138}, neon = true, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { PitRim = { grow = {-0.1, 0, -0.1} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true, ["DomePosts-col"] = true, DomePosts = true, Dome = true, Dome2 = true, Dome3 = true },
 	markers = {
@@ -5051,6 +5072,8 @@ return {
 		["Pools"] = { color = {74, 172, 178}, neon = true, metal = false },
 		["Pools2"] = { color = {246, 235, 210}, neon = false, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { BreezeBlocks2 = { move = {0, 0.06, 0} }, BreezeBlocks = { grow = {0, 0, 0.12} } },
 	markers = {
 		{ kind = "Pickup", sub = "Orb", pos = {0.0, 3.0, 0.0}, push = nil },
 		{ kind = "Pickup", sub = "Rail", pos = {0.0, 0.0, -19.5}, push = nil },
@@ -5286,6 +5309,8 @@ return {
 		["Hypno3"] = { color = {27, 42, 92}, neon = false, metal = false },
 		["HypnoAxle"] = { color = {27, 42, 92}, neon = false, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { Sheds2 = { turn = -0.0015 }, VatLip = { grow = {-0.1, 0, -0.1} }, VatLip2 = { grow = {-0.1, 0, -0.1} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true, VatLip = true, VatLip2 = true, DockTrim = true, Conveyor = true, Ink = true },
 	markers = {
