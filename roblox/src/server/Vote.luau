@@ -24,9 +24,13 @@ local choices = {}
 local votes: { [Player]: number } = {}
 local open = false
 
+local random = Random.new()
+local votesHeld = 0
+local offered: { [any]: { times: number, last: number } } = {} -- for each map: how often it has been on offer, and in which vote last
+
 local function shuffle(list)
 	for i = #list, 2, -1 do
-		local j = math.random(i)
+		local j = random:NextInteger(1, i)
 		list[i], list[j] = list[j], list[i]
 	end
 	return list
@@ -53,13 +57,29 @@ local function dealModes(): { string }
 	return shuffle(list)
 end
 
+-- The maps in the order to offer them. Like a shuffled deck: those that have been on offer least come first, in random order,
+-- so every map gets its turn. The one just played and those in the last vote go to the back.
+local function dealMaps(): { any }
+	local maps = shuffle(World.playable())
+	local rank = {}
+	for i, map in maps do
+		local o = offered[map]
+		local recent = o ~= nil and o.last == votesHeld
+		rank[map] = (if map == World.map then 2e6 elseif recent then 1e6 else 0) + (if o then o.times else 0) * 1000 + i
+	end
+	table.sort(maps, function(a, b)
+		return rank[a] < rank[b]
+	end)
+	return maps
+end
+
 -- Three choices, as different as they can be: every map and every mode comes up once if there are enough of each.
 -- Never the match just played.
 local function deal()
-	local maps = World.playable()
+	local maps
 	local again
 	repeat
-		shuffle(maps)
+		maps = dealMaps()
 		local modes = dealModes()
 		choices = {}
 		again = false
@@ -69,6 +89,13 @@ local function deal()
 			again = again or (map == World.map and mode == Modes.id)
 		end
 	until not again or #maps == 1
+	votesHeld += 1
+	for _, c in choices do
+		local o = offered[c.map] or { times = 0, last = 0 }
+		if o.last ~= votesHeld then -- with fewer than three maps, one is there twice
+			offered[c.map] = { times = o.times + 1, last = votesHeld }
+		end
+	end
 end
 
 local function count(): { number }
@@ -111,7 +138,7 @@ local function close()
 			table.insert(top, i)
 		end
 	end
-	local picked = top[math.random(#top)]
+	local picked = top[random:NextInteger(1, #top)]
 	show(picked)
 	Match.nextMode = choices[picked].mode
 	World.load(choices[picked].map.name)

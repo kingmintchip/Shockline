@@ -21,6 +21,7 @@ local function start(config, looks)
 		game = { GetService = function() return { WaitForChild = function() return shared end } end },
 		workspace = { SetAttribute = function(_, k, v) attributes[k] = v end },
 		script = { Parent = { Config = config } }, require = function(m) return m end, warn = function() error("a warning") end,
+		Random = { new = function() return { NextInteger = function(_, a, b) return math.random(a, b) end } end },
 		Enum = { CameraMode = {} },
 	}
 	return run("server/Modes", env).id, run("server/World", env).map.name

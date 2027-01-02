@@ -65,7 +65,7 @@ end
 
 -- The first match: whatever the settings say, or any map, so that a new server isn't always the same.
 local first = World.playable()
-World.load(Config.map or first[math.random(#first)].name)
+World.load(Config.map or first[Random.new():NextInteger(1, #first)].name)
 
 Armor.install() -- what players wear over their own avatar (if shockline_armor was imported)
 Spaceman.install() -- bots are Mk2 robots (if spaceman_robot was imported)
