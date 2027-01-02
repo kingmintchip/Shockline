@@ -480,7 +480,7 @@ In Studio, check:
 - Settings survive leaving and rejoining (needs access to API services).
 
 ## Modes and voting
-Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is any imported map and any mode but the party ones, drawn at random. Set `Mode` and `Map` on the Main script to choose them; `lune run tools/roblox/test_first_match.luau` checks the draw.
+Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is any imported map and any mode but the party ones, drawn at random. Set `Mode` and `Map` on the Main script to choose them; `lune run tools/roblox/test_first_match.luau` checks the draw, and `test_vote.luau` beside it the vote's maps.
 - **Team Slayer** (`slayer`): Ember vs Tide, 4v4, first team to 50 kills.
 - **Hill Hop** (`hill`): Ember vs Tide, 4v4. Stand in the zone with no enemies inside to score a point a second, first to
   100. The zone hops every 60 seconds to another pickup spot at least 14 m away. The first is always the one nearest the
@@ -488,7 +488,8 @@ Rules are in `Tuning.Modes` and `Tuning.Hill`. A server's first match is any imp
 - **Free-for-all** (`ffa`): first to 15 kills.
 - **Free-for-all Hill Hop** (`hillffa`): six players, each for themselves. Hold the hill with nobody else in it, first to 60
   seconds. The zone is green while it is yours, red while it is someone else's.
-- **Voting**: three cards in the lobby, each a different map and mode, never the match just played. Click, tap, press 1 to
+- **Voting**: three cards in the lobby, each a different map and mode, never the match just played. Maps come up like a
+  shuffled deck: the ones offered least go first, and none twice running (with six maps or more). Click, tap, press 1 to
   3 or use the D-pad. A tie is drawn at random. It closes 5 seconds before the match, to load the map. Only maps whose
   look has been imported are offered (or all of them, if none has).
 - **Telling teams apart**: team trim on the armor, an outline in the team's colour that walls hide, and names over
