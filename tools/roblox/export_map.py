@@ -194,6 +194,20 @@ LIGHTING = {
                 "ground": [120, 130, 138]}},
 }
 
+# Pieces drawn exactly where another piece's face is, so the two flicker through each other as you move. Each is set off a
+# touch, in studs: `move` shifts it, `grow` adds to its size (half on each side), and `turn` turns it about the map's
+# middle (radians), for faces that look one way in the north and the other way in the south.
+NUDGES = {
+    "starlite": {"BreezeBlocks2": {"move": [0, 0.06, 0]},  # the turquoise caps, over the low walls' own tops
+                 "BreezeBlocks": {"grow": [0, 0, 0.12]}},  # the low walls, over the sides of the ramps
+    "gunmetal": {"Racks2": {"move": [0, 0.06, 0]},  # lids
+                 "Floor-col": {"grow": [0.2, 0, 0.2]}},  # the pit's rim steps back behind its red lights and ramps
+    "cistern": {"ServerCabinets2": {"move": [0, 0.06, 0]}},  # lids
+    "whirligig": {"Sheds2": {"turn": -0.0015},  # skylights
+                  "VatLip": {"grow": [-0.1, 0, -0.1]}, "VatLip2": {"grow": [-0.1, 0, -0.1]}},
+    "lumen": {"PitRim": {"grow": [-0.1, 0, -0.1]}},
+}
+
 # Tints over a map's textures, by material: the browser's warm light and tone curve turn some of them another colour, such
 # as Kosmograd's yellow steel to rust. 255 leaves a channel as it is. make_tints.py paints them into new pictures, uploaded as TINTED.
 TINTS = {"kosmograd": {"M_Grey_Metal": [178, 134, 150], "M_Grey_Cover": [158, 153, 217], "M_Cosmo_DeckTide": [140, 215, 255],
@@ -650,6 +664,9 @@ def main(name):
     if glows:
         L.append("\t-- how strongly these pieces' textures glow")
         L.append(f"\tglows = {lua(glows)},")
+    if name in NUDGES:
+        L.append("\t-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)")
+        L.append(f"\tnudges = {lua(NUDGES[name])},")
     if shadeless:
         L.append("\t-- pieces that throw no shadow")
         L.append(f"\tshadeless = {lua(shadeless)},")

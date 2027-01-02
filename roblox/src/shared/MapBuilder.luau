@@ -191,6 +191,7 @@ function MapBuilder.fitVisual(map, model: Model)
 	local cf2 = model:GetBoundingBox()
 	model:PivotTo(model:GetPivot() + (mid - cf2.Position))
 	local paints, textures, glows, shadeless = map.paints or {}, map.textures or {}, map.glows or {}, map.shadeless or {}
+	local nudges = map.nudges or {}
 	local packed = 0
 	local turning = {} -- cogs and the like: a shadow that moves has to be drawn again every frame
 	for _, spin in map.spins or {} do
@@ -229,6 +230,20 @@ function MapBuilder.fitVisual(map, model: Model)
 			if string.sub(d.Name, 1, 8) == "TeamTrim" and not d:GetAttribute("Proud") then
 				d:SetAttribute("Proud", true) -- once: the look is put away and brought back between matches
 				d.Size += Vector3.one * TRIM_PROUD
+			end
+			-- Other pieces that share a face with something (NUDGES in export_map.py), for the same reason.
+			local nudge = nudges[d.Name]
+			if nudge and not d:GetAttribute("Proud") then
+				d:SetAttribute("Proud", true)
+				if nudge.grow then
+					d.Size += Vector3.new(nudge.grow[1], nudge.grow[2], nudge.grow[3])
+				end
+				if nudge.move then
+					d.Position += Vector3.new(nudge.move[1], nudge.move[2], nudge.move[3])
+				end
+				if nudge.turn then
+					d.CFrame = CFrame.Angles(0, nudge.turn, 0) * d.CFrame -- the map's middle is the world's
+				end
 			end
 			d.Anchored = true
 			d.CanCollide = false -- the invisible slabs do the colliding

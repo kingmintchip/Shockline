@@ -607,6 +607,8 @@ Import `assets/palmside_visual.glb` and set `Map` to `palmside`. In Studio, chec
   still needs it. Pieces with an `EmissiveMaskContent` glow and must keep theirs. If one of those is grey, make a new one with
   the same colour and glow pictures but no normal map (or `AlphaMode` Transparency). Done so in the Studio copy for Spindle's
   `Walls-col`, `Walls`, `Ceiling-col` and `Ramps-col`; an import undoes it.
+- **Flickering pieces.** Two pieces with a face in exactly the same place flicker through each other as you move. Set one of them off
+  a touch in `NUDGES` (`export_map.py`), and export again; the model needs no new import. The glowing trim is done in `MapBuilder`.
 - **Tints.** A plain texture can't be tinted, so `tools/roblox/make_tints.py` paints the colours in `TINTS` (`export_map.py`) into new
   pictures. Upload them as Images and put their ids in `TINTED`. Kosmograd has four.
 - The importer leaves the glow pictures of `Signs`, `Walls-col` and `Lintels-col` pointing at files that don't exist, and scripts

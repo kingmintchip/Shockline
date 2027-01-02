@@ -54,6 +54,8 @@ return {
 		["BookTower7"] = { color = {246, 197, 49}, neon = false, metal = false },
 		["BookTower9"] = { color = {80, 255, 138}, neon = true, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { PitRim = { grow = {-0.1, 0, -0.1} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true, ["DomePosts-col"] = true, DomePosts = true, Dome = true, Dome2 = true, Dome3 = true },
 	markers = {
