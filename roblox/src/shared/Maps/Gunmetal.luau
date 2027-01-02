@@ -37,6 +37,8 @@ return {
 		["Fans2"] = { color = {21, 24, 28}, neon = false, metal = false },
 		["Fans3"] = { color = {200, 206, 214}, neon = false, metal = true },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { Racks2 = { move = {0, 0.06, 0} }, ["Floor-col"] = { grow = {0.2, 0, 0.2} } },
 	markers = {
 		{ kind = "Pickup", sub = "Orb", pos = {0.0, 3.0, 0.0}, push = nil },
 		{ kind = "Pickup", sub = "Scatter", pos = {-2.5, -3.0, 5.2}, push = nil },

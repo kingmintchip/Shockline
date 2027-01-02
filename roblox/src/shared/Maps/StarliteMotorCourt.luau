@@ -73,6 +73,8 @@ return {
 		["Pools"] = { color = {74, 172, 178}, neon = true, metal = false },
 		["Pools2"] = { color = {246, 235, 210}, neon = false, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { BreezeBlocks2 = { move = {0, 0.06, 0} }, BreezeBlocks = { grow = {0, 0, 0.12} } },
 	markers = {
 		{ kind = "Pickup", sub = "Orb", pos = {0.0, 3.0, 0.0}, push = nil },
 		{ kind = "Pickup", sub = "Rail", pos = {0.0, 0.0, -19.5}, push = nil },

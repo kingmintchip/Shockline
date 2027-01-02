@@ -88,6 +88,8 @@ return {
 		["Hypno3"] = { color = {27, 42, 92}, neon = false, metal = false },
 		["HypnoAxle"] = { color = {27, 42, 92}, neon = false, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { Sheds2 = { turn = -0.0015 }, VatLip = { grow = {-0.1, 0, -0.1} }, VatLip2 = { grow = {-0.1, 0, -0.1} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true, VatLip = true, VatLip2 = true, DockTrim = true, Conveyor = true, Ink = true },
 	markers = {

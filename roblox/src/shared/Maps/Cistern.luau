@@ -32,6 +32,8 @@ return {
 		["Water"] = { color = {63, 216, 255}, neon = false, metal = false, alpha = 0.45 },
 		["Lifts"] = { color = {63, 246, 255}, neon = true, metal = false },
 	},
+	-- pieces set off a touch from the faces they share, or both would flicker (studs, radians)
+	nudges = { ServerCabinets2 = { move = {0, 0.06, 0} } },
 	-- pieces that throw no shadow
 	shadeless = { Rails = true, PickupPads = true },
 	markers = {
